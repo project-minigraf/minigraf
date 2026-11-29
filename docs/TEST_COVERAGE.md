@@ -2,6 +2,21 @@
 
 ## Coverage Summary
 
+**#925 browser incoming references** adds eight `wasm_bindgen_test` cases:
+six in `src/browser/incoming_tests.rs` (generated-JS budget/type boundaries,
+in-memory lifecycle, IndexedDB/OPFS reopen and lifecycle, failed-flush reads,
+differential parity with `OwnedWriteTransaction`, and 10,000 unrelated staged
+or committed facts with independent enumeration counters), and two in
+`src/browser/tx_tests.rs` (all four transaction methods reentered through JS
+and callback close/free behavior). Browser inventory is **103 main-thread /
+136 dedicated-worker** tests. Native inventory remains **2,213 tests**
+(2,190 active, 23 ignored). `tests/browser/incoming_refs.ts` checks generated
+TypeScript narrowing, required numeric budgets and `rollback(): void` in
+`wasm.yml`. The browser and native paths share the same three-layer lookup.
+Local Firefox runs pass all 103/136 tests; native default tests, strict native
+and browser-library Clippy, formatting and generated TypeScript checks pass.
+See [commands, limitations and size measurements](testing/925-browser-incoming-refs.md).
+
 **#924 bounded incoming references**: full native runs on 2026-11-28 with
 Rust 1.99.1 on Linux x86_64 pass **2,190 tests, 0 failed, 23 ignored**
 (2,213 total) by default and **2,228 tests, 0 failed, 32 ignored**
@@ -823,7 +838,7 @@ None of these are counted in the summary. The wasm32 targets run in CI (`.github
   - AC13/AC14: `opfs_open_read_bound`, `opfs_cache_residency_bound`, `indexeddb_mode_works_in_a_worker`.
   - AC3 parity: the worker build runs the existing transaction, prepared-query and UDF suites against OPFS as well as IndexedDB. The main-thread build preserves the existing IndexedDB tests. Worker CI sets `RUSTFLAGS=--cfg minigraf_browser_worker` for Firefox and Chrome.
 
-- **In a browser** (`wasm-pack test --headless`, Firefox and Chrome): 94 `wasm_bindgen_test` tests after #894 (81 inherited plus 13 flush-recovery tests); see the [#894 verification record](testing/894-idb-flush-recovery.md) for actual runs. The final #641 snapshot passed in headless Firefox on the bench; Chrome remains a CI run.
+- **In a browser** (`wasm-pack test --headless`, Firefox and Chrome): 103 main-thread and 136 dedicated-worker `wasm_bindgen_test` tests after #925 (95/128 inherited plus eight incoming-reference and reentry cases); see the [#894 verification record](testing/894-idb-flush-recovery.md) for actual runs. The final #641 snapshot passed in headless Firefox on the bench; Chrome remains a CI run.
   - Three committed-memory-backend input-order fixtures: scalar Sort omission, streaming counts with Boolean/float representatives and mixed numeric group order, and partition windows preserving float edges and numeric group classes (#641).
   - Twenty-six for `BrowserDb`, including IndexedDB persistence, the default `allow_overrides` list (#869), the cursor, and the flush returning every dirty page and failing on one it cannot read (#470).
   - Eleven for `BrowserBufferBackend` (which used `#[test]` and never ran before).

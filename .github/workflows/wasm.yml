@@ -37,6 +37,10 @@ jobs:
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
       - name: wasm-bindgen tests (lib, incl. BrowserDb and IndexedDB)
         run: wasm-pack test --headless --${{ matrix.browser }} --features browser
+      - name: Check generated incoming-reference TypeScript declarations
+        run: |
+          wasm-pack build --dev --target web --out-dir target/browser-types --features browser
+          npx --yes --package typescript@5.9.3 tsc --strict --noEmit --target ES2020 --lib ES2020,DOM,ESNext.Disposable --moduleResolution node tests/browser/incoming_refs.ts
 
   browser-worker:
     name: Browser worker tests (headless ${{ matrix.browser }})
