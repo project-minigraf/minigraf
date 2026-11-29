@@ -2132,30 +2132,7 @@ impl TxState {
         };
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
-        let mut lookup = crate::incoming::Lookup::new(limits);
-        if let Some(reader) = &snapshot.committed {
-            let done = reader.incoming_ref_records(
-                target,
-                lookup.remaining(),
-                &mut |e, a, tx, asserted| {
-                    lookup.charge();
-                    lookup.record(e, a, tx, asserted);
-                },
-            )?;
-            if !done {
-                return Ok(lookup.finish(false));
-            }
-        }
-        lookup.next_layer();
-        if !snapshot.incoming_pending(target, &mut lookup)? {
-            return Ok(lookup.finish(false));
-        }
-        lookup.next_layer();
-        let done = self
-            .staged
-            .incoming
-            .visit(target, &self.staged.pending_facts, &mut lookup);
-        Ok(lookup.finish(done))
+        incoming_refs(&snapshot, &self.staged, target, limits)
     }
 
     /// The state a query inside the transaction reads (#550 spec §7): for a
@@ -2487,6 +2464,39 @@ pub(crate) struct Staged {
     next_pending_tx_count: u64,
     /// Synthetic tx_id seed used to keep staged writes monotonic.
     next_pending_tx_id: TxId,
+}
+
+/// Walk only the target's committed, pending and staged records. Native and
+/// browser transactions share this path without constructing a staged read view.
+pub(crate) fn incoming_refs(
+    snapshot: &Snapshot,
+    staged: &Staged,
+    target: crate::EntityId,
+    limits: crate::IncomingRefLimits,
+) -> Result<crate::IncomingRefs> {
+    let mut lookup = crate::incoming::Lookup::new(limits);
+    if let Some(reader) = &snapshot.committed {
+        let done = reader.incoming_ref_records(
+            target,
+            lookup.remaining(),
+            &mut |e, a, tx, asserted| {
+                lookup.charge();
+                lookup.record(e, a, tx, asserted);
+            },
+        )?;
+        if !done {
+            return Ok(lookup.finish(false));
+        }
+    }
+    lookup.next_layer();
+    if !snapshot.incoming_pending(target, &mut lookup)? {
+        return Ok(lookup.finish(false));
+    }
+    lookup.next_layer();
+    let done = staged
+        .incoming
+        .visit(target, &staged.pending_facts, &mut lookup);
+    Ok(lookup.finish(done))
 }
 
 impl Staged {

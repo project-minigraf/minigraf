@@ -42,7 +42,7 @@ fn code_of(e: &JsValue) -> String {
         .to_string()
 }
 
-async fn commit(tx: &mut BrowserWriteTransaction) -> Result<JsValue, JsValue> {
+async fn commit(tx: &BrowserWriteTransaction) -> Result<JsValue, JsValue> {
     JsFuture::from(tx.commit()).await
 }
 
@@ -61,7 +61,7 @@ async fn setup() -> BrowserDb {
 #[wasm_bindgen_test]
 async fn execute_stages_and_reads_own_writes() {
     let db = setup().await;
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     assert_eq!(
         tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
             .expect("transact"),
@@ -88,7 +88,7 @@ async fn execute_stages_and_reads_own_writes() {
         .execute("(query [:find ?n :where (named ?e ?n)])")
         .expect("rule query");
     assert_eq!(sorted_rows(&ruled).len(), 3, "the rule reads staged facts");
-    commit(&mut tx).await.expect("commit");
+    commit(&tx).await.expect("commit");
     assert_eq!(
         names(&db).await,
         vec![r#"["Alice"]"#, r#"["Carol"]"#, r#"["Dave"]"#]
@@ -98,7 +98,7 @@ async fn execute_stages_and_reads_own_writes() {
 #[wasm_bindgen_test]
 async fn failed_statement_stages_nothing_and_stays_open() {
     let db = setup().await;
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     assert_eq!(
         code_of(&tx.execute("(transact [[:a").unwrap_err()),
         "PRS-004"
@@ -108,7 +108,7 @@ async fn failed_statement_stages_nothing_and_stays_open() {
     assert_eq!(code_of(&tx.execute(two_windows).unwrap_err()), "API-011");
     tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
         .expect("a good statement after the failures");
-    commit(&mut tx).await.expect("commit");
+    commit(&tx).await.expect("commit");
     assert_eq!(names(&db).await.len(), 4, "only the good statement");
     let v = db
         .execute("(query [:find ?e :where [?e :p/v _]])".to_string())
@@ -175,7 +175,7 @@ async fn commit_matches_native_transaction() {
         let native = crate::Minigraf::in_memory().unwrap();
         native.execute(SETUP).unwrap();
 
-        let mut btx = browser.begin_write().expect("begin");
+        let btx = browser.begin_write().expect("begin");
         let mut ntx = native.begin_write().unwrap();
         for stmt in *stmts {
             let b = outcome(btx.execute(stmt).map_err(|e| code_of(&e)));
@@ -186,7 +186,7 @@ async fn commit_matches_native_transaction() {
             );
             assert_eq!(b, n, "sequence {i}: statement outcomes differ");
         }
-        commit(&mut btx).await.expect("browser commit");
+        commit(&btx).await.expect("browser commit");
         ntx.commit().unwrap();
 
         for check in CHECKS {
@@ -215,7 +215,7 @@ async fn commit_is_one_transaction_and_survives_reopen() {
     let db = fresh_persistent("minigraf-test-tx-commit").await;
     db.execute(SETUP.to_string()).await.expect("setup");
     let before = db.inner.borrow().fact_storage.current_tx_count();
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
         .unwrap();
     tx.execute(r#"(transact [[:erin :person/name "Erin"]])"#)
@@ -255,13 +255,13 @@ async fn rollback_and_drop_discard_and_survive_reopen() {
     let db = fresh_persistent("minigraf-test-tx-rollback").await;
     db.execute(SETUP.to_string()).await.expect("setup");
 
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
         .unwrap();
-    tx.rollback();
+    tx.rollback().unwrap();
     assert_eq!(names(&db).await.len(), 3, "rolled back");
 
-    let mut tx = db.begin_write().expect("begin after rollback");
+    let tx = db.begin_write().expect("begin after rollback");
     tx.execute(r#"(transact [[:erin :person/name "Erin"]])"#)
         .unwrap();
     drop(tx); // as JavaScript's free() does
@@ -284,10 +284,10 @@ async fn failed_flush_rejects_like_execute() {
         .execute(r#"(transact [[:dave :person/name "Dave"]])"#.to_string())
         .await;
     assert_eq!(code_of(&failed_execute.unwrap_err()), "STG-048");
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     tx.execute(r#"(transact [[:erin :person/name "Erin"]])"#)
         .unwrap();
-    assert_eq!(code_of(&commit(&mut tx).await.unwrap_err()), "STG-046");
+    assert_eq!(code_of(&commit(&tx).await.unwrap_err()), "STG-046");
     assert_eq!(names(&db).await.len(), 4, "Erin was never applied");
     assert!(
         tx.execute(NAMES).is_err(),
@@ -301,17 +301,15 @@ async fn failed_flush_rejects_like_execute() {
 #[wasm_bindgen_test]
 async fn refused_commit_finishes_and_discards() {
     let db = setup().await;
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
         .unwrap();
     let soon = crate::graph::types::tx_id_now().saturating_add(20);
-    for f in &mut tx.staged.as_mut().unwrap().pending_facts {
+    for f in &mut tx.staged.borrow_mut().as_mut().unwrap().pending_facts {
         f.valid_to = soon.cast_signed();
     }
     while crate::graph::types::tx_id_now() <= soon {}
-    let err = commit(&mut tx)
-        .await
-        .expect_err("window ends before commit");
+    let err = commit(&tx).await.expect_err("window ends before commit");
     assert_eq!(code_of(&err), "API-019");
     assert_eq!(names(&db).await.len(), 3, "nothing committed");
     assert_eq!(code_of(&tx.execute(NAMES).unwrap_err()), "API-018");
@@ -321,14 +319,14 @@ async fn refused_commit_finishes_and_discards() {
 async fn empty_and_query_only_transactions() {
     let db = setup().await;
     let before = db.inner.borrow().fact_storage.current_tx_count();
-    let mut tx = db.begin_write().expect("begin");
-    commit(&mut tx).await.expect("empty commit");
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
+    commit(&tx).await.expect("empty commit");
+    let tx = db.begin_write().expect("begin");
     tx.execute(NAMES).unwrap();
-    commit(&mut tx).await.expect("query-only commit");
-    let mut tx = db.begin_write().expect("begin");
+    commit(&tx).await.expect("query-only commit");
+    let tx = db.begin_write().expect("begin");
     tx.execute(NAMES).unwrap();
-    tx.rollback();
+    tx.rollback().unwrap();
     assert_eq!(db.inner.borrow().fact_storage.current_tx_count(), before);
 }
 
@@ -376,7 +374,7 @@ async fn database_calls_are_int001_while_open() {
     let db = setup().await;
     let pq = db.prepare(NAMES).expect("prepare");
     let mut cursor = db.query(NAMES).expect("cursor before begin");
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
         .unwrap();
     for (name, code) in guarded(&db, &pq, true).await {
@@ -384,14 +382,14 @@ async fn database_calls_are_int001_while_open() {
     }
     let rows = cursor.next_batch(10).expect("cursor").expect("rows");
     assert_eq!(sorted_rows(&format!(r#"{{"results":{rows}}}"#)).len(), 3);
-    commit(&mut tx).await.expect("commit");
+    commit(&tx).await.expect("commit");
 
     // After the commit everything works.
     for (name, code) in guarded(&db, &pq, false).await {
         assert_eq!(code, None, "{name} after the commit");
     }
     // After a rollback and a drop too.
-    db.begin_write().expect("begin").rollback();
+    db.begin_write().expect("begin").rollback().unwrap();
     drop(db.begin_write().expect("begin"));
     assert_eq!(names(&db).await.len(), 4);
 }
@@ -399,17 +397,17 @@ async fn database_calls_are_int001_while_open() {
 #[wasm_bindgen_test]
 async fn finished_transaction_is_api018() {
     let db = setup().await;
-    let mut tx = db.begin_write().expect("begin");
-    commit(&mut tx).await.expect("commit");
+    let tx = db.begin_write().expect("begin");
+    commit(&tx).await.expect("commit");
     assert_eq!(code_of(&tx.execute(NAMES).unwrap_err()), "API-018");
-    assert_eq!(code_of(&commit(&mut tx).await.unwrap_err()), "API-018");
-    tx.rollback(); // does nothing
+    assert_eq!(code_of(&commit(&tx).await.unwrap_err()), "API-018");
+    tx.rollback().unwrap(); // does nothing
 
-    let mut tx = db.begin_write().expect("begin");
-    tx.rollback();
-    tx.rollback();
+    let tx = db.begin_write().expect("begin");
+    tx.rollback().unwrap();
+    tx.rollback().unwrap();
     assert_eq!(code_of(&tx.execute(NAMES).unwrap_err()), "API-018");
-    assert_eq!(code_of(&commit(&mut tx).await.unwrap_err()), "API-018");
+    assert_eq!(code_of(&commit(&tx).await.unwrap_err()), "API-018");
     // A finished transaction no longer guards the database.
     assert_eq!(names(&db).await.len(), 3);
 }
@@ -417,10 +415,10 @@ async fn finished_transaction_is_api018() {
 #[wasm_bindgen_test]
 async fn rules_stay_after_rollback() {
     let db = setup().await;
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     tx.execute("(rule [(named ?e ?n) [?e :person/name ?n]])")
         .unwrap();
-    tx.rollback();
+    tx.rollback().unwrap();
     let r = db
         .execute("(query [:find ?n :where (named ?e ?n)])".to_string())
         .await
@@ -451,7 +449,7 @@ async fn user_function_calling_the_database_inside_a_transaction() {
             .expect("make the predicate");
         db.register_predicate(name, predicate).expect("register");
     }
-    let mut tx = db.begin_write().expect("begin");
+    let tx = db.begin_write().expect("begin");
     for (name, _) in calls {
         let q = format!("(query [:find ?n :where [?e :person/name ?n] [({name} ?n)]])");
         let e = tx.execute(&q).expect_err("a call back into the database");
@@ -464,6 +462,100 @@ async fn user_function_calling_the_database_inside_a_transaction() {
     }
     tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
         .expect("still usable");
-    commit(&mut tx).await.expect("commit");
+    commit(&tx).await.expect("commit");
     assert_eq!(names(&db).await.len(), 4);
+}
+
+/// Reentry must pass through wasm-bindgen's transaction wrapper, not a Rust
+/// reference: an exclusive receiver otherwise fails in the generated glue.
+#[wasm_bindgen_test]
+async fn transaction_reentry_through_js_is_int001() {
+    for method in ["execute", "commit", "rollback", "incomingRefs"] {
+        let db = setup().await;
+        let state = js_sys::Object::new();
+        let predicate = js_sys::Function::new_with_args(
+            "state,method",
+            r#"return () => {
+                try {
+                    const result = method === 'incomingRefs'
+                        ? state.tx.incomingRefs(null, 'invalid', NaN)
+                        : method === 'execute' ? state.tx.execute('invalid')
+                        : state.tx[method]();
+                    state.result = Promise.resolve(result).then(
+                        () => 'unexpected success', e => String(e));
+                } catch (e) { state.result = Promise.resolve(String(e)); }
+                return true;
+            }"#,
+        )
+        .call2(&JsValue::NULL, &state, &method.into())
+        .unwrap();
+        db.register_predicate("reenter?", predicate).unwrap();
+        let tx = JsValue::from(db.begin_write().unwrap());
+        let run = js_sys::Function::new_with_args(
+            "tx,state",
+            r#"state.tx = tx;
+                tx.execute('(query [:find ?n :where [?e :person/name ?n] [(reenter? ?n)] :limit 1])');
+                return new Promise((resolve, reject) => {
+                    const timer = setTimeout(() => reject('reentry hung'), 1500);
+                    state.result.then(value => { clearTimeout(timer); resolve(value); },
+                        error => { clearTimeout(timer); reject(error); });
+                });"#,
+        );
+        let result = run.call2(&JsValue::NULL, &tx, &state).unwrap();
+        let message = JsFuture::from(result.unchecked_into::<js_sys::Promise>())
+            .await
+            .unwrap()
+            .as_string()
+            .unwrap();
+        assert!(message.starts_with("[INT-001]"), "{method}: {message}");
+        let finish = js_sys::Function::new_with_args(
+            "tx",
+            "tx.execute('(transact [[:after :n 1]])'); return tx.commit();",
+        );
+        JsFuture::from(
+            finish
+                .call1(&JsValue::NULL, &tx)
+                .unwrap()
+                .unchecked_into::<js_sys::Promise>(),
+        )
+        .await
+        .unwrap();
+        js_sys::Function::new_with_args("tx", "tx.free()")
+            .call1(&JsValue::NULL, &tx)
+            .unwrap();
+        assert_eq!(db.inner.borrow().fact_storage.current_tx_count(), 2);
+    }
+}
+
+#[wasm_bindgen_test]
+async fn transaction_callback_close_is_busy_and_js_free_discards() {
+    let db = setup().await;
+    let other = JsValue::from(BrowserDb {
+        inner: db.inner.clone(),
+    });
+    let predicate = js_sys::Function::new_with_args(
+        "db",
+        r#"return () => {
+            try { db.close(); } catch (e) {
+                if (String(e).startsWith('[API-027]')) return true;
+                throw e;
+            }
+            throw 'close unexpectedly succeeded';
+        }"#,
+    )
+    .call1(&JsValue::NULL, &other)
+    .unwrap();
+    db.register_predicate("closes?", predicate).unwrap();
+    let tx = JsValue::from(db.begin_write().unwrap());
+    js_sys::Function::new_with_args(
+        "tx",
+        r#"tx.execute('(transact [[:discard :person/name "Discard"]])');
+           tx.execute('(query [:find ?n :where [?e :person/name ?n] [(closes? ?n)]])');
+           tx.free();"#,
+    )
+    .call1(&JsValue::NULL, &tx)
+    .unwrap();
+    assert_eq!(names(&db).await.len(), 3);
+    drop(db.begin_write().unwrap());
+    db.close().unwrap();
 }

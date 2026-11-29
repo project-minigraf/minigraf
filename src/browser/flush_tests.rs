@@ -232,7 +232,7 @@ async fn refused(db: &BrowserDb) {
             "STG-046",
         );
         for nonempty in [false, true] {
-            let mut tx = db.begin_write().unwrap();
+            let tx = db.begin_write().unwrap();
             if nonempty {
                 tx.execute(&write(901, 902)).unwrap();
             }
@@ -362,7 +362,7 @@ async fn commit_checkpoint_and_smaller_import_fail_atomically() {
         let fault = Fault::for_db(&db, "abort");
         let p = match operation {
             "commit" => {
-                let mut tx = db.begin_write().unwrap();
+                let tx = db.begin_write().unwrap();
                 tx.execute(&write(400, 401)).unwrap();
                 tx.commit()
             }
@@ -432,7 +432,7 @@ async fn preparation_error_keeps_code_and_fails_handle() {
         });
         let p = match operation {
             "commit" => {
-                let mut tx = db.begin_write().unwrap();
+                let tx = db.begin_write().unwrap();
                 tx.execute(&write(2, 3)).unwrap();
                 tx.commit()
             }
@@ -462,7 +462,7 @@ async fn overlapping_failure_never_submits_successor() {
         let before = adapter(&db).load_all_pages().await.unwrap();
         let fault = Fault::for_db(&db, "delayed-abort");
         let first = if pair.starts_with("commit") {
-            let mut tx = db.begin_write().unwrap();
+            let tx = db.begin_write().unwrap();
             tx.execute(&write(2, 402)).unwrap();
             tx.commit()
         } else if pair.starts_with("import") {
@@ -521,7 +521,7 @@ async fn successful_checkpoint_boundary_and_mixed_overlap() {
     );
     let replace = import(&db, Uint8Array::new_with_length(0));
     tick().await;
-    let mut tx = db.begin_write().unwrap();
+    let tx = db.begin_write().unwrap();
     tx.execute(&write(600, 602)).unwrap();
     let commit = tx.commit();
     let retract = execute(&db, "(retract [[:e600 :n 600]])".into());
@@ -548,7 +548,7 @@ async fn close_discards_every_unstarted_flush() {
         tick().await;
         let second = match operation {
             "commit" => {
-                let mut tx = db.begin_write().unwrap();
+                let tx = db.begin_write().unwrap();
                 tx.execute(&write(3, 4)).unwrap();
                 tx.commit()
             }

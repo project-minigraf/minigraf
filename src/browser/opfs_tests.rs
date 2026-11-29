@@ -398,9 +398,9 @@ mod worker {
         let exported = db.export_graph().expect("export");
         db.import_graph(exported).await.expect("import");
         put(&db, 50..60).await;
-        let mut tx = db.begin_write().unwrap();
+        let tx = db.begin_write().unwrap();
         tx.execute("(transact [[:x :n 1000]])").unwrap();
-        tx.rollback();
+        tx.rollback().unwrap();
         let mine: Vec<String> = entries()
             .await
             .into_iter()
@@ -470,7 +470,7 @@ mod worker {
             let mut cursor = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
             let mut cursor2 = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
             let pq = db.prepare("(query [:find ?n :where [?e :n ?n]])").unwrap();
-            let mut tx = db.begin_write().unwrap();
+            let tx = db.begin_write().unwrap();
             tx.execute("(transact [[:t :n 99]])").unwrap();
             db.close().expect("close");
             db.close().expect("idempotent");
@@ -504,7 +504,7 @@ mod worker {
             api018(rejection(JsFuture::from(tx.commit()).await));
             // Disposal never throws.
             cursor2.close();
-            tx.rollback();
+            tx.rollback().unwrap();
             drop(tx);
         }
         // The OPFS lock is free at once, with the dependents dropped above.
@@ -571,7 +571,7 @@ mod worker {
                     .map(JsValue::from)
             })
         };
-        let mut tx = db.begin_write().unwrap();
+        let tx = db.begin_write().unwrap();
         tx.execute("(transact [[:c :n 1]])").unwrap();
         let commit = tx.commit();
         db.close().unwrap();
@@ -591,7 +591,7 @@ mod worker {
         // IndexedDB: a commit whose flush has not started is never flushed.
         let name = unique("before-close-idb");
         let db = BrowserDb::open(&name).await.unwrap();
-        let mut tx = db.begin_write().unwrap();
+        let tx = db.begin_write().unwrap();
         tx.execute("(transact [[:c :n 1]])").unwrap();
         let commit = tx.commit();
         db.close().unwrap();
@@ -643,7 +643,7 @@ mod worker {
     #[wasm_bindgen_test]
     async fn memory_commit_and_failed_commit_keep_their_own_outcomes_after_close() {
         let db = BrowserDb::open_in_memory().unwrap();
-        let mut tx = db.begin_write().unwrap();
+        let tx = db.begin_write().unwrap();
         tx.execute("(transact [[:c :n 1]])").unwrap();
         let commit = tx.commit();
         db.close().unwrap();
@@ -661,7 +661,7 @@ mod worker {
             write_after: Some((0, WriteFault::Throw(0))),
             ..Faults::default()
         };
-        let mut tx = db.begin_write().unwrap();
+        let tx = db.begin_write().unwrap();
         tx.execute("(transact [[:bad :n 9]])").unwrap();
         let commit = tx.commit();
         // Attach a rejection handler before yielding to the browser.
@@ -703,7 +703,7 @@ mod worker {
             };
         "#).call2(&JsValue::NULL, &handle, &state).unwrap();
         let patch = JsPatch::new(&handle, "transaction", &replacement);
-        let mut tx = db.begin_write().unwrap();
+        let tx = db.begin_write().unwrap();
         tx.execute("(transact [[:c :n 1]])").unwrap();
         let commit = tx.commit();
         JsFuture::from(js_sys::Promise::resolve(&JsValue::NULL))
@@ -751,7 +751,7 @@ mod worker {
             let before = db.export_graph().unwrap().to_vec();
             let cursor = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
             let pq = db.prepare("(query [:find ?n :where [?e :n ?n]])").unwrap();
-            let mut tx = db.begin_write().unwrap();
+            let tx = db.begin_write().unwrap();
             tx.execute("(transact [[:unsaved :n 99]])").unwrap();
             if failed_commit {
                 *file(&db).faults.lock().unwrap() = Faults {
@@ -818,7 +818,7 @@ mod worker {
             assert!(msg.contains(text), "{msg}");
             let err = rejection(db.execute("(transact [[:e10 :n 10]])".into()).await);
             assert_eq!(code_of(&err), "STG-046");
-            let mut tx = db.begin_write().unwrap();
+            let tx = db.begin_write().unwrap();
             tx.execute("(transact [[:e11 :n 11]])").unwrap();
             assert_eq!(
                 code_of(&rejection(JsFuture::from(tx.commit()).await)),
@@ -1243,7 +1243,7 @@ mod worker {
         put(&db, 0..3).await;
         let mut cursor = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
         let pq = db.prepare("(query [:find ?n :where [?e :n ?n]])").unwrap();
-        let mut tx = db.begin_write().unwrap();
+        let tx = db.begin_write().unwrap();
         let check_database = |code: &str| {
             assert_eq!(
                 code_of(&rejection(db.query("(query [:find ?n :where [?e :n ?n]])"))),
@@ -1317,7 +1317,7 @@ mod worker {
             "API-018"
         );
         cursor.close();
-        tx.rollback();
+        tx.rollback().unwrap();
         let reopened = open(&name).await;
         assert_eq!(ns(&reopened).await, vec![0, 1, 2]);
         reopened.close().unwrap();

@@ -14,6 +14,9 @@ pub mod buffer;
 /// IndexedDB atomicity, settlement and ordered flush regressions (#894).
 #[cfg(test)]
 mod flush_tests;
+/// Incoming-reference lookup parity and JS boundary tests (#925).
+#[cfg(test)]
+mod incoming_tests;
 /// Async IndexedDB backend for browser WASM persistence.
 pub mod indexeddb;
 /// OPFS file backend for `BrowserDb.openOpfs` (#441).
@@ -723,7 +726,7 @@ impl BrowserDb {
         let staged = crate::db::Staged::new(inner.fact_storage.current_tx_count());
         Ok(BrowserWriteTransaction {
             db: self.inner.clone(),
-            staged: Some(staged),
+            staged: RefCell::new(Some(staged)),
         })
     }
 }
@@ -972,26 +975,86 @@ fn commit_stamped(
 /// transaction (one `tx_count`) when it is called, and the promise resolves
 /// once they are stored in IndexedDB. `rollback()`, or freeing the object
 /// while open, discards them. After either, the transaction is finished:
-/// `execute` and `commit` fail with `[API-018]`, and `rollback` does nothing.
+/// `execute`, `incomingRefs` and `commit` fail with `[API-018]`, and `rollback`
+/// does nothing. Calls back into this transaction from a user function of its
+/// own statement fail with `[INT-001]` before lifecycle or argument checks.
+///
+/// `incomingRefs(target, maxLinks, maxRecords)` synchronously returns a plain
+/// object discriminated by `status`: complete links or an exhausted budget,
+/// never a partial list. It reads earlier statements without staging writes,
+/// taking a `tx_count` or starting a flush, even after a failed IndexedDB flush.
 #[wasm_bindgen]
 pub struct BrowserWriteTransaction {
     db: Rc<Db>,
     /// `None` once finished.
-    staged: Option<crate::db::Staged>,
+    staged: RefCell<Option<crate::db::Staged>>,
 }
+
+#[wasm_bindgen(typescript_custom_section)]
+const INCOMING_REFS_TYPES: &str = r#"
+/** Complete scalar Ref links, or exhaustion without a partial list. */
+export type IncomingRefs =
+    | { status: 'complete'; links: Array<{ source: string; attribute: string }>; recordsExamined: number }
+    | { status: 'exhausted'; budget: 'links' | 'records'; recordsExamined: number };
+"#;
 
 #[wasm_bindgen]
 impl BrowserWriteTransaction {
     /// Run one Datalog command inside the transaction; see the type's docs.
-    pub fn execute(&mut self, datalog: &str) -> Result<String, JsValue> {
+    pub fn execute(&self, datalog: &str) -> Result<String, JsValue> {
+        let mut slot = self.borrow_staged()?;
         self.db.admit()?;
-        let Some(staged) = self.staged.as_mut() else {
+        let Some(staged) = slot.as_mut() else {
             return Err(finished());
         };
         let _running = self.db.run();
         tx_execute(&self.db, staged, datalog)
             .map(query_result_to_json)
             .map_err(to_js_error)
+    }
+
+    /// Find every live scalar Ref to a UUID in the current write view, ignoring
+    /// valid time. Keywords, UUID-looking strings and refs inside sets are excluded.
+    /// Sources are canonical lowercase UUID strings; link order is unspecified.
+    ///
+    /// Both budgets must be finite integer JS numbers in `0..=4294967295`;
+    /// zero (including `-0`) is a real limit, with no unlimited sentinel.
+    /// Invalid budgets or UUIDs throw `[API-017]`. Reentry from this transaction's
+    /// user function throws `[INT-001]` first, then finished/closed `[API-018]`,
+    /// before argument validation. Exhaustion and errors leave staging intact.
+    /// Require `status === 'complete'` before deleting; otherwise retry with
+    /// larger budgets or abandon the delete. This read starts no persistence work.
+    #[wasm_bindgen(js_name = incomingRefs, unchecked_return_type = "IncomingRefs")]
+    pub fn incoming_refs(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] target: JsValue,
+        #[wasm_bindgen(js_name = maxLinks, unchecked_param_type = "number")] max_links: JsValue,
+        #[wasm_bindgen(js_name = maxRecords, unchecked_param_type = "number")] max_records: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let slot = self.borrow_staged()?;
+        self.db.admit()?;
+        let staged = slot.as_ref().ok_or_else(finished)?;
+        let target = target
+            .as_string()
+            .and_then(|text| uuid::Uuid::parse_str(&text).ok())
+            .ok_or_else(|| {
+                to_js_error(
+                    crate::MinigrafError::invalid_argument("target must be a UUID string").into(),
+                )
+            })?;
+        let limits = crate::IncomingRefLimits::new(
+            incoming_budget(&max_links)?,
+            incoming_budget(&max_records)?,
+        );
+        let snapshot = self
+            .db
+            .borrow()
+            .fact_storage
+            .snapshot()
+            .map_err(to_js_error)?;
+        let outcome =
+            crate::db::incoming_refs(&snapshot, staged, target, limits).map_err(to_js_error)?;
+        incoming_object(outcome)
     }
 
     /// Apply the staged facts as one transaction and store it. The promise
@@ -1008,11 +1071,15 @@ impl BrowserWriteTransaction {
     ///
     /// If `close()` runs before an IndexedDB flush starts, the flush is not
     /// started and the promise rejects with `[API-018]`.
-    pub fn commit(&mut self) -> js_sys::Promise {
+    pub fn commit(&self) -> js_sys::Promise {
+        let mut slot = match self.borrow_staged() {
+            Ok(slot) => slot,
+            Err(e) => return js_sys::Promise::reject(&e),
+        };
         if let Err(e) = self.db.admit() {
             return js_sys::Promise::reject(&e);
         }
-        let Some(staged) = self.staged.take() else {
+        let Some(staged) = slot.take() else {
             return js_sys::Promise::reject(&finished());
         };
         let committed = {
@@ -1029,22 +1096,90 @@ impl BrowserWriteTransaction {
     }
 
     /// Discard the staged facts and finish the transaction. Does nothing on a
-    /// finished one.
-    pub fn rollback(&mut self) {
-        if self.staged.take().is_some() {
+    /// finished one. Throws `[INT-001]` on reentry from its own user function.
+    pub fn rollback(&self) -> Result<(), JsValue> {
+        if self.borrow_staged()?.take().is_some() {
             self.db.borrow_mut().tx_open = false;
         }
+        Ok(())
+    }
+}
+
+impl BrowserWriteTransaction {
+    /// Shared receivers let reentry reach this guard through the JS glue.
+    fn borrow_staged(&self) -> Result<std::cell::RefMut<'_, Option<crate::db::Staged>>, JsValue> {
+        self.staged
+            .try_borrow_mut()
+            .map_err(|_| to_js_error(err_coded!(ErrorCode::Int001)))
     }
 }
 
 impl Drop for BrowserWriteTransaction {
     fn drop(&mut self) {
-        if self.staged.take().is_some()
+        if self.staged.get_mut().take().is_some()
             && let Ok(mut inner) = self.db.try_borrow_mut()
         {
             inner.tx_open = false;
         }
     }
+}
+
+/// No JS coercion: the numeric cap must fit wasm32 usize exactly.
+fn incoming_budget(value: &JsValue) -> Result<usize, JsValue> {
+    if let Some(n) = value.as_f64()
+        && n.is_finite()
+        && n.fract() == 0.0
+        && (0.0..=f64::from(u32::MAX)).contains(&n)
+    {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        return Ok(n as usize);
+    }
+    Err(to_js_error(
+        crate::MinigrafError::invalid_argument(
+            "incoming-reference budgets must be integer numbers in 0..=4294967295",
+        )
+        .into(),
+    ))
+}
+
+fn incoming_object(outcome: crate::IncomingRefs) -> Result<JsValue, JsValue> {
+    use crate::{IncomingRefBudget, IncomingRefs};
+    let out = js_sys::Object::new();
+    let records = match outcome {
+        IncomingRefs::Complete {
+            links,
+            records_examined,
+        } => {
+            js_sys::Reflect::set(&out, &"status".into(), &"complete".into())?;
+            let array = js_sys::Array::new();
+            for link in links {
+                let item = js_sys::Object::new();
+                js_sys::Reflect::set(&item, &"source".into(), &link.source.to_string().into())?;
+                js_sys::Reflect::set(&item, &"attribute".into(), &link.attribute.into())?;
+                array.push(&item);
+            }
+            js_sys::Reflect::set(&out, &"links".into(), &array)?;
+            records_examined
+        }
+        IncomingRefs::Exhausted {
+            budget,
+            records_examined,
+        } => {
+            js_sys::Reflect::set(&out, &"status".into(), &"exhausted".into())?;
+            let budget = match budget {
+                IncomingRefBudget::Links => "links",
+                IncomingRefBudget::Records => "records",
+            };
+            js_sys::Reflect::set(&out, &"budget".into(), &budget.into())?;
+            records_examined
+        }
+    };
+    js_sys::Reflect::set(
+        &out,
+        &"recordsExamined".into(),
+        &JsValue::from_f64(records as f64),
+    )?;
+    Ok(out.into())
 }
 
 /// `[API-018]`: a call on a finished transaction.
