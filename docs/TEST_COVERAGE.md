@@ -187,9 +187,9 @@ simulator and on the Android emulator, so no mobile lane is enabled
 
 **#843 failure-path map**: [138 curated correctness tests](benchmarks/843-failure-correctness/README.md)
 (35 cells; 5 tests exist only in the `test-hooks` build) cover the failure paths excluded from
-nightly timing, with their error-code and data invariants. Gaps: no `Minigraf::open` replay of
-one heavy WAL entry (#865) and no test of the fixed recursion round bound (planned in #861).
-No test is added; the inventory above is unchanged.
+nightly timing, with their error-code and data invariants. The two gaps found then are closed:
+#865 added the `one_million_fact_wal_entry_replays_on_open` acceptance test, and the #861 round
+limit is tested in `tests/limit_keywords_test.rs`. This audit itself added no test.
 
 **#842 semantic permutation map**: [128 curated correctness tests](benchmarks/842-semantic-permutations/README.md)
 (130 targets in 29 cells; 17 tests exist only in the `test-hooks` build) cover the numeric, bind,
