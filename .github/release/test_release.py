@@ -8,6 +8,7 @@ import unittest
 
 SCRIPT = Path(__file__).with_name('release.sh').resolve()
 REPO = 'project-minigraf/minigraf'
+INDEX_URL = 'https://index.crates.io/mi/ni/minigraf'
 SHA = '8ef9d46c6b3d0023cea7a9a4613f20032d484866'
 OLD_SHA = 'cbd56af5bb32b8201a4c3c4bbfd636042c93b9f3'
 WORKFLOWS = {
@@ -35,6 +36,8 @@ if tool == 'gh':
     assert args[0] == 'api', args
     endpoint = args[1]
     if endpoint.endswith('/dispatches'):
+        with (root / 'events.jsonl').open('a') as f:
+            f.write(json.dumps('dispatch') + '\\n')
         with (root / 'dispatches.jsonl').open('a') as f:
             f.write(json.dumps(args) + '\\n')
         sys.exit(0)
@@ -49,12 +52,27 @@ if tool == 'gh':
 elif tool == 'curl':
     with (root / 'curl.jsonl').open('a') as f:
         f.write(json.dumps(args) + '\\n')
-    responses = state['crates']
+    url = args[-1]
+    with (root / 'events.jsonl').open('a') as f:
+        f.write(json.dumps(url) + '\\n')
+    if url == 'https://index.crates.io/mi/ni/minigraf':
+        responses = state['index']
+    elif url.startswith('https://crates.io/api/v1/crates/minigraf/'):
+        responses = state['crates']
+    else:
+        sys.exit('Unexpected curl request: ' + url)
     response = responses.pop(0) if len(responses) > 1 else responses[0]
     (root / 'state.json').write_text(json.dumps(state))
     if response == 'ERROR':
         sys.exit(22)
-    print(json.dumps(response))
+    if url == 'https://index.crates.io/mi/ni/minigraf':
+        sys.stdout.write(response['body'])
+        if '--write-out' in args:
+            sys.stdout.write(args[args.index('--write-out') + 1]
+                             .replace('%{http_code}', str(response['status'])))
+        sys.exit(response['exit_code'])
+    else:
+        print(json.dumps(response))
 elif tool == 'sleep':
     seconds = int(args[0])
     with (root / 'sleeps').open('a') as f:
@@ -69,6 +87,11 @@ elif tool == 'date':
 
 def runs_url(filename, sha=SHA):
     return f'repos/{REPO}/actions/workflows/{filename}/runs?head_sha={sha}&event=push&per_page=100'
+
+
+def index_response(*rows, status=200, exit_code=0):
+    return {'body': ''.join(json.dumps(row) + '\n' for row in rows),
+            'status': status, 'exit_code': exit_code}
 
 
 class ReleaseTests(unittest.TestCase):
@@ -98,6 +121,7 @@ class ReleaseTests(unittest.TestCase):
                        head_branch='main')
             api[runs_url(filename)] = [{'workflow_runs': [run]}]
         self.state = {'api': api, 'clock': 0, 'crates': [{'version': {'num': '2.0.12'}}]}
+        self.state['index'] = [index_response({'vers': '2.0.12', 'yanked': False})]
 
     def run_script(self, *args):
         (self.root / 'state.json').write_text(json.dumps(self.state))
@@ -144,17 +168,22 @@ class ReleaseTests(unittest.TestCase):
         self.assert_successful_dispatch()
 
     def test_delayed_indexing_including_http_failure_and_wrong_version(self):
-        self.state['crates'] = ['ERROR', {}, {'version': {'num': '2.0.11'}},
-                                {'version': {'num': '2.0.12'}}]
+        self.state['index'] = [
+            index_response(status=404, exit_code=22), index_response(),
+            index_response({'vers': '2.0.11', 'yanked': False}),
+            index_response({'vers': '2.0.12', 'yanked': False}),
+        ]
         self.assert_successful_dispatch()
         self.assertEqual((self.root / 'sleeps').read_text(), '10\n20\n40\n')
         calls = [json.loads(line) for line in (self.root / 'curl.jsonl').read_text().splitlines()]
         self.assertEqual(len(calls), 4)
         for args in calls:
-            self.assertIn('https://crates.io/api/v1/crates/minigraf/2.0.12', args)
+            self.assertIn(INDEX_URL, args)
+            self.assertIn('User-Agent: minigraf-cascade/1.0', args)
+            self.assertIn('Cache-Control: no-cache', args)
 
     def test_indexing_timeout_dispatches_nothing(self):
-        self.state['crates'] = [{}]
+        self.state['index'] = [index_response()]
         result = self.cascade()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.dispatches(), [])
@@ -177,11 +206,53 @@ class ReleaseTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.dispatches(), [])
 
-    def test_prerelease_tag_and_exact_crate_version(self):
+    def prepare_alpha(self):
         self.event['workflow_run']['head_branch'] = 'v3.0.0-alpha'
         self.state['api'][f'repos/{REPO}/commits/refs%2Ftags%2Fv3.0.0-alpha'] = {'sha': SHA}
         self.state['crates'] = [{'version': {'num': '3.0.0-alpha'}}]
+
+    def test_api_ready_cascade_waits_for_sparse_index(self):
+        self.prepare_alpha()
+        self.state['index'] = [
+            index_response({'vers': '2.0.12', 'yanked': False}),
+            index_response({'vers': '2.0.12', 'yanked': False},
+                           {'vers': '3.0.0-alpha', 'yanked': False},
+                           {'vers': '3.0.0-alpha2', 'yanked': False}),
+        ]
         self.assert_successful_dispatch('v3.0.0-alpha')
+        events = [json.loads(line) for line in (self.root / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual(events, [INDEX_URL, INDEX_URL] + ['dispatch'] * 7)
+        self.assertEqual((self.root / 'sleeps').read_text(), '10\n')
+
+    def test_yanked_alpha_dispatches_nothing(self):
+        self.prepare_alpha()
+        self.state['index'] = [index_response({'vers': '3.0.0-alpha', 'yanked': True})]
+        result = self.cascade()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.dispatches(), [])
+        self.assertEqual(self.state['clock'], 3600)
+
+    def test_near_miss_alpha_dispatches_nothing(self):
+        self.prepare_alpha()
+        self.state['index'] = [index_response({'vers': '3.0.0-alpha2', 'yanked': False})]
+        result = self.cascade()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.dispatches(), [])
+        self.assertEqual(self.state['clock'], 3600)
+
+    def test_http_errors_and_partial_index_responses_are_retried(self):
+        ready = index_response({'vers': '2.0.12', 'yanked': False})
+        self.state['index'] = [
+            dict(ready, status=500, exit_code=22),
+            dict(ready, status=206),
+            dict(ready, exit_code=18),
+            dict(ready, body=ready['body'] + '{"vers":'),
+            ready,
+        ]
+        self.assert_successful_dispatch()
+        events = [json.loads(line) for line in (self.root / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual(events, [INDEX_URL] * 5 + ['dispatch'] * 7)
+        self.assertEqual((self.root / 'sleeps').read_text(), '10\n20\n40\n80\n')
 
     def test_manual_recovery_requires_successful_release(self):
         self.env['GITHUB_EVENT_NAME'] = 'workflow_dispatch'

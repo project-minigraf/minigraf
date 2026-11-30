@@ -99,9 +99,12 @@ wait_for_crate() {
   deadline=$(( $(date +%s) + 3600 ))
   while true; do
     if response=$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
-      -H 'User-Agent: minigraf-cascade/1.0' "https://crates.io/api/v1/crates/minigraf/$version") &&
-      jq -e --arg version "$version" '.version.num == $version' <<< "$response" >/dev/null; then
-      echo "minigraf@$version is indexed on crates.io"
+      -H 'User-Agent: minigraf-cascade/1.0' -H 'Cache-Control: no-cache' \
+      --write-out $'\n%{http_code}' 'https://index.crates.io/mi/ni/minigraf') &&
+      [[ "${response##*$'\n'}" == 200 ]] &&
+      jq -se --arg version "$version" 'any(.[]; .vers == $version and .yanked == false)' \
+        <<< "${response%$'\n'*}" >/dev/null; then
+      echo "minigraf@$version is available in the Cargo sparse index"
       return
     fi
     now=$(date +%s)
