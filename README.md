@@ -49,7 +49,7 @@ isolate. It adds no nightly benchmark.
 The [failure-path correctness map](docs/benchmarks/843-failure-correctness/README.md)
 (#843) ties invalid inputs, callback errors, corruption, failed-handle refusal,
 v1–v6 refusal and heavy WAL replay to the correctness tests that check their
-error codes and data. It adds no nightly benchmark; a heavy-replay test gap is #865.
+error codes and data. It adds no nightly benchmark; #865 closed the heavy-replay gap with the passing `one_million_fact_wal_entry_replays_on_open` acceptance test.
 
 The [manual shape sweep](docs/benchmarks/841-shape-sweeps/README.md) (#841)
 examines native sort/window, set and UUID shapes, recursive controls, and
