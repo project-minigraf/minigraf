@@ -1,0 +1,1 @@
+(query [:finnfinn :w :where [?ena ?-2e ?p]  :where :where [?E ?name ?o] [?e ?mameery ?n] [(= ?n "Alice")] :w :where [?e ?name ?nmatches?]  :where :w])

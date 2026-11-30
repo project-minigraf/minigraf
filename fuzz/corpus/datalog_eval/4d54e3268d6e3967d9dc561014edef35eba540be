@@ -1,0 +1,1 @@
+(query [:fin:where [?e :color ?c](not[?e :de? tr] [?e :de? tru__fe] [?e ?Znd ?etr55556umine])])

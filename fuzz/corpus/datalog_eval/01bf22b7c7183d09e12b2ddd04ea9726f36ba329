@@ -1,0 +1,1 @@
+(query [ :where [?e ?namex ?p]  :mre :where [?e ?nameGGGGGGGGGGGGGGGG ?n][ (/?n "Alice") ?n]   [?e ?name ?n] [(= ?n "Alice")]])

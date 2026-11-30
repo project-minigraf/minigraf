@@ -1,0 +1,1 @@
+(query  [:?1:where [q e n] (or(-)(not(q) [eLL o])(-) [ec t])])

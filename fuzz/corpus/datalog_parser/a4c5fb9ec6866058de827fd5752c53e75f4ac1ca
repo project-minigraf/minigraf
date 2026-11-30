@@ -1,0 +1,1 @@
+(query  [:where (nr(s)) (or(h ?eor-jusss)) (not(q_h ?eor-jusss)):h:where (not(q::: ?eor-jusss))])

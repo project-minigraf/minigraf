@@ -1,0 +1,1 @@
+(query [:finSsumm :where [<= l oma] (nI= ?[?e] a ?:e[ctiee]) :where [?m l omasreec] (not-join [?e] [?e :acxe tr])])

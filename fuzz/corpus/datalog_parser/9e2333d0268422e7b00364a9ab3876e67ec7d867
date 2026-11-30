@@ -1,0 +1,1 @@
+(query [:where(/=)(u:rp) (u=y)  (u?) (us)])

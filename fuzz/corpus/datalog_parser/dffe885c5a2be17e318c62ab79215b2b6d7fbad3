@@ -1,0 +1,1 @@
+(query [:where  (or(nnot= =y=y*y*)(s:))])

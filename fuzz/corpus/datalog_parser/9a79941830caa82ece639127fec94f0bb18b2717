@@ -1,0 +1,1 @@
+(query[:where (not[a :a t]) (uy)(not[a:b:t])])

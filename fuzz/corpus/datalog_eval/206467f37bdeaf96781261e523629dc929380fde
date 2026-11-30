@@ -1,0 +1,2 @@
+(query [:findu :where [oA ma rsuc] (not(query boean?ler)
+)])

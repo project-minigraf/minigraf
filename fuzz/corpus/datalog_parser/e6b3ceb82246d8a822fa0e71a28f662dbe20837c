@@ -1,0 +1,1 @@
+(query[:where(s:ܚ[])[? s ?B](su=)(=y:)[?x t ?]])

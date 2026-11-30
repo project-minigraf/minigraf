@@ -1,0 +1,1 @@
+(query [:where (not-join[][A:n1 n][fta:- n][fn:e -?n])])

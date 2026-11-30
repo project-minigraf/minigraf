@@ -1,0 +1,1 @@
+(query [:finnfin :w :where [?ena ?m2e ?p]  : :where [?E ?namo ?o] [?e ?na0e ?n] [(= 2"e")]])

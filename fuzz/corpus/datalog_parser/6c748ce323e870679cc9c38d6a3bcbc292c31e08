@@ -1,3 +1,0 @@
-(query[:where (not-join[] (q)
-[?e :db/valid-to ?n] (no  [[:a n]])
-[?e wname ?n] (n) [QQ=:wru])])

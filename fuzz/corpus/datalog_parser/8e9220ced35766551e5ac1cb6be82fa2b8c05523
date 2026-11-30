@@ -1,0 +1,2 @@
+(query [:where(s:y)(e=) (u
+y)(?e[])[?x e ?]])

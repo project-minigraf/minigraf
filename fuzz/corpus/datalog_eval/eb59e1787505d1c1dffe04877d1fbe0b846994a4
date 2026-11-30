@@ -1,0 +1,1 @@
+(query [:findsu :where  (not-join [?e] [?e J:db/valid-at]) (n-joi?e [ :ee])])

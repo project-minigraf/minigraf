@@ -1,0 +1,2 @@
+(query[:?e :where [?l ?c?doLkr ?En?c] [?_ ?doLkr ?c] (or(q:wheufr z[e]) (not-join [?e] [?e :active trr_a?0w])
+ )])

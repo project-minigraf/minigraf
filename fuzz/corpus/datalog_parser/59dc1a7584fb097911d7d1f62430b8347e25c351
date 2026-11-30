@@ -1,0 +1,1 @@
+(query [:where  [: e ?n](nn[n])[e 8 ?f](not [: Ʃ ?])(no ?)])

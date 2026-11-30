@@ -1,0 +1,1 @@
+(query [:find(hoz ?e):w:find(ouzt ?e)(uzt ?e) (cuzt ?e):where [?e fff q]])

@@ -1,0 +1,2 @@
+(query [:fiie :where [?e ::r] (o-join [?] [?e :ee])(E [n] )])
+

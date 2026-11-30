@@ -1,0 +1,2 @@
+(query[: :where [?l ?dLr ?_?c] (or(q:wh*eney=r ?[fin]wk)
+ )])

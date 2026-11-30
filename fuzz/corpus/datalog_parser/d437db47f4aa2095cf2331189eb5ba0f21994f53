@@ -1,0 +1,1 @@
+(query [:f:where [gff1: ?n][1:1 ?n][ff:na0 ?n][Oot:1 ?n][fu:g ?s][m:0 ?n][A: ?n][ta:nam ?n]])

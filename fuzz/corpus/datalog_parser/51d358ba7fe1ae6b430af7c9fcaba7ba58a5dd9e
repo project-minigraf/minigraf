@@ -1,0 +1,1 @@
+(rule [(?u:) (aren ?)[(W ?)]( ?)[(-join ?y)](p)[(a ?y)]( ?)[(WW ?y)](p)[(a ?y)]( ?)[(WWWW ?y)](p)[(aW-jo ?y)](p)[(a ?y)]( ?lrs=u) ])

@@ -1,0 +1,1 @@
+(query[:where (not-join[?_] (x)(u s)(uy) ( y) (y)(nd(q[:a])))])
