@@ -274,7 +274,7 @@ v3 upgrades a v7 file to v8 the first time it opens it read-write. The upgrade r
 4. Open it read-write under v3. The first open takes time proportional to the file.
 5. Run `verify()`.
 
-Some query results change in v3 for existing data; check them against [Upgrading to v3](https://project-minigraf.github.io/minigraf-docs/latest/upgrading-to-v3/).
+Some query results change in v3 for existing data; check them against [Upgrading to v3](https://project-minigraf.github.io/minigraf-docs/v3.0.0/upgrading-to-v3/).
 
 **Rolling back to v2.x** means restoring the backup from step 2: transactions committed under v3 are not in it. There is no v8-to-v7 writer. To carry later data back, re-apply it through v2.x `transact`: valid time can be kept with `:valid-from`/`:valid-to`, transaction time cannot.
 
@@ -284,7 +284,7 @@ The v8 format is frozen from 3.0.0-alpha: every 3.x release reads and writes fil
 
 ## Errors: retry, reopen, or restore
 
-Every error has a code (`MinigrafError::code()`); the [error reference](https://project-minigraf.github.io/minigraf-docs/latest/error-reference/) describes each one. For the storage and WAL errors:
+Every error has a code (`MinigrafError::code()`); the [error reference](https://project-minigraf.github.io/minigraf-docs/v3.0.0/error-reference/) describes each one. For the storage and WAL errors:
 
 | What to do | Codes |
 |---|---|
