@@ -6,9 +6,16 @@ name: NFS/Docker lock tests (nightly)
 # reach how `std::fs::File::try_lock` behaves on a network filesystem or in
 # real containers. See #324.
 
-# Schedules use the default branch workflow; keep both branch copies identical.
-# At #937, remap the schedules to main/v2.x and update TEST_REF/run-name.
-run-name: NFS/Docker lock tests (${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '17 21 * * *' && 'v3' || 'main') }})
+# Two branches alternate every 12 hours: main at 09:17 UTC, v3 at 21:17 UTC.
+# Scheduled runs always use this file from the default branch, so the branch
+# under test is chosen from the cron string that fired (as in bench.yml and
+# crash-kill.yml). Each scheduled run checks out the branch head, its latest
+# commit. Keep the cron strings here and in TEST_REF/run-name identical, and
+# keep this file the same on main and v3. At #937, remap the schedules to
+# main/v2.x.
+run-name: >-
+  NFS/Docker lock tests (${{ github.event_name == 'workflow_dispatch' && inputs.ref
+  || (github.event.schedule == '17 21 * * *' && 'v3' || 'main') }})
 
 on:
   schedule:
@@ -18,8 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag or SHA to test
-        type: string
+        description: Branch to test
         required: true
         default: main
 
@@ -91,7 +97,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_TITLE: "Nightly NFS lock-suite failure"
+          ISSUE_TITLE: "Nightly NFS lock-suite failure (${{ env.TEST_REF }})"
         run: |
           report_file="nfs-lock-failure.md"
           {
@@ -120,7 +126,7 @@ jobs:
             --search "$ISSUE_TITLE in:title" \
             --json number,title \
             --limit 100 \
-            --jq '.[] | select(.title == "Nightly NFS lock-suite failure") | .number' \
+            --jq ".[] | select(.title == \"$ISSUE_TITLE\") | .number" \
             | head -n 1)"
 
           if [ -n "$existing_issue" ]; then
@@ -158,7 +164,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_TITLE: "Nightly Docker lock-suite failure"
+          ISSUE_TITLE: "Nightly Docker lock-suite failure (${{ env.TEST_REF }})"
         run: |
           report_file="docker-lock-failure.md"
           {
@@ -187,7 +193,7 @@ jobs:
             --search "$ISSUE_TITLE in:title" \
             --json number,title \
             --limit 100 \
-            --jq '.[] | select(.title == "Nightly Docker lock-suite failure") | .number' \
+            --jq ".[] | select(.title == \"$ISSUE_TITLE\") | .number" \
             | head -n 1)"
 
           if [ -n "$existing_issue" ]; then
