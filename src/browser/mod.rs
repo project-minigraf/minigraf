@@ -14,6 +14,8 @@ pub mod buffer;
 /// IndexedDB atomicity, settlement and ordered flush regressions (#894).
 #[cfg(test)]
 mod flush_tests;
+#[cfg(test)]
+mod golden_tests;
 /// Incoming-reference lookup parity and JS boundary tests (#925).
 #[cfg(test)]
 mod incoming_tests;

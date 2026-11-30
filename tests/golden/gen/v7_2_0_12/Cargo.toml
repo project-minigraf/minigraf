@@ -1,0 +1,11 @@
+[package]
+name = "minigraf-golden-gen-v7-2-0-12"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+minigraf = "=2.0.12"
+crc32fast = "1.4"

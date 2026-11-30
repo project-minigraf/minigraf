@@ -1,6 +1,6 @@
 [workspace]
 members = ["."]
-exclude = ["fuzz", "tests/golden/gen/v7", "tests/golden/gen/v8"]
+exclude = ["fuzz", "tests/golden/gen/v7", "tests/golden/gen/v8", "tests/golden/gen/v7_2_0_12"]
 resolver = "2"
 
 [package]

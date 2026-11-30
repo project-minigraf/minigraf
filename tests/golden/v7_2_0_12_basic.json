@@ -1,0 +1,84 @@
+{
+  "file": "v7_2_0_12_basic.graph",
+  "wal": null,
+  "format": 7,
+  "written_by": "minigraf 2.0.12 (crates.io), tests/golden/gen/v7_2_0_12 recipe basic",
+  "crc32": {
+    "graph": "0x48b9143e",
+    "wal": null
+  },
+  "tx_count": 3,
+  "queries": [
+    {
+      "name": "names",
+      "query": "(query [:find ?n :where [?e :name ?n]])",
+      "rows": [
+        [
+          "\"Alice\""
+        ],
+        [
+          "\"Bob\""
+        ]
+      ]
+    },
+    {
+      "name": "scalars",
+      "query": "(query [:find ?n ?i ?f ?b ?k :where [:alice :name ?n] [:alice :age ?i] [:alice :height ?f] [:alice :active ?b] [:alice :role ?k]])",
+      "rows": [
+        [
+          "\"Alice\"",
+          "31",
+          "1.5",
+          "true",
+          ":role/admin"
+        ]
+      ]
+    },
+    {
+      "name": "reference",
+      "query": "(query [:find ?n :where [:alice :friend ?f] [?f :name ?n]])",
+      "rows": [
+        [
+          "\"Bob\""
+        ]
+      ]
+    },
+    {
+      "name": "unicode",
+      "query": "(query [:find ?s :where [:bob :motto ?s]])",
+      "rows": [
+        [
+          "\"Zoë 🚀\""
+        ]
+      ]
+    },
+    {
+      "name": "old age",
+      "query": "(query [:find ?n :as-of 1 :where [:alice :age ?n]])",
+      "rows": [
+        [
+          "30"
+        ]
+      ]
+    },
+    {
+      "name": "retracted age",
+      "query": "(query [:find ?n :as-of 2 :where [:alice :age ?n]])",
+      "rows": []
+    },
+    {
+      "name": "valid window",
+      "query": "(query [:find ?s :valid-at \"2020-06-01\" :where [:alice :status ?s]])",
+      "rows": [
+        [
+          ":intern"
+        ]
+      ]
+    },
+    {
+      "name": "outside window",
+      "query": "(query [:find ?s :valid-at \"2022-06-01\" :where [:alice :status ?s]])",
+      "rows": []
+    }
+  ]
+}

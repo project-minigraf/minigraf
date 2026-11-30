@@ -378,6 +378,7 @@ These tests compare the database against an independent answer rather than a sin
   - Seven v8 golden files: one checkpoint, seven copy-on-write checkpoints, a crash-left v2 WAL, an already-checkpointed v2 WAL, same-transaction multi-values, a v7 file migrated in place, and long values at the size limits.
   - Every golden file is first opened read-only: its `tx_count` and queries are checked, and neither the file nor its WAL changes (#429).
   - The `stale_wal` fixtures must have no WAL after a checkpoint (#457).
+  - #936 adds five v7 fixtures from the published 2.0.12 writer: basic, pending WAL, restored stale WAL, multi-values, and an append after torn-tail recovery. Every corpus phase now calls `verify()`; the migrated copy is also reopened read-only. Native test-count delta: 0 (the existing two tests cover all manifests).
 - **Plan independence** (`tests/plan_independence_test.rs`, 16 tests, `test-hooks` only; #596)
   - A matrix of queries gives the same bag of rows with clause reordering on and off (`minigraf::__reorder`), and with the engine's negation bodies and `or` branches chosen, forced hashed and forced correlated (`minigraf::__subplans`, #546).
   - Run in memory and on file after a checkpoint and a reopen, through `execute` and a cursor.
@@ -826,6 +827,7 @@ These are not `#[test]`s; run them with `cargo kani` or `.github/workflows/kani.
 
 None of these are counted in the summary. The wasm32 targets run in CI (`.github/workflows/wasm.yml`).
 
+- **2.0.12 golden migration** (#936; `src/browser/golden_tests.rs`, one browser test): seeds the basic and multi-value v7 images into IndexedDB, checks manifest rows and integrity after migration and reopen, and confirms persisted v8 meta pages. Adds one test to each of the main-thread and worker inventories.
 - **IndexedDB flush recovery** (#894; `src/browser/flush_tests.rs`, 13 new browser tests, plus the updated closed-connection case in `tx_tests.rs`): atomic puts/deletes after queue-time throws; abort-only settlement with a deadline; multiple request errors without callback exceptions; failed-handle refusal without counter/fact changes; execute/commit/checkpoint/smaller-import failures; missing dirty-page preparation errors; ordered overlaps and checkpoint boundaries; close/reopen with queued work; migration failure and intact-page-map recovery. Reopened exports pass the shared native image integrity walk, allowing absent free pages. Healthy operation retains no settled flush history. See [PR 1 evidence and scope](testing/894-idb-flush-recovery.md). Native test inventory is unchanged.
 
 - **OPFS worker mode** (#441; `src/browser/opfs_tests.rs`, 34 worker tests plus one main-thread test):
