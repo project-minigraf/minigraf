@@ -6,10 +6,22 @@ name: NFS/Docker lock tests (nightly)
 # reach how `std::fs::File::try_lock` behaves on a network filesystem or in
 # real containers. See #324.
 
+# Schedules use the default branch workflow; keep both branch copies identical.
+# At #937, remap the schedules to main/v2.x and update TEST_REF/run-name.
+run-name: NFS/Docker lock tests (${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '17 21 * * *' && 'v3' || 'main') }})
+
 on:
   schedule:
-    - cron: "41 2 * * *"
+    # After the weekly corpus slots at 08:00/20:00 UTC.
+    - cron: "17 9 * * *"  # main
+    - cron: "17 21 * * *"  # v3
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to test
+        type: string
+        required: true
+        default: main
 
 permissions:
   contents: read
@@ -19,6 +31,7 @@ permissions:
 # location cannot identify the examples directory. Keep the build destination
 # and the lock suites' helper override in sync (#887).
 env:
+  TEST_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '17 21 * * *' && 'v3' || 'main') }}
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
   MINIGRAF_PID_NS_HELPER: ${{ github.workspace }}/target/debug/examples/pid_ns_helper
 
@@ -30,6 +43,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TEST_REF }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -83,14 +98,19 @@ jobs:
             echo "The nightly NFS lock suite failed."
             echo
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "- Commit: $GITHUB_SHA"
+            echo "- Ref: $TEST_REF"
+            echo "- Commit: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
             echo "- Reproduce: needs a loopback NFS export mounted as vers=4; see"
             echo "  the \"nfs\" job in .github/workflows/nfs-lock.yml"
             echo
             echo "## Test output"
             echo
             echo '```text'
-            tail -n 1000 nfs-lock-output.txt
+            if [ -f nfs-lock-output.txt ]; then
+              tail -n 1000 nfs-lock-output.txt
+            else
+              echo "No test output was captured."
+            fi
             echo '```'
           } > "$report_file"
 
@@ -116,6 +136,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TEST_REF }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -143,14 +165,19 @@ jobs:
             echo "The nightly Docker lock suite failed."
             echo
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "- Commit: $GITHUB_SHA"
+            echo "- Ref: $TEST_REF"
+            echo "- Commit: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
             echo "- Reproduce: needs a reachable Docker daemon; see the \"docker\" job"
             echo "  in .github/workflows/nfs-lock.yml"
             echo
             echo "## Test output"
             echo
             echo '```text'
-            tail -n 1000 docker-lock-output.txt
+            if [ -f docker-lock-output.txt ]; then
+              tail -n 1000 docker-lock-output.txt
+            else
+              echo "No test output was captured."
+            fi
             echo '```'
           } > "$report_file"
 
