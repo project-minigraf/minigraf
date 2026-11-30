@@ -230,22 +230,23 @@ This section is a policy, not a promise of a frozen format. Minigraf has changed
 
 | Release line | Gets | For how long |
 |---|---|---|
-| Latest minor of the current major (today: 2.0.x) | All fixes: bugs, data integrity, security | Until the next release |
-| Previous major, after the next major's `.0` release | Data-integrity and security fixes only, as patch releases | 12 months after the next major's `.0` release |
+| Latest minor of the current stable major (2.0.x until v3.0.0 final ships) | All fixes: bugs, data integrity, security | Until the next release |
+| v2.x (specific policy) | All bug fixes, including data integrity and security, as patch releases; no new features | Until 12 months after v3.0.0 final ships |
+| Previous major, except v2.x, after the next major's `.0` final release | Data-integrity and security fixes only, as patch releases | 12 months after the next major's `.0` final release |
 | Older lines | Nothing | — |
 
-When v3.0.0 ships, v2.x gets data-integrity and security fixes for 12 months after that date. A data-integrity fix that needs a format change cannot ship on the older line; in that case the older line gets a documented workaround and the issue stays listed as a known issue until the line leaves support. #371 is the current example.
+v2.x gets all bug fixes, including data-integrity and security fixes, from now until 12 months after v3.0.0 final ships. No new features land on v2.x. The 12-month clock starts at v3.0.0 final, not a prerelease. A data-integrity fix that needs a format change cannot ship on the older line; in that case the older line gets a documented workaround and the issue stays listed as a known issue until the line leaves support. #371 is the current example.
 
 Data-integrity bugs stay visible until they are fixed in a published release; see the known-issues process in [CONTRIBUTING.md](CONTRIBUTING.md#known-issues-and-data-integrity-bugs).
 
 #### Support tiers
 
-"Supported" depends on which binding and which platform. Tier 1 is what the project tests and releases together; Tier 2 is built and smoke-tested but released on a best-effort schedule.
+"Supported" depends on which binding and which platform. Every binding, including Tier 2, releases in lock-step with core and publishes every core release, including prereleases. A binding that cannot publish blocks the release until it is fixed or successfully re-dispatched. Tiers differ in testing and support: Tier 1 is fully tested; Tier 2 is experimental, built and smoke-tested in its own repo.
 
 | Tier | Bindings | What it means |
 |---|---|---|
 | **Tier 1** | Rust crate (`minigraf`), Python (`minigraf` on PyPI) | Full test suite in CI. Released at the same time as every core release. Data-integrity fixes land here first. |
-| **Tier 2 (experimental)** | Node.js, browser WASM, WASI, Java/JVM, Android, Swift (iOS/macOS), C | Built and smoke-tested in its own repo. Released on a best-effort schedule, possibly after the core release. |
+| **Tier 2 (experimental)** | Node.js, browser WASM, WASI, Java/JVM, Android, Swift (iOS/macOS), C | Built and smoke-tested in its own repo. Released at the same time as every core release, including prereleases. |
 
 A binding moves to Tier 1 when real users need it: issues from outside users, or known dependents. No binding is removed by being Tier 2.
 
