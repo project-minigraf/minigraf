@@ -1,0 +1,102 @@
+{
+  "file": "v7_2_0_12_recovered_append.graph",
+  "wal": "v7_2_0_12_recovered_append.graph.wal",
+  "format": 7,
+  "written_by": "minigraf 2.0.12 (crates.io), tests/golden/gen/v7_2_0_12 recipe recovered_append",
+  "crc32": {
+    "graph": "0xf94f6833",
+    "wal": "0x36e2be9e"
+  },
+  "tx_count": 5,
+  "queries": [
+    {
+      "name": "names",
+      "query": "(query [:find ?n :where [?e :name ?n]])",
+      "rows": [
+        [
+          "\"Alice\""
+        ],
+        [
+          "\"Bob\""
+        ]
+      ]
+    },
+    {
+      "name": "scalars",
+      "query": "(query [:find ?n ?i ?f ?b ?k :where [:alice :name ?n] [:alice :age ?i] [:alice :height ?f] [:alice :active ?b] [:alice :role ?k]])",
+      "rows": [
+        [
+          "\"Alice\"",
+          "31",
+          "1.5",
+          "true",
+          ":role/admin"
+        ]
+      ]
+    },
+    {
+      "name": "reference",
+      "query": "(query [:find ?n :where [:alice :friend ?f] [?f :name ?n]])",
+      "rows": [
+        [
+          "\"Bob\""
+        ]
+      ]
+    },
+    {
+      "name": "unicode",
+      "query": "(query [:find ?s :where [:bob :motto ?s]])",
+      "rows": [
+        [
+          "\"Zoë 🚀\""
+        ]
+      ]
+    },
+    {
+      "name": "old age",
+      "query": "(query [:find ?n :as-of 1 :where [:alice :age ?n]])",
+      "rows": [
+        [
+          "30"
+        ]
+      ]
+    },
+    {
+      "name": "retracted age",
+      "query": "(query [:find ?n :as-of 2 :where [:alice :age ?n]])",
+      "rows": []
+    },
+    {
+      "name": "valid window",
+      "query": "(query [:find ?s :valid-at \"2020-06-01\" :where [:alice :status ?s]])",
+      "rows": [
+        [
+          ":intern"
+        ]
+      ]
+    },
+    {
+      "name": "outside window",
+      "query": "(query [:find ?s :valid-at \"2022-06-01\" :where [:alice :status ?s]])",
+      "rows": []
+    },
+    {
+      "name": "recovered WAL",
+      "query": "(query [:find ?n :where [?e :recovery ?n]])",
+      "rows": [
+        [
+          "\"before\""
+        ],
+        [
+          "\"after\""
+        ]
+      ]
+    },
+    {
+      "name": "discarded torn entry",
+      "query": "(query [:find ?n :where [:torn :recovery ?n]])",
+      "rows": []
+    }
+  ],
+  "notes": "A final WAL entry was truncated to nine bytes; 2.0.12 reopened and removed the torn tail before appending the after fact. Both surviving entries remain uncheckpointed. This models the disk state after a failed append; no public fault injection is available."
+}

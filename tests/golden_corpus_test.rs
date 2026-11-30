@@ -129,7 +129,15 @@ fn check_queries(m: &Manifest, db: &Minigraf, phase: &str, failures: &mut Vec<St
     }
 }
 
-fn check_tx_count(m: &Manifest, db: &Minigraf, want: u64, phase: &str, f: &mut Vec<String>) {
+fn check_state(m: &Manifest, db: &Minigraf, want: u64, phase: &str, f: &mut Vec<String>) {
+    match db.verify() {
+        Ok(report) => {
+            for problem in report.problems {
+                f.push(format!("{} [{phase}] verify: {}", m.name, problem.code()));
+            }
+        }
+        Err(e) => f.push(format!("{} [{phase}] verify failed: {}", m.name, e.code())),
+    }
     let got = db.current_tx_count();
     if got != want {
         f.push(format!(
@@ -179,7 +187,7 @@ fn check_manifest(m: &Manifest, failures: &mut Vec<String>) {
         let opts = OpenOptions::new().read_only(true);
         match Minigraf::open_with_options(&path, opts) {
             Ok(db) => {
-                check_tx_count(m, &db, tx_count, "read-only", failures);
+                check_state(m, &db, tx_count, "read-only", failures);
                 check_queries(m, &db, "read-only", failures);
             }
             Err(e) => failures.push(format!(
@@ -205,7 +213,7 @@ fn check_manifest(m: &Manifest, failures: &mut Vec<String>) {
                 return;
             }
         };
-        check_tx_count(m, &db, tx_count, "open", failures);
+        check_state(m, &db, tx_count, "open", failures);
         check_queries(m, &db, "open", failures);
     }
 
@@ -214,10 +222,16 @@ fn check_manifest(m: &Manifest, failures: &mut Vec<String>) {
         failures.push(format!("{}: no v8 meta page after open", m.name));
     }
 
+    {
+        let db = Minigraf::open_with_options(&path, OpenOptions::new().read_only(true)).unwrap();
+        check_state(m, &db, tx_count, "migrated-read-only", failures);
+        check_queries(m, &db, "migrated-read-only", failures);
+    }
+
     // Reopen the migrated copy, then checkpoint.
     {
         let db = Minigraf::open(&path).unwrap();
-        check_tx_count(m, &db, tx_count, "migrated", failures);
+        check_state(m, &db, tx_count, "migrated", failures);
         check_queries(m, &db, "migrated", failures);
         db.checkpoint().unwrap();
     }
@@ -229,17 +243,17 @@ fn check_manifest(m: &Manifest, failures: &mut Vec<String>) {
     }
     {
         let db = Minigraf::open(&path).unwrap();
-        check_tx_count(m, &db, tx_count, "reopen", failures);
+        check_state(m, &db, tx_count, "reopen", failures);
         check_queries(m, &db, "reopen", failures);
 
         // 5. Write after: the counter moves on from the file's floor (#447).
         db.execute("(transact [[:golden/probe :golden/n 1]])")
             .unwrap();
-        check_tx_count(m, &db, tx_count + 1, "write", failures);
+        check_state(m, &db, tx_count + 1, "write", failures);
     }
     {
         let db = Minigraf::open(&path).unwrap();
-        check_tx_count(m, &db, tx_count + 1, "write-reopen", failures);
+        check_state(m, &db, tx_count + 1, "write-reopen", failures);
         match db.execute("(query [:find ?n :where [:golden/probe :golden/n ?n]])") {
             Ok(QueryResult::QueryResults { results, .. }) if results.len() == 1 => {}
             _ => failures.push(format!("{} [write-reopen]: probe fact missing", m.name)),

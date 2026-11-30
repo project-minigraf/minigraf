@@ -1,0 +1,48 @@
+{
+  "file": "v7_2_0_12_multivalue.graph",
+  "wal": null,
+  "format": 7,
+  "written_by": "minigraf 2.0.12 (crates.io), tests/golden/gen/v7_2_0_12 recipe multivalue",
+  "crc32": {
+    "graph": "0xd206d5d8",
+    "wal": null
+  },
+  "tx_count": 3,
+  "queries": [
+    {
+      "name": "both values",
+      "query": "(query [:find ?v :where [:x :tag ?v]])",
+      "rows": [
+        [
+          ":a"
+        ],
+        [
+          ":b"
+        ]
+      ],
+      "min_reader": 3,
+      "known_issue": "#371: same-transaction multi-values on v2.x"
+    },
+    {
+      "name": "batched retract",
+      "query": "(query [:find ?v :where [:y :tag ?v]])",
+      "rows": [],
+      "min_reader": 3,
+      "known_issue": "#371: same-transaction multi-values on v2.x"
+    },
+    {
+      "name": "before retract",
+      "query": "(query [:find ?v :as-of 2 :where [:y :tag ?v]])",
+      "rows": [
+        [
+          ":c"
+        ],
+        [
+          ":d"
+        ]
+      ],
+      "min_reader": 3,
+      "known_issue": "#371: same-transaction multi-values on v2.x"
+    }
+  ]
+}
