@@ -1,14 +1,28 @@
 name: Property Tests (nightly)
 
+# Schedules use the default branch workflow; keep both branch copies identical.
+# At #937, remap the schedules to main/v2.x and update TEST_REF/run-name.
+run-name: Property Tests (${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '23 22 * * *' && 'v3' || 'main') }})
+
 on:
   schedule:
-    # Offset from the 02:00 UTC benchmark schedule to avoid runner contention.
-    - cron: "23 2 * * *"
+    # After the NFS slots, away from benchmark/fuzz starts.
+    - cron: "23 10 * * *"  # main
+    - cron: "23 22 * * *"  # v3
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to test
+        type: string
+        required: true
+        default: main
 
 permissions:
   contents: read
   issues: write
+
+env:
+  TEST_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '23 22 * * *' && 'v3' || 'main') }}
 
 jobs:
   proptest:
@@ -31,11 +45,16 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TEST_REF }}
 
+      # Detect the optional suite in the checkout, including tags and candidate SHAs.
       - name: Install Rust stable
+        if: ${{ matrix.test != 'model_based_test' || hashFiles('tests/model_based_test.rs') != '' }}
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run property tests
+        if: ${{ matrix.test != 'model_based_test' || hashFiles('tests/model_based_test.rs') != '' }}
         shell: bash
         run: |
           set -o pipefail
@@ -58,13 +77,18 @@ jobs:
             echo "The nightly property-test workflow failed in \`$TEST_NAME\`."
             echo
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "- Commit: $GITHUB_SHA"
+            echo "- Ref: $TEST_REF"
+            echo "- Commit: $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
             echo "- Reproduce: \`PROPTEST_CASES=$CASES cargo test --test $TEST_NAME -- --nocapture\`"
             echo
             echo "## Test output"
             echo
             echo '```text'
-            tail -n 1000 proptest-output.txt
+            if [ -f proptest-output.txt ]; then
+              tail -n 1000 proptest-output.txt
+            else
+              echo "No test output was captured."
+            fi
             echo '```'
           } > "$report_file"
 
