@@ -1,65 +1,48 @@
 name: Release Cascade
 
 on:
-  push:
-    tags:
-      - 'v[0-9]*.[0-9]*.[0-9]*'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Version tag to cascade (e.g. v1.2.0)'
+      tag:
+        description: 'Published version tag to cascade (e.g. v3.0.0-alpha)'
         required: true
         type: string
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
   dispatch-bindings:
     name: Dispatch to binding repos
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 70
     steps:
-      - name: Resolve version
+      - uses: actions/checkout@v4
+        with:
+          # workflow_run uses the default branch; never execute the triggering run's code.
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Validate Release run, tag and CI
         id: ver
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.version }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "semver=${TAG#v}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/release/release.sh prepare
 
       - name: Wait for minigraf to be indexed on crates.io
-        run: |
-          VERSION="${{ steps.ver.outputs.semver }}"
-          echo "Waiting for minigraf@$VERSION on crates.io..."
-          FOUND=0
-          for i in $(seq 1 36); do
-            STATUS=$(curl -s "https://crates.io/api/v1/crates/minigraf/$VERSION" \
-              -H "User-Agent: minigraf-cascade/1.0" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('version',{}).get('num',''))" 2>/dev/null || echo "")
-            if [ "$STATUS" = "$VERSION" ]; then
-              echo "minigraf@$VERSION is live (attempt $i)"
-              FOUND=1
-              break
-            fi
-            echo "Attempt $i/36: not yet available, waiting 10s..."
-            sleep 10
-          done
-          if [ "$FOUND" != "1" ]; then
-            echo "ERROR: minigraf@$VERSION did not appear on crates.io within 6 minutes"
-            exit 1
-          fi
+        if: steps.ver.outputs.tag != ''
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: bash .github/release/release.sh wait "$TAG"
 
       - name: Dispatch to binding repos
+        if: steps.ver.outputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.MINIGRAF_RELEASE_TOKEN }}
-        run: |
-          VERSION="${{ steps.ver.outputs.tag }}"
-          for REPO in minigraf-python minigraf-node minigraf-wasm \
-                      minigraf-java minigraf-android minigraf-swift minigraf-c; do
-            echo "Dispatching core-release to project-minigraf/$REPO @ $VERSION"
-            gh api repos/project-minigraf/$REPO/dispatches \
-              -f event_type=core-release \
-              -f "client_payload[version]=$VERSION"
-          done
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: bash .github/release/release.sh dispatch "$TAG"

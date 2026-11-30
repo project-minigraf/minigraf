@@ -11,8 +11,17 @@ ci = "github"
 installers = []
 # Target platforms to build apps for (Rust target-triple syntax)
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
-# Skip checking whether the specified configuration files are up to date
-allow-dirty = ["ci"]
+pr-run-mode = "skip"
+local-artifacts-jobs = ["./release-gate"]
+publish-jobs = ["./release-publish"]
+publish-prereleases = true
+
+[dist.github-custom-job-permissions]
+release-gate = { actions = "read", contents = "read" }
+release-publish = { id-token = "write", contents = "read" }
+
+[dist.github-action-commits]
+"actions/checkout" = "v4"
 
 # GitHub retired the macos-14 runner image that dist defaults to for this target
 [dist.github-custom-runners]
