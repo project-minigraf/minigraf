@@ -126,7 +126,7 @@ Releases are managed by the project maintainer. The process is documented in iss
 3. `cargo check --workspace` passes cleanly
 4. All affected docs synced (see `CLAUDE.md` — "Keep documentation synchronized")
 5. Tag pushed — CI publishes to crates.io, PyPI, npm, and Maven Central automatically
-6. Tier 1 bindings (Python) released alongside the core release; Tier 2 bindings follow on a best-effort schedule (see [support tiers](PHILOSOPHY.md#support-tiers))
+6. Every binding, including Tier 2, publishes every core release in lock-step, including prereleases; a binding that cannot publish blocks the release until it is fixed or successfully re-dispatched (see [support tiers](PHILOSOPHY.md#support-tiers))
 7. Known-issues issue updated, and `data-integrity`/`corruption`/`durability` issues fixed by this release closed with a link to it (see above)
 
 ## Code of Conduct

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- Update the support policy: v2.x gets all bug fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease); every binding, including Tier 2, publishes every core release, including prereleases, in lock-step, and a binding that cannot publish blocks the release (#943, #945).
+
 ## v2.0.12 — 2026-11-18
 
 Patch release on the v2.x line under the [support policy](PHILOSOPHY.md#support-policy): a `BrowserDb` (IndexedDB) durability fix, for a failed flush that left the store with a meta referencing missing pages and later writes reporting success without persisting (#894). File format is unchanged (v7). No API changes; two error codes, `STG-046` and `STG-048`, are registered. Upgrading is recommended for every v2.x user who runs `BrowserDb` against IndexedDB. Native v2.x behavior is unchanged.

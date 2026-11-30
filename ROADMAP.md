@@ -128,7 +128,7 @@ Shipped:
 - Indexed queries return correct results with more than 65,535 uncheckpointed facts (#445)
 - The transaction counter no longer rewinds when reopening next to an already-checkpointed WAL (#447)
 
-Further v2.x releases are data-integrity and security patches only.
+Further v2.x releases carry all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease).
 
 ---
 
@@ -152,7 +152,7 @@ Shipped:
 
 **Known issue on all v2.x releases:** same-transaction multi-valued facts read back as one value (#371, #287). The fix needs format v8 and ships in v3.0.0. Workaround: write or retract each value of a multi-valued attribute in its own `transact`/`retract` call. All v2.x known issues are listed in the pinned issue #421.
 
-**After v3.0.0 ships,** v2.x gets data-integrity and security fixes for 12 months ([support policy](PHILOSOPHY.md#support-policy)).
+v2.x gets all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after **v3.0.0 final ships**; prereleases do not start that clock ([support policy](PHILOSOPHY.md#support-policy)).
 
 ---
 
@@ -285,7 +285,7 @@ When evaluating features, ask:
 
 ## Current Focus
 
-- v2.x maintenance on `main`: data-integrity and security fixes only
+- v2.x maintenance on `main`: all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease)
 - v3.0.0 (format v8 and data integrity) on the `v3` branch, then v3.next features
 - Production readiness for high-stakes deployments, tracked in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1)
 - Ecosystem work tracked in [`minigraf-examples`](https://github.com/project-minigraf/minigraf-examples)

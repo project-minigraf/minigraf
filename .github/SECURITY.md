@@ -2,14 +2,15 @@
 
 ## Supported Versions
 
-The latest minor release of the current major line gets all fixes. After the
-next major version ships, the previous major line gets security and
-data-integrity fixes for 12 months. The full policy is in
-[PHILOSOPHY.md](../PHILOSOPHY.md#support-policy).
+The latest minor release of the current major line gets all fixes. v2.x gets
+all bug fixes, but no new features, until 12 months after v3.0.0 (not a 3.0.0
+prerelease) ships. A 3.0.0 prerelease gets fixes in the next prerelease only.
+The full policy is in [PHILOSOPHY.md](../PHILOSOPHY.md#support-policy).
 
 | Version | Supported |
 | ------- | --------- |
-| 2.x (latest release)  | ✅ Until 12 months after v3.0.0 ships |
+| 3.0.0 prereleases (`-alpha`, `-beta`, `-rcN`) | ✅ Fixes go into the next prerelease; no backports to an earlier prerelease |
+| 2.x (latest release)  | ✅ All bug fixes until 12 months after v3.0.0 ships |
 | 1.x                   | ❌ |
 | 0.x                   | ❌ |
 
@@ -39,7 +40,8 @@ This is a solo-maintained project. I will make a best-effort response:
 - **Assessment**: within 14 days
 - **Fix or mitigation**: timeline depends on severity and complexity
 
-If a fix is warranted, it will be released as a patch version and a
+If a fix is warranted, it will be released as a patch version of each supported
+line (or in the next 3.0.0 prerelease), and a
 [GitHub Security Advisory](https://github.com/project-minigraf/minigraf/security/advisories)
 will be published.
 
