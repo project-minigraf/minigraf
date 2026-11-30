@@ -125,9 +125,15 @@ Releases are managed by the project maintainer. The process is documented in iss
 2. Version bumped consistently across all manifests (`Cargo.toml`, `package.json`, `pyproject.toml`, `build.gradle.kts`, `Package.swift`)
 3. `cargo check --workspace` passes cleanly
 4. All affected docs synced (see `CLAUDE.md` — "Keep documentation synchronized")
-5. Tag pushed — CI publishes to crates.io, PyPI, npm, and Maven Central automatically
-6. Every binding, including Tier 2, publishes every core release in lock-step, including prereleases; a binding that cannot publish blocks the release until it is fixed or successfully re-dispatched (see [support tiers](PHILOSOPHY.md#support-tiers))
-7. Known-issues issue updated, and `data-integrity`/`corruption`/`durability` issues fixed by this release closed with a link to it (see above)
+5. From a clean checkout of the final candidate commit, run `cargo publish --dry-run --locked` before creating the tag. Record the commit SHA and result in the release issue; a failure must be resolved before tagging. `Cargo.lock` is currently untracked, so this check does not establish that CI and publishing used the same dependency resolution.
+6. Confirm successful push runs of Rust, WASM, Lint, Coverage Gates, Policy and Binary Size on that exact SHA. A successful PR run or a run on an earlier commit is insufficient. Workflows absent from the candidate branch are skipped; a present workflow with no successful latest push run blocks the cascade.
+7. Push the version tag, including the prerelease suffix when applicable (for example, `v3.0.0-alpha`). After Release succeeds, Release Cascade validates the official tag-push run and its commit, checks CI, then waits up to 60 minutes for the exact crate version on crates.io before dispatching bindings.
+8. Every binding, including Tier 2, publishes every core release in lock-step, including prereleases; a binding that cannot publish blocks the release until it is fixed or successfully re-dispatched (see [support tiers](PHILOSOPHY.md#support-tiers))
+9. Known-issues issue updated, and `data-integrity`/`corruption`/`durability` issues fixed by this release closed with a link to it (see above)
+
+Release uses cargo-dist's `local-artifacts-jobs` hook to run Release Gate. Failed or cancelled CI on the tagged commit blocks GitHub hosting and crates.io publishing. The gate records the accepted run URLs in its log; after CI succeeds, retry the failed Release run. To update release automation, edit `dist-workspace.toml` and the reusable workflows, then run `dist generate --mode ci` and `dist generate --mode ci --check` with the pinned cargo-dist version. Do not edit `release.yml` by hand.
+
+Release Cascade must be installed on the default branch (`main`), even when the tag is created from `v3`. For recovery after a partial binding release, run `gh workflow run cascade.yml --ref main -f tag=v3.0.0-alpha` with the published tag. This re-dispatches all seven bindings; it requires a successful official Release run for the tag's current commit and passing CI. The dispatch contract remains `core-release` with `client_payload.version` set to the full tag.
 
 ## Code of Conduct
 
