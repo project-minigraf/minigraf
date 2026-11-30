@@ -2992,12 +2992,12 @@ its meta later rots. Native recovery keeps this refusal unchanged.
 
 **Error text**: `Unsupported file feature bits {}: the file was written by a newer Minigraf version`
 
-**Cause**: The meta page's `required_features` bitmask has bits this version does not know. A newer Minigraf v3.x release wrote structures this version cannot read.
+**Cause**: The meta page's `required_features` bitmask has bits this version does not know. This is a defensive check that a released 3.x should never hit: the v8 format is frozen from 3.0.0-alpha, and every 3.x release reads and writes files every other 3.x release can read. Under [PHILOSOPHY §7](../PHILOSOPHY.md#7-stability--backwards-compatibility), no minor or patch release may introduce a new required bit; a future major that changes the format bumps the file header version instead.
 
 **Resolution**:
-- Open the file with the Minigraf version that wrote it, or a newer one. The file is not modified by the failed open.
+- Check the file's origin, including whether an unreleased or modified build wrote it. Upgrading between released 3.x versions is not a remedy for unknown required bits. The file is not modified by the failed open.
 
-**Scenario**: A file written by a later v3.x release that enabled an optional on-disk structure, opened with v3.0.0.
+**Scenario**: A v8 meta page with a valid checksum contains an unknown required feature bit.
 
 ### STG-035 Free-list inconsistency
 
