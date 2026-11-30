@@ -30,47 +30,15 @@ Minigraf is a **single-file embedded graph database** that lets you:
 
 For example, `(lag ?salary :over (:partition-by ?dept :order-by ?hire-date))` reads the preceding employee's salary within each department; the first row gets `nil`. `lead` reads the following row.
 
-The unreleased v3.0.0 branch supports ordinary `(avg ?score)` (#777). It skips nil and nonnumeric values, counts only numbers, and returns a Float average or nil for an existing group without numbers. No matching rows produces no result row. It uses the same exact-total-then-divide arithmetic as window `avg`; a finite total can overflow before division. V2 requires `:over` for `avg`.
+## What's new in v3
 
-The unreleased v3.0.0 branch adds bounded sliding windows such as `(avg ?salary :over (:partition-by ?dept :order-by ?hire-date :rows 2 preceding))` (#183). See the [benchmark coverage and manual-case dispositions](docs/benchmarks/836-exclusions/README.md) for the limits of nightly coverage (#836). Memory/scaling acceptance is checked separately from latency; see the [acceptance bounds and validation status](docs/benchmarks/837-acceptance-gaps.md) (#837).
+- **Format v8** fixes same-transaction multi-valued facts, adds covering indexes and crash-atomic checkpoints, and automatically upgrades v2.x files.
+- **Streaming queries and large transactions** process data in batches, with configurable memory limits for queries.
+- **More query options:** ordering and pagination, explicit `:distinct`, set values and membership predicates, ordinary `avg`, `lag`/`lead`, and sliding row windows.
+- **Expanded APIs:** query cursors, fact logs, bounded incoming-reference lookup, and prepared queries and user functions across bindings.
+- **Browser storage:** OPFS in a dedicated worker, alongside IndexedDB, with explicit write transactions in both modes.
 
-The [manual v7-to-v8 migration sweep](docs/benchmarks/838-migration/README.md) (#838) measures native fixtures through 200k facts and browser fixtures through 20k facts, with separate read-only/reopen controls and bounded cursor churn. These measurements do not expand nightly coverage or establish cold-start and sustained-reader bounds.
-
-The [regression-history follow-up](docs/benchmarks/840-regression/completion.md) (#840)
-verifies numeric comparisons for all 427 native and 26 binding IDs, independent v3
-history, scheduled main/v3 routes and isolated live notification delivery with
-cleanup. Raw evidence and offline verifiers are retained in Git. The JVM (14 IDs) and WASI (3 IDs) nightly lanes are live for #858: core v3 #911 (`b0d2d014d`), the identical `main` workflow #912 and the `minigraf-java` v3 adapter (#28, `0a2d4d657`). The first scheduled v3 run (run 44623689870, 2026-11-19) reported to Bencher. The mobile qualification study (physical Device Farm against the iOS simulator and the Android emulator) ran on both platforms and rejected all 14 cases on each, so no mobile lane is enabled; see [the report](docs/benchmarks/858-mobile-qualification/REPORT.md). ([contract](docs/BINDING_BENCHMARKS.md)); Rust test counts are unchanged.
-
-The [semantic permutation map](docs/benchmarks/842-semantic-permutations/README.md)
-(#842) ties excluded numeric, bind, join and forced-plan permutations to
-correctness tests and states what the natural-plan nightly controls do not
-isolate. It adds no nightly benchmark.
-
-The [failure-path correctness map](docs/benchmarks/843-failure-correctness/README.md)
-(#843) ties invalid inputs, callback errors, corruption, failed-handle refusal,
-v1–v6 refusal and heavy WAL replay to the correctness tests that check their
-error codes and data. It adds no nightly benchmark; #865 closed the heavy-replay gap with the passing `one_million_fact_wal_entry_replays_on_open` acceptance test.
-
-The [manual shape sweep](docs/benchmarks/841-shape-sweeps/README.md) (#841)
-examines native sort/window, set and UUID shapes, recursive controls, and
-sustained reader retention. The report separates query latency, process RSS,
-metered allocations, input limits and capped attempts. These observations do
-not establish universal bounds or expand nightly coverage.
-
-On v3.0.0, an ascending value-only query such as `[:find ?v :where [?e :score ?v] :order-by [?v] :limit 10]` can read directly in index order and stop early when all committed `:score` history has one value kind (integer, float, or Boolean) and its source range has no pending writes. A query whose full order cannot be proved uses the existing sort (#641). Built-in `count`, `count-distinct`, `sum`, and `avg` can release completed groups when the pinned source proves their grouping order (#781). `min`/`max` also qualify when their arguments are proved Integer/Float/Boolean/nil; `sum-distinct` requires Integer/nil. A single Integer/Boolean/Float key (including mixed numeric groups) is supported. A longer effective tuple, including hidden `:with` keys, must reduce to one varying Integer/Boolean slot plus repeated occurrences and proved Integer/Boolean/nil constants. Any requested final Sort is retained for `:with`. Small grouped point queries pay proof startup cost; see the [measurements](docs/benchmarks/781-ordered-aggregate.md). Memory follows the active group and batches; distinct members within one group still grow. A limit can stop after enough emitted groups, but dropped min/max groups do not count and a retained Sort drains the input. Callbacks, `collect-set`, aggregate+window queries and unproved arguments keep full-input evaluation. When every built-in window uses the same proved nonconstant partition key, the engine can also finish and release one partition at a time. Its memory follows the largest partition plus bounded batches; one growing partition still grows. Unpartitioned windows, incompatible keys, aggregate queries, callbacks and `collect-set` keep full-input evaluation. A surrounding sort or distinct operation can still require more memory.
-
-On the unreleased v3 branch, selective in-memory ancestor queries can use entity probes instead of reading the whole edge attribute (#723). This is a query-planning optimization; it adds no storage index or configuration.
-
-On v3.0.0, ordinary `sum` and `sum-distinct` skip nonnumeric values. Ordinary
-`min`/`max` compare every non-nil type using the window value order, including
-mixed integers/floats (#789). Existing all-nil min/max groups are still omitted;
-no matching rows still returns no rows for these aggregates. `count` and
-`count-distinct` continue to count non-nil values of every type. No v2 runtime
-change is included.
-
-**Status**: See [ROADMAP.md](ROADMAP.md) for planned work and current direction.
-
-The unreleased v3 branch also avoids resolving the same keyword literal on every row of an expression comparison such as `[(= ?entity :alice)]` (#774); see the [benchmark report](docs/benchmarks/774-expression-keywords.md).
+See the [CHANGELOG](CHANGELOG.md) for breaking changes, fixes and performance improvements. Back up v2.x databases before upgrading; follow the [upgrade guide](https://project-minigraf.github.io/minigraf-docs/v3.0.0/upgrading-to-v3/).
 
 ## Why Datalog?
 
@@ -85,24 +53,30 @@ The unreleased v3 branch also avoids resolving the same keyword literal on every
 
 ## Installation
 
+`3.0.0-alpha` is a prerelease. v2.x users should keep `minigraf = "2"` until 3.0.0 final.
+
 ```toml
 [dependencies]
-minigraf = "2.0.5"
+minigraf = "3.0.0-alpha"
 ```
 
 Or via cargo:
 
 ```sh
-cargo add minigraf
+cargo add minigraf@3.0.0-alpha
 ```
 
 Requires Rust 1.89 or newer (the minimum supported Rust version, set in `Cargo.toml`).
 
 ## Known issues
 
-Bugs present in the current release, with affected versions, workarounds and fix versions, are listed in the pinned **[Known issues in the current release](https://github.com/project-minigraf/minigraf/issues/421)** issue. The most important one on v2.x:
+### v3.0.0 prereleases
 
-- Two values of the same attribute for one entity written in a single `transact` (or retracted in a single `retract`) can read back as one value ([#371](https://github.com/project-minigraf/minigraf/issues/371)). Write or retract each value of a multi-valued attribute in its own call. The fix changes the file format and ships in v3.0.0.
+Open issues are tracked in the [core v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1). Binding-specific issues use the `v3.0.0` milestone in each binding repository. Fixes arrive in the next prerelease; earlier prereleases do not receive patches.
+
+### v2.x
+
+The pinned [v2.x known issues list](https://github.com/project-minigraf/minigraf/issues/421) records affected versions, workarounds and fixes. In particular, two values of one entity's attribute written in a single `transact` (or retracted in a single `retract`) can read back as one value ([#371](https://github.com/project-minigraf/minigraf/issues/371)). Write or retract each value in its own call. v3 fixes this with format v8.
 
 v2.x gets all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships. Prereleases do not start that clock. See the [support policy](PHILOSOPHY.md#support-policy).
 
@@ -162,7 +136,7 @@ tx.commit()?;
 // Require Complete before staging a cascading delete; Exhausted has no links.
 use minigraf::{IncomingRefLimits, IncomingRefs};
 let mut tx = db.begin_write()?;
-let target = uuid::Uuid::nil();
+let target = minigraf::EntityId::nil();
 match tx.incoming_refs(target, IncomingRefLimits::new(100, 10_000))? {
     IncomingRefs::Complete { links, .. } => { /* inspect every link before deleting */ }
     IncomingRefs::Exhausted { budget, .. } => { /* retry or abandon the delete */ }
@@ -213,7 +187,7 @@ See a working implementation of **temporal reasoning** with Minigraf at [github.
 
 The **[time travel visualizer](https://project-minigraf.github.io/minigraf-visualizer/)** runs Minigraf in your browser and draws its history. Step through transactions, move the valid-time cursor, and see each fact version on a bitemporal map. It opens `.graph` files too. For example, see [a salary that was recorded wrong and then corrected](https://project-minigraf.github.io/minigraf-visualizer/#sample=careers&tx=7&e=:alice&view=map).
 
-See the [Datalog Reference](https://project-minigraf.github.io/minigraf-docs/latest/datalog-reference/) for the complete syntax.
+See the [Datalog Reference](https://project-minigraf.github.io/minigraf-docs/v3.0.0/datalog-reference/) for the complete syntax.
 
 ## Why Minigraf?
 
@@ -233,15 +207,15 @@ No other database offers this combination:
 
 | Platform | Tier | Package | Install |
 |---|---|---|---|
-| Rust (native) | 1 | `minigraf` on crates.io | `cargo add minigraf` |
-| Python | 1 | `minigraf` on PyPI | `pip install minigraf` |
-| Browser WASM | 1 (from v3.0.0) | `@minigraf/browser` on npm | `npm install @minigraf/browser` |
-| WASI | 2 (experimental) | `@minigraf/wasi` on npm | `npm install @minigraf/wasi` |
-| Node.js | 2 (experimental) | `minigraf` on npm | `npm install minigraf` |
-| Java/JVM | 2 (experimental) | `io.github.project-minigraf:minigraf-jvm` on Maven Central | see [docs](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/) |
-| Android | 2 (experimental) | `io.github.project-minigraf:minigraf-android` (`.aar`) on Maven Central | see [docs](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/) |
-| iOS / macOS | 2 (experimental) | `.xcframework` via Swift Package Manager ([minigraf-swift](https://github.com/project-minigraf/minigraf-swift)) | see [docs](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/) |
-| C / FFI | 2 (experimental) | header + tarball on [minigraf-c releases](https://github.com/project-minigraf/minigraf-c/releases) | see [docs](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/) |
+| Rust (native) | 1 | `minigraf` on crates.io | `cargo add minigraf@3.0.0-alpha` |
+| Python | 1 | `minigraf` on PyPI | `pip install --pre minigraf==3.0.0a0` |
+| Browser WASM | 1 (from v3.0.0) | `@minigraf/browser` on npm | `npm install @minigraf/browser@next` |
+| WASI | 2 (experimental) | `@minigraf/wasi` on npm | `npm install @minigraf/wasi@next` |
+| Node.js | 2 (experimental) | `minigraf` on npm | `npm install minigraf@next` |
+| Java/JVM | 2 (experimental) | `io.github.project-minigraf:minigraf-jvm` on Maven Central | see [docs](https://project-minigraf.github.io/minigraf-docs/v3.0.0/use-cases/) |
+| Android | 2 (experimental) | `io.github.project-minigraf:minigraf-android` (`.aar`) on Maven Central | see [docs](https://project-minigraf.github.io/minigraf-docs/v3.0.0/use-cases/) |
+| iOS / macOS | 2 (experimental) | `.xcframework` via Swift Package Manager ([minigraf-swift](https://github.com/project-minigraf/minigraf-swift)) | see [docs](https://project-minigraf.github.io/minigraf-docs/v3.0.0/use-cases/) |
+| C / FFI | 2 (experimental) | header + tarball on [minigraf-c releases](https://github.com/project-minigraf/minigraf-c/releases) | see [docs](https://project-minigraf.github.io/minigraf-docs/v3.0.0/use-cases/) |
 
 Every binding, including Tier 2, releases in lock-step with core and publishes every core release, including prereleases. A binding that cannot publish blocks the release. **Tier 1** bindings are fully tested. **Tier 2** bindings are experimental, built and smoke-tested in their own repos. The Rust crate and Python are Tier 1; browser WASM joins them from v3.0.0. A binding moves to Tier 1 when real users need it, including the project's own published tools. Tier 1 operating systems and filesystems are Linux (ext4, xfs), macOS (APFS) and Windows (NTFS) on local disk; NFSv4 is supported with caveats, and NFSv3 `nolock` is unsupported for multiple writers. Details: [support tiers](PHILOSOPHY.md#support-tiers).
 
@@ -260,7 +234,7 @@ Every binding, including Tier 2, releases in lock-step with core and publishes e
 | iOS/macOS | Swift bindings | [minigraf-swift](https://github.com/project-minigraf/minigraf-swift) |
 | C | C bindings | [minigraf-c](https://github.com/project-minigraf/minigraf-c) |
 
-See the [Comparison](https://project-minigraf.github.io/minigraf-docs/latest/comparison/) page for detailed analysis including temporal vs. time-series databases.
+See the [Comparison](https://project-minigraf.github.io/minigraf-docs/v3.0.0/comparison/) page for detailed analysis including temporal vs. time-series databases.
 
 ### For AI Agents
 
@@ -288,15 +262,15 @@ try db.execute(datalog: #"(transact [[:alice :person/name "Alice"] [:alice :pers
 let json = try db.execute(datalog: "(query [:find ?name :where [?e :person/name ?name]])")
 ```
 
-See the [Mobile Integration](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/#mobile-apps) section for full setup and usage docs (Gradle config, SPM integration, error handling, threading).
+See the [Mobile Integration](https://project-minigraf.github.io/minigraf-docs/v3.0.0/use-cases/#mobile-apps) section for full setup and usage docs (Gradle config, SPM integration, error handling, threading).
 
 ### For WASM / Browser
 
-Published as [`@minigraf/browser`](https://www.npmjs.com/package/@minigraf/browser) on npm (`wasm-pack`). `BrowserDb.open(name)` uses IndexedDB on the main thread or in a worker. From v3.0.0, `await BrowserDb.openOpfs(name)` uses one `<name>.graph` file in OPFS, in a dedicated worker on HTTPS or localhost, with a 256-page cache instead of a whole-file memory buffer. OPFS starts at Tier 2 inside the Tier 1 browser binding; the modes have separate namespaces and never fall back to each other. `close()` is synchronous and releases the database and its lock in every mode. See the [complete module-worker example](https://github.com/project-minigraf/minigraf-wasm/tree/v3#opfs-worker) and [browser durability contract](docs/DURABILITY.md#browser-storage-modes). `BrowserDb.beginWrite()` opens a write transaction (from v3.0.0): `execute` stages and reads back, `await tx.commit()` stores it in IndexedDB or flushes it to OPFS, `rollback()` discards it, and the database's other calls throw `[INT-001]` until it ends. `tx.incomingRefs(target, maxLinks, maxRecords)` synchronously returns `{status: 'complete', links, recordsExamined}` or `{status: 'exhausted', budget: 'links' | 'records', recordsExamined}` without partial links. Both budgets are integer JS numbers in `0..=4294967295`; invalid inputs throw `[API-017]`, finished/closed handles `[API-018]`, and callback reentry `[INT-001]`. It includes earlier staged statements and only scalar Ref values (not Keywords, strings or sets), ignoring valid time. Require complete before deleting; retry or abandon on exhausted, which leaves earlier writes staged. The WASI package is the REPL: each command commits on its own, with no explicit transactions or incoming-reference lookup. WASI build (`wasm32-wasip1`) available as [`@minigraf/wasi`](https://www.npmjs.com/package/@minigraf/wasi) on npm and as a GitHub Releases artifact (Wasmtime / Wasmer). See the [Use Cases](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/). The [playground](https://minigraf-playground.vercel.app/) and the [time travel visualizer](https://project-minigraf.github.io/minigraf-visualizer/) are both built on `@minigraf/browser`.
+Published as [`@minigraf/browser`](https://www.npmjs.com/package/@minigraf/browser) on npm (`wasm-pack`). `BrowserDb.open(name)` uses IndexedDB on the main thread or in a worker. From v3.0.0, `await BrowserDb.openOpfs(name)` uses one `<name>.graph` file in OPFS, in a dedicated worker on HTTPS or localhost, with a 256-page cache instead of a whole-file memory buffer. OPFS starts at Tier 2 inside the Tier 1 browser binding; the modes have separate namespaces and never fall back to each other. `close()` is synchronous and releases the database and its lock in every mode. See the [complete module-worker example](https://github.com/project-minigraf/minigraf-wasm#opfs-worker) and [browser durability contract](docs/DURABILITY.md#browser-storage-modes). `BrowserDb.beginWrite()` opens a write transaction (from v3.0.0): `execute` stages and reads back, `await tx.commit()` stores it in IndexedDB or flushes it to OPFS, `rollback()` discards it, and the database's other calls throw `[INT-001]` until it ends. `tx.incomingRefs(target, maxLinks, maxRecords)` synchronously returns `{status: 'complete', links, recordsExamined}` or `{status: 'exhausted', budget: 'links' | 'records', recordsExamined}` without partial links. Both budgets are integer JS numbers in `0..=4294967295`; invalid inputs throw `[API-017]`, finished/closed handles `[API-018]`, and callback reentry `[INT-001]`. It includes earlier staged statements and only scalar Ref values (not Keywords, strings or sets), ignoring valid time. Require complete before deleting; retry or abandon on exhausted, which leaves earlier writes staged. The WASI package is the REPL: each command commits on its own, with no explicit transactions or incoming-reference lookup. The WASI REPL (`wasm32-wasip1`) runs in memory; install [`@minigraf/wasi`](https://www.npmjs.com/package/@minigraf/wasi) from npm or [build it from source](https://github.com/project-minigraf/minigraf-wasm#building-from-source) for a WASI runtime such as Wasmtime or Wasmer. See the [Use Cases](https://project-minigraf.github.io/minigraf-docs/v3.0.0/use-cases/). The [playground](https://minigraf-playground.vercel.app/) and the [time travel visualizer](https://project-minigraf.github.io/minigraf-visualizer/) are both built on `@minigraf/browser`.
 
 ### For Python / Node.js / Java / C
 
-Language bindings ship as `minigraf` on PyPI, `minigraf` on npm (Node.js native addon), `io.github.project-minigraf:minigraf-jvm` on Maven Central, and a C header + prebuilt shared library on GitHub Releases. See the [Use Cases](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/).
+Language bindings ship as `minigraf` on PyPI, `minigraf` on npm (Node.js native addon), `io.github.project-minigraf:minigraf-jvm` on Maven Central, and a C header + prebuilt shared library on GitHub Releases. See the [Use Cases](https://project-minigraf.github.io/minigraf-docs/v3.0.0/use-cases/).
 
 ## Scope
 
@@ -311,7 +285,7 @@ Minigraf will **not** be (by design):
 - **Distributed** — no clustering, no sharding, no replication; each agent instance owns its own `.graph` file
 - **Client-server** — no network protocol in core
 - **Billion-node scale** — optimised for <1M nodes (like SQLite)
-- **A time-series database** — Minigraf is a *temporal* database; see [Comparison](https://project-minigraf.github.io/minigraf-docs/latest/comparison/#influxdb--prometheus--timescaledb-time-series-databases)
+- **A time-series database** — Minigraf is a *temporal* database; see [Comparison](https://project-minigraf.github.io/minigraf-docs/v3.0.0/comparison/#influxdb--prometheus--timescaledb-time-series-databases)
 
 ## Roadmap
 
@@ -319,7 +293,7 @@ See [ROADMAP.md](ROADMAP.md) for planned work and current direction.
 
 ## Performance
 
-Performance envelope on the `v3` branch (format v8), measured up to 10M facts on an otherwise idle server, two rounds (see [BENCHMARKS.md](docs/BENCHMARKS.md#executor-removal-551) for every shape, RSS and the method):
+Performance measurements for the v3 release (format v8), taken during development at up to 10M facts on an otherwise idle server over two rounds (see [BENCHMARKS.md](docs/BENCHMARKS.md#executor-removal-551) for every shape, RSS and the method):
 
 | Workload | 100K facts | 1M facts | 10M facts |
 |---|---:|---:|---:|
@@ -337,7 +311,7 @@ Point lookups, time travel on one entity, and joins and rule queries that a cons
 
 File-backed databases limit string values to 4,068 bytes (`WAL-003`). In-memory databases have no limit.
 
-**Durability tuning:** every write is `fsync`'d immediately by default (`SyncMode::Full`). Bulk loaders/migrations that can safely re-run from a checkpoint watermark on failure can trade that for throughput with `OpenOptions::new().synchronous(SyncMode::Normal)`, or for one transaction with `db.begin_write_with(TxOptions::new().synchronous(SyncMode::Normal))` on an otherwise `Full` database — `checkpoint()` still fsyncs unconditionally in both modes, and a later `Full` commit also makes earlier `Normal` ones durable. See the [Performance Tuning](https://project-minigraf.github.io/minigraf-docs/latest/performance-tuning/#configuration-knobs) for the full tradeoff and the write-batching pattern that pairs with it.
+**Durability tuning:** every write is `fsync`'d immediately by default (`SyncMode::Full`). Bulk loaders/migrations that can safely re-run from a checkpoint watermark on failure can trade that for throughput with `OpenOptions::new().synchronous(SyncMode::Normal)`, or for one transaction with `db.begin_write_with(TxOptions::new().synchronous(SyncMode::Normal))` on an otherwise `Full` database — `checkpoint()` still fsyncs unconditionally in both modes, and a later `Full` commit also makes earlier `Normal` ones durable. See the [Performance Tuning](https://project-minigraf.github.io/minigraf-docs/v3.0.0/performance-tuning/#configuration-knobs) for the full tradeoff and the write-batching pattern that pairs with it.
 
 **Configuration:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md) lists every `OpenOptions` setting, which ones query text can override, and how `OpenOptions::allow_overrides` lets the embedder refuse those keywords (`API-025`, #869).
 
