@@ -10,6 +10,93 @@ Completed releases and their implementation details live in the [CHANGELOG](CHAN
 
 ---
 
+## v2.0.12 — BrowserDb Flush Patch (released 2026-11-18)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- `BrowserDb` IndexedDB flushes are atomic, settle on abort and, after a failure, refuse later durable work with `STG-046`; `STG-048` names the failed write (#894)
+- Browser library linted on `wasm32-unknown-unknown` in CI; `BrowserDb` tests run in Firefox, Chrome and Safari (#905, #906)
+
+---
+
+## v2.0.11 — Query and Write-Transaction Patch (released 2026-10-26)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- An expression's `=` and `!=` equate a keyword with a ref to the entity it names, as patterns and joins do (#744)
+- A rule call with `0.0` returns `-0.0` rows in every run; equal zero floats hash alike (#750)
+- `checkpoint` inside a `WriteTransaction` returns `INT-001` instead of deadlocking; `prepare` and `PreparedQuery::execute` enforce the same guard (#734)
+
+---
+
+## v2.0.10 — WAL and Float-Constant Data-Integrity Patch (released 2026-10-23)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- WAL entries of more than 1,000,000 facts replay, so the transaction and every later one survive a crash or close without a checkpoint (#686)
+- A float constant in a pattern matches equal floats only, not every float within `f64::EPSILON` (#706)
+- Prepared queries use the database's `max_derived_facts` and `max_results` (#679)
+- Kani proofs of the value encoding, backported from v3.0.0 (#627)
+
+---
+
+## v2.0.9 — Rule and Parser Data-Integrity Patch (released 2026-10-21)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- A pseudo-attribute in a rule body reads the stored fact's valid time and tx metadata (#661)
+- A fact of more than four elements is rejected with `PRS-108` instead of being stored truncated (#649)
+- `BrowserDb` rejections carry their error code (#673)
+- Every binding package is installed and used before it is published and again after; the check fixed packaging bugs in the Node, Android, Swift, C, Java and WASM 2.0.8 packages
+
+---
+
+## v2.0.8 — Query Data-Integrity Patch (released 2026-10-20)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- A `:db/valid-at` pattern in a `not-join` body (#615) or a rule definition (#617) binds the query's valid time
+- An `or` / `or-join` branch whose expression reads an outer variable matches (#620)
+- An expression reading a variable only an `or` binds keeps its rows (#625)
+- An `or` / `or-join` branch meets a keyword value as the entity it names (#637)
+- A rule calling a rule with `not`, `not-join`, `or` or `or-join` gets all its rows (#628), and recursion through such a rule returns all its rows (#633)
+
+---
+
+## v2.0.7 — Query Patch (released 2026-10-16)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- A prepared query keeps a literal `:as-of`, `:valid-at` or `:any-valid-time` (#603)
+- Rule queries with a literal argument return every row (#608)
+- An `or` that shares no variable with the earlier clauses returns its cross product (#610)
+
+---
+
+## v2.0.6 — Concurrent-Query Patch (released 2026-10-14)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- A query on another thread sees each committed transaction whole (#554)
+- All patterns of one query read the same state of the database (#555)
+- A query during a checkpoint no longer misses committed facts or sees part of a transaction (#558)
+
+---
+
 ## v2.0.5 — Data-Integrity Patch (released 2026-10-11)
 
 File format stays v7. Two new error codes (`STG-045`, `WAL-007`); no other API changes. Details are in the [CHANGELOG](CHANGELOG.md).
@@ -246,4 +333,4 @@ See [GitHub Issues](https://github.com/project-minigraf/minigraf/issues) for spe
 
 ---
 
-**Last updated**: October 2026 — v2.0.5, a data-integrity patch on v2.x, is the current release; v3.0.0 work, including the file-format v8 fix for #287/#371, is developed on the long-lived `v3` branch and merges into `main` at the v3.0.0 cut.
+**Last updated**: November 2026 — v2.0.12, a `BrowserDb` flush patch on v2.x, is the current release; v3.0.0 work, including the file-format v8 fix for #287/#371, is developed on the long-lived `v3` branch and merges into `main` at the v3.0.0 cut.
