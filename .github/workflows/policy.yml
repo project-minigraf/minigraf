@@ -3,7 +3,8 @@ name: Policy
 # Release-policy checks (#395):
 #   - msrv:          the crate builds and its unit tests pass on `rust-version`
 #   - semver-checks: no accidental public-API break against the latest release tag
-#                    (on a major-version branch: the API changes each PR makes)
+#                    on a maintenance branch (`v2.x`); on `main` while 3.x is in
+#                    development, the API changes each change makes (#937)
 #   - cargo-deny:    dependency advisories (RustSec), licenses, duplicate versions
 #                    and sources (deny.toml); also weekly, for new advisories
 #   - golden-corpus: golden files in tests/golden/ are only ever added (#391)
@@ -12,10 +13,11 @@ on:
   push:
     branches: [ "main", "v[0-9]*" ]
   pull_request:
-    # Major-version branches (e.g. `v3`) run the same checks, but a semver
-    # break is allowed there — see the semver-checks job.
+    # Other branches run the same checks; see the semver-checks job for where
+    # a break is allowed.
     branches: [ "main", "v[0-9]*" ]
-  # A new advisory can land without a change here (default branch only).
+  # A new advisory can land without a change here. The schedule runs from the
+  # default branch only, so the cargo-deny job checks both maintained lines.
   schedule:
     - cron: '0 0 * * 0'
 
@@ -60,14 +62,19 @@ jobs:
 
   semver-checks:
     name: Public API semver check
-    # On `main` every push and PR is checked against the latest release tag,
-    # and a break fails it. A major-version branch (e.g. `v3`) may break the
-    # API, and its tags stop at the split from `main`, so a PR to it is checked
-    # against its base instead: the job shows exactly the API changes that PR
-    # makes (for the CHANGELOG), without failing it. Pushes there are skipped.
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_name == 'main')
+    # A maintenance branch (`v2.x`, any `*.x`): every push and PR is checked
+    # against the latest release tag it can reach, and a break fails it.
+    # `main` holds 3.x in development until v3.0.0 final (#937), and any other
+    # branch is a major-version development branch: there a PR is checked
+    # against its base and a push against the commit before it, so the job
+    # shows exactly the API changes it makes (for the CHANGELOG) without
+    # failing. At the v3.0.0 release, make `main` a hard gate against the
+    # latest 3.x tag again (drop the `main` clauses below).
+    if: >-
+      github.event_name == 'pull_request' || (github.event_name == 'push'
+      && (github.ref_name == 'main' || endsWith(github.ref_name, '.x')))
     runs-on: ubuntu-latest
-    continue-on-error: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
+    continue-on-error: ${{ !endsWith(github.event_name == 'pull_request' && github.base_ref || github.ref_name, '.x') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -77,16 +84,17 @@ jobs:
       - name: Find the baseline
         id: baseline
         env:
-          BASE_REF: ${{ github.base_ref }}
+          TARGET: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
         run: |
-          if [ -n "$BASE_REF" ] && [ "$BASE_REF" != main ]; then
-            # The PR checkout is the merge of the PR into its base; its first
-            # parent is the base as merged, so only the PR's changes show.
-            rev=$(git rev-parse HEAD^1)
-            echo "Baseline: $BASE_REF at $rev"
-          else
+          if [[ "$TARGET" == *.x ]]; then
             rev=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
             echo "Baseline: $rev"
+          else
+            # A PR checkout is the merge of the PR into its base, and a push
+            # to main is usually a merge commit: either way the first parent
+            # is the branch before this change, so only its changes show.
+            rev=$(git rev-parse HEAD^1)
+            echo "Baseline: $TARGET at $rev"
           fi
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
 
@@ -96,14 +104,22 @@ jobs:
           baseline-rev: ${{ steps.baseline.outputs.rev }}
 
   cargo-deny:
-    name: Dependency policy (cargo-deny)
+    name: Dependency policy (cargo-deny)${{ matrix.ref && format(' ({0})', matrix.ref) || '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The weekly run checks both maintained lines (#937); a push or PR
+        # checks its own commit.
+        ref: ${{ fromJSON(github.event_name == 'schedule' && '["main", "v2.x"]' || '[""]') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
 
       - name: Run cargo-deny
         uses: EmbarkStudios/cargo-deny-action@v2
@@ -115,9 +131,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_TITLE: "Weekly dependency check failure"
+          ISSUE_TITLE: ${{ matrix.ref == 'main' && 'Weekly dependency check failure' || format('Weekly dependency check failure ({0})', matrix.ref) }}
         run: |
-          body="The weekly cargo-deny run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (commit $GITHUB_SHA)."
+          body="The weekly cargo-deny run failed on ${{ matrix.ref }}: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (commit $(git rev-parse HEAD))."
           existing_issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
             --search "$ISSUE_TITLE in:title" --json number,title --limit 100 \
             --jq ".[] | select(.title == \"$ISSUE_TITLE\") | .number" | head -n 1)"

@@ -29,7 +29,7 @@ function uploadArgs(ref) {
   }
 }
 
-for (const ref of ['main', 'v3']) {
+for (const ref of ['main', 'v2.x']) {
   test(`${ref} preserves its own history when the other branch advances`, () => {
     const args = uploadArgs(ref);
     assert.equal(args[args.indexOf('--branch') + 1], ref);

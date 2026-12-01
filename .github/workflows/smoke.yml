@@ -1,10 +1,11 @@
 name: Smoke Suite (nightly)
 
-# Scheduled workflows come from main. Keep this file identical on main/v3.
-# Main's original smoke runs at 05:00 UTC; v3 acceptance runs at 17:00 UTC.
+# Scheduled workflows come from the default branch (main) only (#937).
+# The original smoke suite runs on v2.x at 05:00 UTC; the 3.x acceptance runs
+# on main at 17:00 UTC.
 run-name: >-
   Smoke Suite (${{ github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '0 17 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '0 5 * * *' && 'v2.x' || 'main') }})
 
 on:
   schedule:
@@ -13,14 +14,14 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Source ref to check (v3 acceptance skips when absent)
+        description: Source ref to check (3.x acceptance skips when absent)
         required: true
-        default: v3
+        default: main
 
 permissions:
   contents: read
 
-# Manual refs and the pinned v3 source run in the default-branch workflow's
+# Manual refs and the pinned 3.x source run in the default-branch workflow's
 # context. These cold-build jobs need no shared cache access.
 cache-mode: none
 
@@ -35,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 17 * * *' && 'v3' || 'main') }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 5 * * *' && 'v2.x' || 'main') }}
       - name: Record actual checkout
         id: source
         run: |
@@ -49,10 +50,10 @@ jobs:
             fi
           done
           echo "acceptance=$acceptance" >> "$GITHUB_OUTPUT"
-          echo "v3 acceptance available: $acceptance" >> "$GITHUB_STEP_SUMMARY"
-          # A scheduled v3 checkout must never silently skip its acceptance.
+          echo "3.x acceptance available: $acceptance" >> "$GITHUB_STEP_SUMMARY"
+          # A scheduled 3.x checkout must never silently skip its acceptance.
           if [ '${{ github.event.schedule }}' = '0 17 * * *' ] && [ "$acceptance" != true ]; then
-            echo 'v3 acceptance targets missing' >&2
+            echo '3.x acceptance targets missing' >&2
             exit 1
           fi
 
@@ -65,14 +66,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The original smoke suite always exercises trusted main. Only the
-          # isolated acceptance jobs below consume the selected source SHA.
-          ref: main
+          # The original smoke suite always exercises the trusted 2.x line
+          # (v2.x since #937). Only the isolated acceptance jobs below consume
+          # the selected source SHA.
+          ref: v2.x
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
       - name: Run smoke suite
         run: |
-          echo "Main smoke source: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "v2.x smoke source: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           cargo test --test smoke_test -- --include-ignored --nocapture
         env:
           RUST_BACKTRACE: 1

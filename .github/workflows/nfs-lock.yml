@@ -6,22 +6,22 @@ name: NFS/Docker lock tests (nightly)
 # reach how `std::fs::File::try_lock` behaves on a network filesystem or in
 # real containers. See #324.
 
-# Two branches alternate every 12 hours: main at 09:17 UTC, v3 at 21:17 UTC.
+# Two branches alternate every 12 hours: v2.x at 09:17 UTC, main (3.x) at 21:17 UTC (#937).
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired (as in bench.yml and
 # crash-kill.yml). Each scheduled run checks out the branch head, its latest
-# commit. Keep the cron strings here and in TEST_REF/run-name identical, and
-# keep this file the same on main and v3. At #937, remap the schedules to
-# main/v2.x.
+# commit. Keep the cron strings here and in TEST_REF/run-name identical. Only
+# the default branch's copy is scheduled; dispatch it from main with the ref
+# to test.
 run-name: >-
   NFS/Docker lock tests (${{ github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '17 21 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '17 9 * * *' && 'v2.x' || 'main') }})
 
 on:
   schedule:
     # After the weekly corpus slots at 08:00/20:00 UTC.
-    - cron: "17 9 * * *"  # main
-    - cron: "17 21 * * *"  # v3
+    - cron: "17 9 * * *"  # v2.x
+    - cron: "17 21 * * *"  # main
   workflow_dispatch:
     inputs:
       ref:
@@ -37,7 +37,7 @@ permissions:
 # location cannot identify the examples directory. Keep the build destination
 # and the lock suites' helper override in sync (#887).
 env:
-  TEST_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '17 21 * * *' && 'v3' || 'main') }}
+  TEST_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '17 9 * * *' && 'v2.x' || 'main') }}
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
   MINIGRAF_PID_NS_HELPER: ${{ github.workspace }}/target/debug/examples/pid_ns_helper
 

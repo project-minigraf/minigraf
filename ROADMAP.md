@@ -136,7 +136,7 @@ Further v2.x releases carry all bug fixes, including data-integrity and security
 
 ## v2.0.2 — Final Planned v2.x Release (released 2026-09-27)
 
-**The v2.x line (`main`) ends with a patch.** File format stays v7 and the public API does not change. All new feature work has moved to v3.x. Work list: [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1). Details are in the [CHANGELOG](CHANGELOG.md).
+**The v2.x line (then `main`, now `v2.x`) ends with a patch.** File format stays v7 and the public API does not change. All new feature work has moved to v3.x. Work list: [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1). Details are in the [CHANGELOG](CHANGELOG.md).
 
 Shipped:
 
@@ -160,14 +160,14 @@ v2.x gets all bug fixes, including data-integrity and security fixes, but no new
 
 ## v3.0.0 — File Format v8 and Data Integrity (alpha in preparation)
 
-The feature and correctness work below is complete on `v3` for **3.0.0-alpha**; it is not yet released. The open milestone items are release preparation: version bump (#929), branch move (#937), performance-envelope refresh or exception (#942), nightly routing (#940), release pipeline (#938, #939), and documentation (#931–#933).
+The feature and correctness work below is complete for **3.0.0-alpha** (developed on `v3`, which became `main` in the #937 branch move); it is not yet released. The open milestone items are release preparation: version bump (#929), branch move (#937), performance-envelope refresh or exception (#942), nightly routing (#940), release pipeline (#938, #939), and documentation (#931–#933).
 
 - Bounded typed incoming references (#924): core Rust transaction APIs implemented, with separate link/record limits, exact scalar Ref matching and target-local access in every storage layer. The JVM bindings and docs-site deliverables are merged. The measurement report shows no median regression above 5% on any of 65 IDs in either round; see [acceptance evidence](docs/testing/924-incoming-refs.md).
 - Incoming-reference binding parity (#925; done): `BrowserWriteTransaction.incomingRefs` implements exact JS budgets, typed complete/exhausted outcomes and callback reentry guards. The remaining native bindings, binding template, WASM package and docs-site PRs are merged. The WASI package remains a REPL without transaction handles.
 
 **v3.0.0 writes file format v8 and automatically migrates v7.** The v8 keys include value bytes, fixing the same-transaction multi-value collapse in #287/#371. The v1–v6 → v7 auto-migration code has been removed; v1–v6 files are refused with `STG-028` and left unchanged. Open those files with v2.x first to migrate them to v7. Read-only open reads v7 without migrating. All layout changes for this release are in v8.
 
-This was the GitHub milestone named “2.0” before v2.0.0 used that version number for the kernel-locking and structured-error-code breaking changes; it was consequently renumbered to v3.0.0. Until the branch move, every v3 pull request targets `v3`; `main` remains the v2.x maintenance line. Before the alpha is tagged, `main` is to be renamed to `v2.x` and `v3` to `main` (#937).
+This was the GitHub milestone named “2.0” before v2.0.0 used that version number for the kernel-locking and structured-error-code breaking changes; it was consequently renumbered to v3.0.0. Since the #937 branch move, done before the alpha was tagged, `main` is the 3.x line (formerly `v3`) and `v2.x` is the 2.x maintenance line (formerly `main`): pull requests for 3.x target `main`, and 2.x fixes land on `main` first and are backported to `v2.x`.
 
 Completed — format and storage integrity:
 
@@ -220,7 +220,7 @@ Completed — testing and documentation:
 - Wider property tests: file-backed, batched, retracts, temporal, joins (#386; done on `v3`: `tests/property_test.rs`)
 - Persistent fuzz corpus and an operation-sequence target (#387; done on `v3`: corpus caching, weekly `cmin`, the v8 page targets, and the `ops_sequence` and `corrupt_file` targets)
 - Fault injection across save/WAL/recovery (#390; done on `v3`: `src/fault_matrix.rs`)
-- Long-running soak test at scale (#392; done on `v3`: `tests/soak_test.rs`, 10M facts and a 5-hour churn weekly, alternating `main` and `v3`)
+- Long-running soak test at scale (#392; done on `v3`: `tests/soak_test.rs`, 10M facts and a 5-hour churn weekly, alternating the 2.x and 3.x lines)
 - Benchmarks at 100K–10M facts and a published performance envelope (#394; on `v3`: `examples/perf_envelope.rs`, results in `docs/BENCHMARKS.md`; follow-ups #528–#532, with #532 superseded by #551's removal of repeated committed-fact net-assert; [audit and measurements](docs/benchmarks/532-net-assert-audit.md))
 - Acceptance evidence for memory/scaling (#837): named-test and Linux RSS gates, nonlinear/multistratum recursion and custom chunk bounds; [validation status](docs/benchmarks/837-acceptance-gaps.md)
 - Regression-history/reporting evidence (#840) is complete: [all 453 numeric comparisons, preserved independent v3 history, scheduled routes and live notification/cleanup evidence](docs/benchmarks/840-regression/completion.md). Separate main/v3 fixes #853/#854 are merged; raw evidence is retained beyond artifact expiry.
@@ -325,8 +325,8 @@ When evaluating features, ask:
 
 ## Current Focus
 
-- v2.x maintenance on `main`: all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease)
-- v3.0.0-alpha release preparation on `v3`: the feature and correctness work is complete; remaining release tasks are tracked in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1)
+- v2.x maintenance on `v2.x`: all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease)
+- v3.0.0-alpha release preparation on `main`: the feature and correctness work is complete; remaining release tasks are tracked in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1)
 - v3.next features after v3.0.0
 - Ecosystem work tracked in [`minigraf-examples`](https://github.com/project-minigraf/minigraf-examples)
 - Developer tools tracked in `minigraf-inspector` and `minigraf-visualizer`

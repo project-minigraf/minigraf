@@ -1,21 +1,21 @@
 name: Property Tests (nightly)
 
-# Two branches alternate every 12 hours: main at 10:23 UTC, v3 at 22:23 UTC.
+# Two branches alternate every 12 hours: v2.x at 10:23 UTC, main (3.x) at 22:23 UTC (#937).
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired (as in bench.yml and
 # crash-kill.yml). Each scheduled run checks out the branch head, its latest
-# commit. Keep the cron strings here and in TEST_REF/run-name identical, and
-# keep this file the same on main and v3. At #937, remap the schedules to
-# main/v2.x.
+# commit. Keep the cron strings here and in TEST_REF/run-name identical. Only
+# the default branch's copy is scheduled; dispatch it from main with the ref
+# to test.
 run-name: >-
   Property Tests (${{ github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '23 22 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '23 10 * * *' && 'v2.x' || 'main') }})
 
 on:
   schedule:
     # After the NFS slots, away from benchmark/fuzz starts.
-    - cron: "23 10 * * *"  # main
-    - cron: "23 22 * * *"  # v3
+    - cron: "23 10 * * *"  # v2.x
+    - cron: "23 22 * * *"  # main
   workflow_dispatch:
     inputs:
       ref:
@@ -28,7 +28,7 @@ permissions:
   issues: write
 
 env:
-  TEST_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '23 22 * * *' && 'v3' || 'main') }}
+  TEST_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '23 10 * * *' && 'v2.x' || 'main') }}
 
 jobs:
   proptest:

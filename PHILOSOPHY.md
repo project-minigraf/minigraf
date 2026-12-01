@@ -190,7 +190,7 @@ This section is a policy, not a promise of a frozen format. Minigraf has changed
 
 **Migration guarantee**: migration runs on open or checkpoint and needs no separate tool or configuration. Back up the file before the first open with a new major release. A migration that loses or alters facts is a data-integrity bug and is handled as one (see the support policy below).
 
-**API stability**: semantic versioning. No breaking API changes in minor or patch releases; the `Policy` CI workflow checks this on every PR to `main`. Deprecations are announced at least one minor release before removal in the next major.
+**API stability**: semantic versioning. No breaking API changes in minor or patch releases; the `Policy` CI workflow checks this on every push and PR to a maintenance branch (`v2.x`), and on `main` again once 3.0.0 final is released (until then it reports `main`'s API changes without failing). Deprecations are announced at least one minor release before removal in the next major.
 
 **Anti-pattern**: silent format changes, format changes in minor releases, migrations that need a separate tool.
 

@@ -1,12 +1,11 @@
 name: Deterministic storage schedules
 
-# #760: only the storage/snapshot/pin boundary is instrumented. Keep this
-# file identical on main and v3: schedules run from the default branch but
-# explicitly check out v3. Merge the main companion after the suite lands.
-# At the v3 release cut, update the scheduled/dispatch default ref to main.
+# #760: only the storage/snapshot/pin boundary is instrumented. The suite is
+# 3.x only: since the #937 branch move it runs on PRs to main, and the
+# schedule (default branch only) checks out main. The 2.x line has no suite.
 on:
   pull_request:
-    branches: ["v3"]
+    branches: ["main"]
     paths:
       - "src/graph/**"
       - "src/storage/**"
@@ -24,7 +23,7 @@ on:
       ref:
         description: Branch or commit containing the storage schedule suite
         required: true
-        default: v3
+        default: main
 
 permissions:
   contents: read
@@ -68,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
         if: github.event_name != 'pull_request'
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || 'v3' }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || 'main' }}
 
       - uses: dtolnay/rust-toolchain@master
         with:

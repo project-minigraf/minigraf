@@ -69,7 +69,7 @@ test('CLI retains provenance, IDs and summary on success and early failure', () 
   try {
     const summary = path.join(cwd, 'summary.md');
     const env = {
-      ...process.env, BENCH_SUITE: 'window', BENCH_REF: 'v3',
+      ...process.env, BENCH_SUITE: 'window', BENCH_REF: 'main',
       BENCH_SHA: 'a'.repeat(40), WORKFLOW_SHA: 'b'.repeat(40),
       BENCH_FILTER: '^window/', BENCH_THRESHOLD: '0.999',
       BENCH_FILE: 'bench.txt', BENCHER_OUTCOME: 'success', GITHUB_STEP_SUMMARY: summary,

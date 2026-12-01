@@ -1,22 +1,22 @@
 name: Fuzz (nightly)
 
-# Two branches alternate every 12 hours: main at 04:00 UTC, v3 at 16:00 UTC.
+# Two branches alternate every 12 hours: v2.x at 04:00 UTC, main (3.x) at 16:00 UTC (#937).
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired (as in bench.yml).
-# Keep the cron strings here and in FUZZ_REF/run-name identical, and keep this
-# file the same on main and v3.
+# Keep the cron strings here and in FUZZ_REF/run-name identical. Only the
+# default branch's copy is scheduled; dispatch it from main with the ref to test.
 #
 # Each target runs in its own job, in parallel. The corpus a run grows is saved
 # in the Actions cache per branch and target, and the next run starts from it
 # (#387). fuzz-corpus.yml minimizes it weekly and proposes it as a commit.
 run-name: >-
   Fuzz (${{ github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '0 16 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '0 4 * * *' && 'v2.x' || 'main') }})
 
 on:
   schedule:
-    - cron: "0 4 * * *"   # main
-    - cron: "0 16 * * *"  # v3
+    - cron: "0 4 * * *"   # v2.x
+    - cron: "0 16 * * *"  # main
   workflow_dispatch:
     inputs:
       ref:
@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 env:
-  FUZZ_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 16 * * *' && 'v3' || 'main') }}
+  FUZZ_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 4 * * *' && 'v2.x' || 'main') }}
   FUZZ_SECONDS: ${{ github.event_name == 'workflow_dispatch' && inputs.seconds || '3300' }}
 
 jobs:
@@ -93,8 +93,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: fuzz/corpus/${{ matrix.target }}
-          key: fuzz-corpus-${{ env.FUZZ_REF }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: fuzz-corpus-${{ env.FUZZ_REF }}-${{ matrix.target }}-
+          key: corpus-${{ env.FUZZ_REF }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # #937: caches are keyed by branch under a new prefix, because `main`
+          # held the 2.x line before the move. The second line restores each
+          # line's corpus from before the move (old 3.x `v3`, old 2.x `main`).
+          restore-keys: |
+            corpus-${{ env.FUZZ_REF }}-${{ matrix.target }}-
+            fuzz-corpus-${{ env.FUZZ_REF == 'main' && 'v3' || (env.FUZZ_REF == 'v2.x' && 'main' || env.FUZZ_REF) }}-${{ matrix.target }}-
 
       - name: Build
         run: cargo fuzz build -O ${{ matrix.target }}
@@ -113,7 +118,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: fuzz/corpus/${{ matrix.target }}
-          key: fuzz-corpus-${{ env.FUZZ_REF }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: corpus-${{ env.FUZZ_REF }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload failure
         if: ${{ failure() }}

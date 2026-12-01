@@ -9,3 +9,10 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+  # The 2.x maintenance line (#937). Without target-branch, Dependabot only
+  # updates the default branch.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    target-branch: "v2.x"
+    schedule:
+      interval: "weekly"
