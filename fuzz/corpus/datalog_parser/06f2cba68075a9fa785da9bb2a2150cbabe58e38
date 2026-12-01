@@ -1,2 +1,0 @@
-(query[: :where [?e :n ?n] (not [?e :ed tru])(que:r[ ])(que:yr[])(que:yr[ te])(que:y[])
-])

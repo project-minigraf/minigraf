@@ -1,0 +1,1 @@
+(query [:where[?:n ?](not(=?_e ?_e ?_)[a: r])])

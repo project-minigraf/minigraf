@@ -1,0 +1,2 @@
+(query [:fiP:where[?e e ?n](not [?e wme ?n] (/oe)
+[?a :d e])])

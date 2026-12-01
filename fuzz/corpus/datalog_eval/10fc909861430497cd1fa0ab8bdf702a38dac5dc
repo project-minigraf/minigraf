@@ -1,0 +1,1 @@
+(query [:fn:where [c?e : ?c] (not[?e :ainde? umine] [?e :ddeA? trtuine] [?e :ede? trumine] [?e 5p])])

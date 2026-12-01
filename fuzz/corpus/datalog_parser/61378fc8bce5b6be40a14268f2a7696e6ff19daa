@@ -1,0 +1,1 @@
+(rule[(p)[(aq4n ?y)](p)[(contains? ?WW ?y)](p)[(contains? ? ?y)][(contains? ?WW ?y)][(contains? WWW,y)]])

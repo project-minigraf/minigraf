@@ -1,1 +1,0 @@
-(query [:in:o:where [:asof?e :na(= ?n "")]])

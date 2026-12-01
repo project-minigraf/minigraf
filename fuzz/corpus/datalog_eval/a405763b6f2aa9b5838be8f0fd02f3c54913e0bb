@@ -1,0 +1,1 @@
+(query [:n:where [?e :color ?c] (not[?e :ainde? trn] [?e :dde? trumine] [?e :de? tne])])

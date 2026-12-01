@@ -1,0 +1,1 @@
+(query [:f:where [?e ??n ___?nn][:db/tx-id e90e h]])

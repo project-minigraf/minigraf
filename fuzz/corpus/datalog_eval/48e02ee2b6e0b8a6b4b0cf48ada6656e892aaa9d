@@ -1,0 +1,1 @@
+(query [:findsu :where [?nile l omZaa?rsucmaaa?ruc] (not-join [?e] [?e :actieGGGGGGGGGGGGGG ?n]   [?_ ?name ?n] [(+?n "Alice") ?n]) :where [?e l omaaa?rsuc] (not-join [?e] [?e :ac ree]) (not-join [?e] [?e :active tree])])

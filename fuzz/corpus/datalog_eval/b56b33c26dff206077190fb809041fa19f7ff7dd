@@ -1,0 +1,1 @@
+(query [:fino:where [:aTof?E :name ?n][:Fa?e :n1m ?n][:of?E :name ?n][:Fa?l :n0m ?n][a?e :name ?][(= ?n "")]])

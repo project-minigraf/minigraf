@@ -1,0 +1,1 @@
+(query [:fin:where [? or ?s] (no$-join?r[]e ?q: nil ?[])])

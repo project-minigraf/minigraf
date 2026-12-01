@@ -1,0 +1,1 @@
+(query[:where [(=3:)?y]   (or(LLLL=y?x) (x) [(?y:)?y]   [(*8:)]) ])

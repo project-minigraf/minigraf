@@ -1,1 +1,0 @@
-(query [ :where [?e Ʈ ?n] (not(qu-))(not[e :db/valid-at eru])])

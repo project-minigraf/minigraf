@@ -1,0 +1,1 @@
+(query [:where(not[oi:age >] [not-Zi:age >] [nngt 2,rue])(=q:mZrwhe)])

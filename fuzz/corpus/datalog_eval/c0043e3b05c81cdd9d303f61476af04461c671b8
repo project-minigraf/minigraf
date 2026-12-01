@@ -1,0 +1,2 @@
+(query [:find ?e :where [?e or ?c] (not[(uery [:find ?om(not[]false [u?d true true])])
+e true])])

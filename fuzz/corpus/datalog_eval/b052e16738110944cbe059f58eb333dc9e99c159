@@ -1,0 +1,1 @@
+(query [:inn:where [?e ?n ?] [(= ?n "Anue")]])

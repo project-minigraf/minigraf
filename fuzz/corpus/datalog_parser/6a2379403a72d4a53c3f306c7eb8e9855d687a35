@@ -1,0 +1,3 @@
+(rule [(in[] (r))(not-join[] (r))
+(not-join[] (r))
+(not-join[] (r)) (d::)])

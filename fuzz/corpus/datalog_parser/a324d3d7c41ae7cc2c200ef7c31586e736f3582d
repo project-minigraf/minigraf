@@ -1,1 +1,0 @@
-(query [:where(s ?y) (u n)[(/:th ?y)]])

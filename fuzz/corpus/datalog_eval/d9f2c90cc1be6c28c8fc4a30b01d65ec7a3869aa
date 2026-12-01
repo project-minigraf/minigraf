@@ -1,0 +1,1 @@
+(query [:finnfi :w :where[?E ?m no?ea] [?e ?nameEery ?n] [(- ?n "Alice")][?e ?nameEery ?n] [(- ?n "Alice")] :w :where [ea?n ?m2e ?p] [(- ?n "Alice")][?e ?nameEery ?n] [(- ?)]])

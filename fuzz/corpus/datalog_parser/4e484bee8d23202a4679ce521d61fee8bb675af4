@@ -1,0 +1,1 @@
+(query  [:where (or(Le)):?er?0:where (o [f])[ssss?Ns :db/valid-to ?n] (nos[?e :r])])

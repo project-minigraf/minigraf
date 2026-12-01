@@ -1,0 +1,1 @@
+(query [:finn :w :where [?g ?nRRRRRe ?n]  [?een ?2am ?n] [(= ?n "Alice")]])

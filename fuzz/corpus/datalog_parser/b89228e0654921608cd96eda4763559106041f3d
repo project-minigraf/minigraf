@@ -1,1 +1,0 @@
-(query[:where(not-join[] (sss:)[(+: ?)?] (s) [i0=r])])

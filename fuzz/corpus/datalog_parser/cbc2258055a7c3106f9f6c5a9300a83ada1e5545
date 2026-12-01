@@ -1,0 +1,1 @@
+(query [ :where(not(q=) (l=) (u=) (u y)(lry))(y) (u:y)])

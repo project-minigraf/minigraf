@@ -1,0 +1,1 @@
+(query [:fm :where [e l omas] (not-join [] (:finnot-join [?e :acitv]) :where[$wl r])])

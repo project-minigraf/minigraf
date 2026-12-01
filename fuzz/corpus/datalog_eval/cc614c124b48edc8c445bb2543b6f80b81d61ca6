@@ -1,0 +1,1 @@
+(query [:where [?e l omc] (not[?e :tive ree][?e :tivte r])])

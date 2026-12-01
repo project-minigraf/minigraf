@@ -1,0 +1,1 @@
+(query  [:where (or(L ?j ?)):where (or(L ?x: ?ceULs))])

@@ -1,0 +1,1 @@
+(query [:f :where [?e ?namk ?n] :where [? ?name ?n?] [(=true"Ae")]])

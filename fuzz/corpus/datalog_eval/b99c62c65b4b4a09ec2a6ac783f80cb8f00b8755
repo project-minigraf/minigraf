@@ -1,2 +1,0 @@
-(query [:find ?(_f_f
- ?:name:over)])

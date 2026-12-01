@@ -1,0 +1,1 @@
+(query[:where (not-join[] (eny ?ein ?xwi=?0e ?e ?xwihh ?h ?ehequeL ?r-jon ?xnd)(?e) [i=:wu])])

@@ -1,3 +1,0 @@
-(query [:w:where(q
-
-?y) [(+:th ?y)] (e s3)[(+:th ?y)]  ])

@@ -1,0 +1,1 @@
+(query [:dsumm :where [<= l omuc] (n=====rrrrrrrrrn [?e] a ?:) (not-join [?e] [?e :actie tree])])

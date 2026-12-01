@@ -1,0 +1,2 @@
+(query[:where[ a =?](not-join[][c:e:z](q:))])
+

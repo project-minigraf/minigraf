@@ -1,0 +1,1 @@
+(query [:fw :where[?g ? ?n] [?e ?nae ?n] [(= ?n "Alice")]])
