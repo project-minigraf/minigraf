@@ -1,0 +1,2 @@
+(query [:find ?e :where [?e :nale "Ale"][:e/1:ale "l"][:e/1 :db/tx-count"]/11 :nz"][:e/1 :db/valid-to"][:"][:e/1 :db/valid-to"][:"][:e/1 :db/tx-count"][:e/0 zzzze"][:e/0n
+t ?y]])

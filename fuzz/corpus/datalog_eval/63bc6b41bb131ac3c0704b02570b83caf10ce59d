@@ -1,0 +1,2 @@
+(query [:where [?or /C]:where [? /C] (n33:FinA-) (n""""""t(q))]
+)

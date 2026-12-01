@@ -1,0 +1,1 @@
+(query [ :any-valid-time:where [7e ?n]:find   ?:any-valid-time:r])

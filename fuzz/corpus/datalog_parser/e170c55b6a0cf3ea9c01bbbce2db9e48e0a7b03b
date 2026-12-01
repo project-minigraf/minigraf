@@ -1,0 +1,1 @@
+(query [:where [?De:n ""][:e/1 ?e ""][:ei ?1"Al"][:1 ?i n] (not [?e d eؑ])])

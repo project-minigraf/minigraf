@@ -1,0 +1,1 @@
+(query[:where [?a[]_][a ae _][E a _][e a a_] (e)])

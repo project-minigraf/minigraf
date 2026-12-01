@@ -1,0 +1,1 @@
+(query [:find ?:where(or(Idd)(_33)(_D5)(_-y) ) [y]])

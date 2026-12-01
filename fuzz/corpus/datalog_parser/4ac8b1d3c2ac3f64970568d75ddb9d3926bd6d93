@@ -1,0 +1,1 @@
+(query [:where [?e:nale n] (or-join [?dj ?e??d][jjH:db/valid-to e?e])])

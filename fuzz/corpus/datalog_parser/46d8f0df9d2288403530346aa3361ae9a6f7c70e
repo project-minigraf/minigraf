@@ -1,1 +1,0 @@
-(query[:find ?e :where [?e m v] (not [?e? a _][?e a eeeeerue])])

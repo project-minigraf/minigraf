@@ -1,0 +1,2 @@
+(query[:find ?e ?e:where[?e :e"A"](y[:find ?e r-by[?e]])
+:order-by[?e]])

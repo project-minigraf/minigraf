@@ -1,0 +1,1 @@
+(query [ :where (or (and(q6)(ddd) ) ) [?xf (y?) n] (n:T X)])

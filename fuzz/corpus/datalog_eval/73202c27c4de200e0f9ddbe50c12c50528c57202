@@ -1,0 +1,1 @@
+(query [:find ?e :find ?e :where [??:iveva trw] (not-join [?e] [Cie?:activeta t_e]):where [?e :lor ??e] [d?:iveva trw] (nnoji-ot [?e]) [?e :lor ??e] [d?:iveva trw] (not-join [?e] [:atie?:activeta tr_e])])

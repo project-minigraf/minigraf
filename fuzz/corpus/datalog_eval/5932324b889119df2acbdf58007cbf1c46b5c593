@@ -1,0 +1,2 @@
+(query [:find ?hc:where [?e :color ?c] (not[?e :u?lye ?n] [(?n<=n"")?c] (i-))]
+)

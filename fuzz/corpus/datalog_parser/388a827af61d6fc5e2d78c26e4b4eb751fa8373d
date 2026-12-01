@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e :?_to 65.][3:n 64.]]),

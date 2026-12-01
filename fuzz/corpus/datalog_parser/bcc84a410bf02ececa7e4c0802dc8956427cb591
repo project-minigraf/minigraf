@@ -1,0 +1,1 @@
+(query [:where [?x :a :b]:max-derived-facts $d])

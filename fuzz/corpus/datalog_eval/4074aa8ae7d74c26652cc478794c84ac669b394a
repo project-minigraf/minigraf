@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e l ??nije] [?e :a:Fir] [?e :ac:F] (ne [e?e vue])])

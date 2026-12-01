@@ -1,0 +1,3 @@
+(query [:with ?  ??:where (not-join[?ejj161je ][j ?ejjj d ])
+:find (unt ?e) :where [?:?n?n ea],,])
+,,

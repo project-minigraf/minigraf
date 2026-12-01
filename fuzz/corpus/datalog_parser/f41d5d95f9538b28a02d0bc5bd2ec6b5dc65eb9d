@@ -1,0 +1,1 @@
+(query[:where [?e n n](not [n a _][j e ?_][E 11e])])

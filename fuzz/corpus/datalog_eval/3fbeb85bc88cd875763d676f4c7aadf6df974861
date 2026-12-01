@@ -1,0 +1,2 @@
+(query [:where [?e :r ?c] (not[?e :color ?c] (i- e75)(qe  n?[ebooA]e)(qe _e[ebooAe])(qq K[] i ?K[?e]-))]
+)

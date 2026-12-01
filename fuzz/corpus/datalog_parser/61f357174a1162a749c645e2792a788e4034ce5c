@@ -1,0 +1,2 @@
+(query [:with  ?:where [?	 :Name ?n](t) ;ueount ?])
+:find (row-number ?e) :where [:Nae ?n]])

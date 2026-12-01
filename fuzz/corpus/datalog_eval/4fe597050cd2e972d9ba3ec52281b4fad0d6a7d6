@@ -1,0 +1,2 @@
+(query [:find ?n :where [?e ?Fqf"Alice"
+]  [?e ?nye ?n] [(>=?n "")]])

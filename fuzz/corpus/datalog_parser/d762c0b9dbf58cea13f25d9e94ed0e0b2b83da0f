@@ -1,0 +1,2 @@
+(query [:with ?:where [?	 me ?n](not-join[?e][?-:db/tx-id (query [:?ue])])(c?e) [?e:nae ?n],,])
+,,

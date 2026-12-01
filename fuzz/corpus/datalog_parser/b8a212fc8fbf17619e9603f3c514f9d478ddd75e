@@ -1,0 +1,1 @@
+(query [:find ? :max-derived-facts 2])

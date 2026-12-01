@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :o 65.][3:n 64.]]),

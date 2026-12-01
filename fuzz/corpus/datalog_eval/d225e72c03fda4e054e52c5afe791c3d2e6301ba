@@ -1,0 +1,1 @@
+(query [ :where(or-join[? ?][a+0])])
