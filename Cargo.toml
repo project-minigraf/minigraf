@@ -75,7 +75,7 @@ pest_meta = "2"
 
 [target.'cfg(all(minigraf_shuttle, not(target_arch = "wasm32")))'.dev-dependencies]
 # #760 bounded prototype; used only with --cfg minigraf_shuttle in unit tests.
-shuttle = "=0.9.8"
+shuttle = "=0.9.10"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tempfile = "3"
