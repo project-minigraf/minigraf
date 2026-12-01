@@ -85,15 +85,25 @@ jobs:
         id: baseline
         env:
           TARGET: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          # A PR checkout is the merge of the PR into its base: its first parent
+          # is the base as merged.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=HEAD^1; else base=HEAD; fi
           if [[ "$TARGET" == *.x ]]; then
-            rev=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+            # The latest release of this line (v2.x: v2.*) reachable from the
+            # base, never a tag only the PR's own history reaches.
+            rev=$(git describe --tags --abbrev=0 --match "${TARGET%.x}.*" "$base")
             echo "Baseline: $rev"
           else
-            # A PR checkout is the merge of the PR into its base, and a push
-            # to main is usually a merge commit: either way the first parent
-            # is the branch before this change, so only its changes show.
-            rev=$(git rev-parse HEAD^1)
+            # Development branch: show exactly this change's API changes. A
+            # push is compared with the branch before it (every pushed commit),
+            # a new branch with its first parent.
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ]; then
+              rev=$BEFORE
+            else
+              rev=$(git rev-parse HEAD^1)
+            fi
             echo "Baseline: $TARGET at $rev"
           fi
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
