@@ -123,7 +123,7 @@ Releases are managed by the project maintainer. The process is documented in iss
 `docs/superpowers/specs/` design files. For each release:
 
 1. All prerequisite issue PRs merged and CI green
-2. Version bumped consistently across all manifests (`Cargo.toml`, `package.json`, `pyproject.toml`, `build.gradle.kts`, `Package.swift`)
+2. Core version bumped in its release manifests. Binding workflows derive their package versions and core dependency pins from the dispatched tag after core publication, using each ecosystem's spelling.
 3. `cargo check --workspace` passes cleanly
 4. All affected docs synced (see `CLAUDE.md` — "Keep documentation synchronized")
 5. From a clean checkout of the final candidate commit, run `cargo publish --dry-run --locked` before creating the tag. Record the commit SHA and result in the release issue; a failure must be resolved before tagging. `Cargo.lock` is currently untracked, so this check does not establish that CI and publishing used the same dependency resolution.

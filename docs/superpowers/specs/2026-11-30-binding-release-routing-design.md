@@ -2,6 +2,15 @@
 
 **Mission Type:** code (GitHub Actions release/CI workflows, small helper scripts with tests, consumer tests, READMEs) plus a rehearsal evidence record, across 9 repositories. No core library, API, file-format or binary-size change.
 
+## Implementation amendments
+
+- **npm maintenance channel (§1, AC11, §6):** Node and WASM use `maintenance-v<major>` (for example, `maintenance-v2`), as approved by the maintainer. npm rejects `v2` because it parses as a SemVer range; see [npm's tag restrictions](https://docs.npmjs.com/cli/v11/commands/npm-dist-tag/#caveats).
+- **npm holding tag (AC11):** when a missing package's selected channel already points to a newer version, publish the original tested package under `release-<version>` (unprefixed SemVer), leaving that channel unchanged. The holding tag is retained; existing packages still undergo digest reconciliation and forward-only channel repair.
+- **Prepared-commit transport (§1, AC24–25, §6):** all seven publishers use Git bundles in both production and rehearsal. No `rehearsal/…` branch is pushed or needs cleanup; rehearsal evidence records empty pushed/deleted-ref lists.
+- **Python lockfile enforcement (AC7):** direct Cargo and Maturin commands use `--locked`, but Maturin's nested UniFFI Cargo invocation does not propagate it. The adapter compares the lockfile digest after each command and fails on a change before accepting or uploading artifacts.
+- **Publication serialization (§5):** C serializes release-history reads, asset reconciliation and metadata writes across versions, in addition to the specified npm channel and Swift publication locks.
+- **Pending runs (AC5):** concurrency groups disable cancellation of running work but retain GitHub's default single-pending behavior: a new arrival can cancel an older pending run or job. A superseded release must be dispatched again if still needed; see [GitHub's concurrency rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+
 **Base branches and deliverables (PRs):**
 1. **Each of the 7 publishers (python, node, wasm, swift, android, c, java), `v3`** (becomes `main` at #937; merge commit): routing by major, exact registry conversion with provenance checks, version spellings and channels, identity-safe recovery, rehearsal mode, both-line compatibility of the default-branch CI/package/verify workflows, both-line CI triggers, README/doc updates.
 2. **Each of the 7 publishers, current `main`** (becomes `v2.x` at #937; squash): the pre-move guard (this branch's release accepts only 2.x), the production entry-point guard (§4 AC4), CI triggers that include `v2.x`, and any fix `v2.x`'s own CI needs (for example the WASM WASI core reference). **Java:** the same on its existing `v2.x` instead (Java's `main` is a stale 2.0.2 line that #937 replaces; it gets only the pre-move guard).
