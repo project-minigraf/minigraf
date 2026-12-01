@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :name ?q] (nrult [?eHrue]):where [$e e ?nvvgvvv ]  [$e ?Name ?](not [?j :bann ?_][$um:db/valid-to ?_][ 0tatfact n])])

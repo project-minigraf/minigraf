@@ -1,0 +1,1 @@
+(rule[(r)(no)(query ) [?e ?lyec ?]  [?m m ?n] [(>=?n "e")]])

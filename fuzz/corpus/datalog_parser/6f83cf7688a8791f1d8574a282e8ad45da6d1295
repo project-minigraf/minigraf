@@ -1,1 +1,0 @@
-(query [:find ?e:where(ls) (not(e->)(e->>37)(ey) )[y]])

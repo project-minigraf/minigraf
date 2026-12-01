@@ -1,0 +1,1 @@
+(query [(=[? nil e(?e=[? nil nil[?rug]])nil[e]])])

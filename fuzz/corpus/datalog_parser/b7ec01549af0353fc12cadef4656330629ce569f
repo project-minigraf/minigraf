@@ -1,3 +1,0 @@
-(query [:with ?  ?e ?:where(not-join[? ??t ?Be ][:valce,aod ?e]
-,)])
-,,

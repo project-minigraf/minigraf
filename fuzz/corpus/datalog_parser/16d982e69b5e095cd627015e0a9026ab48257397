@@ -1,0 +1,1 @@
+(query [:where [? e ?n](or(eD)[? ea ?n] (D) [? :e np]) ])

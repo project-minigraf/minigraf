@@ -1,0 +1,1 @@
+(query [:where (ne:T)[(fx:V) ?][(x:__)?n](ne X)])

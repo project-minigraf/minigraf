@@ -1,0 +1,1 @@
+(query [:where (or(and(q)(i?4)(B0)(Ad)) )])

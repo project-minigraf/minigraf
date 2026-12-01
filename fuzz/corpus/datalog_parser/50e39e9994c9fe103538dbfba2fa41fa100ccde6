@@ -1,0 +1,3 @@
+(query[:with ?e ?:where [?	 :Nime ?n](not-join[]
+[?e :na n] [(fx ?y)  ?n] (ewO)[(Ofx ?y)  ?n] [(fx)])
+:f])

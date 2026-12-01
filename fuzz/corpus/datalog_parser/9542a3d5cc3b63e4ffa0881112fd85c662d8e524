@@ -1,1 +1,0 @@
-(query [:where [?e 4e?][(f nil )] (n)])

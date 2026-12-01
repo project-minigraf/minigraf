@@ -1,2 +1,0 @@
-(query[ :where(not [-?*ie] (r[:f])
-[x+r1ue])])

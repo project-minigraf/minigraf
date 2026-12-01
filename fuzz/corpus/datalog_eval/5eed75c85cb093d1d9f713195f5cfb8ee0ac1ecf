@@ -1,0 +1,1 @@
+(query [:find ?nA :where [?e:db/tx-id ?c]  ])

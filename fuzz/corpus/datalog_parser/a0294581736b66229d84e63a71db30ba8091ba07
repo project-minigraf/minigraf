@@ -1,1 +1,0 @@
-(query [:find ?:where[e m ?](o$7(r[(8)])?)])

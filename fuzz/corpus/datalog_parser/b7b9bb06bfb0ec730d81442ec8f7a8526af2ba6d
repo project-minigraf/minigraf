@@ -1,0 +1,9 @@
+(query [:with ?e  ?e ?:where [?	 :NXme ?n](transact[][?e:dbvalid (i?o_y [:?rue])])
+:find (count  ?e) ;w
+:find (count ?e) ; [:wit])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][:limit?e:db/nalid (query [:?rue])])
+:find (count ?e) ;wry [?n](t:b/valid (qu,,ee) ;wrX#rue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][:limit?e:db/nalid (query [:?rue])])
+:find (count ?e) ;wry 
+:find (count ?e) :where [?e:nae ?n],,])
+,,

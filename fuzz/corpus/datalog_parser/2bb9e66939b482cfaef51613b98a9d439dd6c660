@@ -1,1 +1,0 @@
-(query [:find ?e :where[?e 0:0 ] (n ?y:T)[(nil? ?y) ] (ne ?)[(nil? ?y) ] (ne ?qqq0X)])

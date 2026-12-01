@@ -1,0 +1,1 @@
+(query [ :where [?e ?FM ?c](not-join [?e ?e] [_ ?E ?e?viee])])

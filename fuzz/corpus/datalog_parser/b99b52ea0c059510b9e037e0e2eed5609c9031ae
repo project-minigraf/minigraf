@@ -1,1 +1,0 @@
-(query[:where[?vd:/m _] [?:db/valid-at _]])

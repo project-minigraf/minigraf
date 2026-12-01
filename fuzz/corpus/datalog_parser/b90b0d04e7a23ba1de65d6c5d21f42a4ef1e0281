@@ -1,1 +1,0 @@
-(query [:where [?:n"Afe"][:eu ?d ?e ][?e/ ?e ?W]])

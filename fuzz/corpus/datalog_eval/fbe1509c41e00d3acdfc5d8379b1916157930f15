@@ -1,2 +1,0 @@
-(query [:where (n3t(qCCC)) (not(not,qCCAer))]
-)

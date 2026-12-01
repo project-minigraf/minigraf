@@ -1,0 +1,2 @@
+(query [ :where  (or-join[?_][?ne?=e]  (or-join[?Z][?ne?=e](ry [(o)])(ry [(o)])
+))])

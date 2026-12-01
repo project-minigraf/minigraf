@@ -1,2 +1,0 @@
-(query [:with ?e :where [?/ :Ne ?n](not-join[][fal:vli(que)])
- ])

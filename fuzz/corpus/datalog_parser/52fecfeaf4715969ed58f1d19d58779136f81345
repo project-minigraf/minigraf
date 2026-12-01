@@ -1,0 +1,3 @@
+(query[:with  ?:where [?	Name ?n](n""""""t ?e) ;A?
+:where [?	 :Na ?n](not-join[?e][?e:di (quy [:?rue])])
+:find (count ?e) :where [?e:na ?n]])

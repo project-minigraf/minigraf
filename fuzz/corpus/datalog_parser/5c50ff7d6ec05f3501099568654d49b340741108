@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e 4e?n ] (ne ?y:T)[(dx ?y)  ?n ] (n_**)[(fx ?y)  ?n][(fx ?y)  ?n](Ie A)[(fx ?n )?y] (nd X)])

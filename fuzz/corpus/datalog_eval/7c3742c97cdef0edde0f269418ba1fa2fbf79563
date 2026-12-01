@@ -1,0 +1,2 @@
+(query [:where[ls?e co c] (not-join [?_rc] (j ))]
+)

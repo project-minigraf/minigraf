@@ -1,0 +1,2 @@
+(query [:with ? ?:where [?:Na ?n](or-join[][A2:ald (r)])
+:find (count ?e) :where [?e:nae ?]])

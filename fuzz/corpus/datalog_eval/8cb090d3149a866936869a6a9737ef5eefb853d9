@@ -1,0 +1,1 @@
+(query [ :where [?eh :co?lr ?c] (or[ca e ?])])

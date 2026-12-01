@@ -1,4 +1,0 @@
-(query [:where [(=:rue"") ?n ][(integer?:any-vd
-)]
-
- [(>=?n "e")]])
