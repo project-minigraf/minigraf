@@ -101,6 +101,12 @@ jobs:
             # a new branch with its first parent.
             if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ]; then
               rev=$BEFORE
+              # After a force push the old tip is no longer reachable from any
+              # fetched ref. Fetch it, or say plainly that it is gone.
+              if ! git cat-file -e "$rev^{commit}" 2>/dev/null; then
+                git fetch --no-tags origin "$rev" ||
+                  { echo "::error::Baseline $rev (the branch before this push) is unavailable"; exit 1; }
+              fi
             else
               rev=$(git rev-parse HEAD^1)
             fi
