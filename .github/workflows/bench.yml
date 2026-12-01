@@ -43,7 +43,7 @@ env:
   # #937: the moment `main` (2.x) became `v2.x` and `v3` became `main`. Runs
   # created before it carry the old names in their titles; "Report regression"
   # reads them under the new names, so each line's alert streak continues.
-  BRANCH_MOVED_AT: '2026-12-01T00:00:00Z'
+  BRANCH_MOVED_AT: '2026-12-01T10:52:03Z'
   BENCH_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 2 * * *' && 'v2.x' || 'main') }}
 
 # One run at a time on the shared runners: a late run queues instead of
