@@ -91,7 +91,7 @@ Run branch coverage to check overall project health before submitting a PR.
 Bugs that can lose, corrupt or hide data are handled so that users can always see them before they adopt a release:
 
 - An issue labelled `data-integrity`, `corruption` or `durability` whose fix ships in a patch to a published line (such as v2.0.x) stays **open until that patch release is published**, not just merged. The closing comment links that release.
-- A fix merged to a development branch whose first release has not shipped yet (such as `v3` before v3.0.0) closes its issue on merge: no released version of that line has the bug. If the bug also affects a published release, it keeps its entry in the pinned issue, as below.
+- A fix merged to a development line whose first release has not shipped yet (such as `main` before v3.0.0-alpha, or `v3` before the #937 branch move) closes its issue on merge: no released version of that line has the bug. If the bug also affects a published release, it keeps its entry in the pinned issue, as below.
 - Every such bug that affects a published release also gets the `known-issue` label and an entry in the pinned [Known issues in the current release](https://github.com/project-minigraf/minigraf/issues/421) issue: affected versions, symptom, workaround and fix version. The entry is removed when the fix ships.
 - For bugs found downstream, the issue title or body states the affected version range (for example, "v0.6.0 – v2.0.1").
 - The README links to the pinned issue from its "Known issues" section.
@@ -135,7 +135,7 @@ Releases are managed by the project maintainer. The process is documented in iss
 
 Release uses cargo-dist's `local-artifacts-jobs` hook to run Release Gate. Failed or cancelled CI on the tagged commit blocks GitHub hosting and crates.io publishing. The gate records the accepted run URLs in its log; after CI succeeds, retry the failed Release run. To update release automation, edit `dist-workspace.toml` and the reusable workflows, then run `dist generate --mode ci` and `dist generate --mode ci --check` with the pinned cargo-dist version. Do not edit `release.yml` by hand.
 
-Release Cascade must be installed on the default branch (`main`), even when the tag is created from `v3`. For recovery after a partial binding release, run `gh workflow run cascade.yml --ref main -f tag=v3.0.0-alpha` with the published tag. This re-dispatches all seven bindings; it requires a successful official Release run for the tag's current commit and passing CI. The dispatch contract remains `core-release` with `client_payload.version` set to the full tag.
+Release Cascade must be installed on the default branch (`main`, the 3.x line since #937), even when the tag is created from `v2.x`. For recovery after a partial binding release, run `gh workflow run cascade.yml --ref main -f tag=v3.0.0-alpha` with the published tag. This re-dispatches all seven bindings; it requires a successful official Release run for the tag's current commit and passing CI. The dispatch contract remains `core-release` with `client_payload.version` set to the full tag.
 
 The cascade waits for the exact unyanked crate in the Cargo sparse index again before dispatching. It sends the seven requests sequentially and stops on an error; a green cascade confirms dispatch, not downstream publication. Check every binding's release and exact-version registry consumer results before declaring the release complete.
 

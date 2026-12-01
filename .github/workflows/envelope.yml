@@ -12,7 +12,7 @@ on:
       ref:
         description: Branch to measure
         required: true
-        default: v3
+        default: main
       scales:
         description: Comma-separated fact counts
         required: true

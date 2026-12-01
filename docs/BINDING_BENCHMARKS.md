@@ -30,10 +30,10 @@ guard does not apply to measurement: a missing measured v3 validator fails both
 JVM and WASI jobs, and missing WASI drivers also fail.
 
 Manual dispatch can set `jvm-ref` for a Java-only experiment, leaving every
-other binding on `binding-ref` (default `v3`). `binding-ref` still selects a
+other binding on `binding-ref` (default `main`, the 3.x line; `v3` before #937). `binding-ref` still selects a
 common ref for all binding repositories, so use it only when that ref exists
 in all of them. WASI ignores binding refs and always uses the measured core.
-Non-v3 core or binding refs use `binding-experiment/<core-ref>/<binding-ref>`
+Core or binding refs other than `main` use `binding-experiment/<core-ref>/<binding-ref>`
 histories, with no production notifications.
 
 For the two-run repeat policy (F2), search the latest 20 completed `bench.yml`
@@ -42,7 +42,7 @@ current run with the same measured-branch title. For this suite, skip missing
 jobs and explicitly identified experiment histories, including JVM-only
 experiments (even if their job failed). Stop at the first matching
 production log, even if it has no alerts: a clean production run breaks the
-streak. The matching line is `History branch: v3; testbed: <suite's testbed>;`.
+streak. The matching line is `History branch: main; testbed: <suite's testbed>;` (`v3` in runs created before the #937 move, `BRANCH_MOVED_AT` in `bench.yml`; their `(v3)` titles are read as `main` and `(main)` titles as `v2.x`).
 If a completed suite job has conclusion `failure` but no matching production
 line or explicit experiment history, stop with an empty prior set and a warning:
 a build/verification failure before the summary must not bridge two alerts.

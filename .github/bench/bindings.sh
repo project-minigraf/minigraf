@@ -89,8 +89,14 @@ cd binding
 if [[ "$mode" = build ]]; then
   mkdir -p .cargo
   # Benchmark the exact measured core checkout, not the binding's release pin.
+  # Before a release the pin is a git revision; after it, the exact crates.io
+  # version (#937, #929). Patch both sources: Cargo ignores the unused one, and
+  # the check below fails if neither replaced the pin.
   cat > .cargo/config.toml <<EOF
 [patch."https://github.com/project-minigraf/minigraf"]
+minigraf = { path = "$core_dir" }
+
+[patch.crates-io]
 minigraf = { path = "$core_dir" }
 EOF
   cargo update -p minigraf

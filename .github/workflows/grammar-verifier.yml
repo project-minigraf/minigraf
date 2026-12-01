@@ -1,12 +1,12 @@
 name: Grammar verifier (nightly)
 
-# Two branches, 12 hours apart: main at 05:30 UTC, v3 at 17:30 UTC.
+# Two branches, 12 hours apart: v2.x at 05:30 UTC, main (3.x) at 17:30 UTC (#937).
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired (as in soak.yml). Keep
 # the cron strings here and in VERIFIER_REF/run-name identical.
 run-name: >-
   Grammar verifier (${{ github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '30 17 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '30 5 * * *' && 'v2.x' || 'main') }})
 
 # #643: checks the parser against tests/grammar/grammar.pest on every input up
 # to a bound (src/query/datalog/parser/verifier.rs). `cargo test` runs the
@@ -15,8 +15,8 @@ run-name: >-
 
 on:
   schedule:
-    - cron: "30 5 * * *"   # main
-    - cron: "30 17 * * *"  # v3
+    - cron: "30 5 * * *"   # v2.x
+    - cron: "30 17 * * *"  # main
   workflow_dispatch:
     inputs:
       ref:
@@ -33,7 +33,7 @@ permissions:
   issues: write
 
 env:
-  VERIFIER_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '30 17 * * *' && 'v3' || 'main') }}
+  VERIFIER_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '30 5 * * *' && 'v2.x' || 'main') }}
   MINIGRAF_GRAMMAR_BOUND: ${{ github.event_name == 'workflow_dispatch' && inputs.bound || '4' }}
 
 jobs:

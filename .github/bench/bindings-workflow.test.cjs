@@ -30,14 +30,14 @@ test('new rows use the actual binding suite job names', () => {
   assert.match(bindingJob, /binding: wasi/);
   assert.match(workflow, /jvm-ref:/);
 });
-test('main skips; either v3 lane fails when its measured validator is absent', () => {
+test('v2.x skips; either 3.x lane fails when its measured validator is absent', () => {
   for (const binding of ['jvm', 'wasi']) {
-    const main = shell('Check v3 binding suite availability', {BENCH_REF: 'main', BINDING: binding});
+    const main = shell('Check v3 binding suite availability', {BENCH_REF: 'v2.x', BINDING: binding});
     assert.equal(main.status, 0, main.stderr);
     assert.match(main.summary, /Skipping/);
     assert.doesNotMatch(main.output, /enabled=true/);
     for (const missing of [true, false]) {
-      const result = shell('Check v3 binding suite availability', {BENCH_REF: 'v3', BINDING: binding}, cwd => {
+      const result = shell('Check v3 binding suite availability', {BENCH_REF: 'main', BINDING: binding}, cwd => {
         for (const file of ['benches/minigraf_bench/prepared.rs', 'benchmarks/bindings839/nightly.py',
           'benchmarks/bindings839/wasi.py', ...(missing ? [] : ['benchmarks/bindings839/validate.py'])]) {
           fs.mkdirSync(path.dirname(path.join(cwd, file)), {recursive: true});
@@ -69,7 +69,7 @@ test('reporting CI skips absent Python tests on main and runs them on v3', () =>
   }
 });
 for (const binding of ['jvm', 'wasi']) test(`${binding} uploads only to its own testbed without inherited history`, () => {
-  for (const history of ['v3', 'binding-experiment/experiment/v3']) {
+  for (const history of ['main', 'binding-experiment/experiment/main']) {
     const result = shell('Upload foreign runtime metrics', {BINDING: binding, BINDING_HISTORY: history, BENCH_SHA: 'a'.repeat(40), BENCH_THRESHOLD: '0.999'}, undefined,
       'bencher() { printf "%s\\0" "$@"; }\n');
     assert.equal(result.status, 0, result.stderr);
@@ -88,19 +88,19 @@ for (const binding of ['jvm', 'wasi']) test(`${binding} repeated exact IDs, imme
   const alert = name => `- ${name} (Latency): https://bencher.dev/console/projects/minigraf/alerts/123`;
   const original = {...process.env};
   try {
-    Object.assign(process.env, {SUITE: suite, BENCH_REF: 'v3', BENCH_SHA: 'a'.repeat(40)});
+    Object.assign(process.env, {SUITE: suite, BENCH_REF: 'main', BENCH_SHA: 'a'.repeat(40)});
     for (const scenario of ['repeat', 'different-id', 'upload-failure', 'lookup-failure', 'existing-issue', 'experiment-prior']) {
       const calls = [], warnings = [];
       const github = {rest: {actions: {
-        listWorkflowRuns: async () => ({data: {workflow_runs: [{id: 1, display_title: 'Nightly Benchmarks (main)'}, {id: 2, display_title: 'Nightly Benchmarks (v3)', html_url: 'prior'}]}}),
+        listWorkflowRuns: async () => ({data: {workflow_runs: [{id: 1, display_title: 'Nightly Benchmarks (v2.x)'}, {id: 2, display_title: 'Nightly Benchmarks (main)', html_url: 'prior'}]}}),
         listJobsForWorkflowRun: async args => { assert.equal(args.run_id, 2); return {data: {jobs: [{id: 3, name: `bench / ${suite}`}, {id: 4, name: 'bench / binding_python'}]}}; },
         downloadJobLogsForWorkflowRun: async args => {
           assert.equal(args.job_id, 3);
           if (scenario === 'lookup-failure') throw new Error('unavailable logs');
-          return {data: `History branch: ${scenario === 'experiment-prior' ? 'binding-experiment/v3/java-only' : 'v3'}; testbed: binding-${binding}-ubuntu24-v1;\n` + alert(scenario === 'different-id' ? `${id}/other` : id)};
+          return {data: `History branch: ${scenario === 'experiment-prior' ? 'binding-experiment/main/java-only' : 'main'}; testbed: binding-${binding}-ubuntu24-v1;\n` + alert(scenario === 'different-id' ? `${id}/other` : id)};
         },
       }, issues: {
-        listForRepo: async () => ({data: scenario === 'existing-issue' ? [{number: 8, title: `Benchmark regression: ${suite} (v3)`}] : []}),
+        listForRepo: async () => ({data: scenario === 'existing-issue' ? [{number: 8, title: `Benchmark regression: ${suite} (main)`}] : []}),
         create: async args => { calls.push(args); return {data: {number: 9}}; },
         createComment: async args => { calls.push(args); },
       }}};
@@ -123,10 +123,11 @@ for (const binding of ['jvm', 'wasi']) test(`${binding} repeated exact IDs, imme
 
 test('experimental binding and core refs are isolated, including WASI without a repo', () => {
   for (const [binding, ref, bindingRef, history] of [
-    ['jvm', 'v3', 'v3', 'v3'],
-    ['jvm', 'v3', 'java-only', 'binding-experiment/v3/java-only'],
-    ['jvm', 'candidate', 'v3', 'binding-experiment/candidate/v3'],
-    ['wasi', 'candidate', 'v3', 'binding-experiment/candidate/v3'],
+    ['jvm', 'main', 'main', 'main'],
+    ['jvm', 'main', 'java-only', 'binding-experiment/main/java-only'],
+    ['jvm', 'candidate', 'main', 'binding-experiment/candidate/main'],
+    ['wasi', 'candidate', 'main', 'binding-experiment/candidate/main'],
+    ['jvm', 'v3', 'v3', 'binding-experiment/v3/v3'],
   ]) {
     const result = shell('Pin binding source', {BINDING: binding, BENCH_REF: ref, BINDING_REF: bindingRef}, undefined,
       'git() { printf "%s\\n" binding-sha; }\n');
@@ -186,9 +187,9 @@ for (const binding of ['jvm', 'wasi']) test(`${binding} finds the most recent pr
   const original = {...process.env};
   const suite = `binding_${binding}`, id = `binding/${binding}/example`;
   const alert = `- ${id} (Latency): https://bencher.dev/console/projects/minigraf/alerts/123`;
-  const production = `History branch: v3; testbed: binding-${binding}-ubuntu24-v1;`;
+  const production = `History branch: main; testbed: binding-${binding}-ubuntu24-v1;`;
   try {
-    Object.assign(process.env, {SUITE: suite, BENCH_REF: 'v3', BENCH_SHA: 'a'.repeat(40)});
+    Object.assign(process.env, {SUITE: suite, BENCH_REF: 'main', BENCH_SHA: 'a'.repeat(40)});
     for (const scenario of ['repeat-after-experiment', 'clean-production', 'wrong-testbed', 'no-suite', 'lookup-failure', 'exhausted', 'failed-before-summary', 'failed-experiment', 'failed-production-alert']) {
       const calls = [], warnings = [], visited = [];
       const github = {rest: {actions: {
@@ -196,9 +197,9 @@ for (const binding of ['jvm', 'wasi']) test(`${binding} finds the most recent pr
           assert.equal(args.status, 'completed');
           assert.equal(args.per_page, 20);
           return {data: {workflow_runs: [
-            {id: 100, display_title: 'Nightly Benchmarks (v3)'}, // current
-            {id: 99, display_title: 'Nightly Benchmarks (main)'},
-            ...Array.from({length: 18}, (_, i) => ({id: 98 - i, display_title: 'Nightly Benchmarks (v3)', html_url: `prior-${98 - i}`})),
+            {id: 100, display_title: 'Nightly Benchmarks (main)'}, // current
+            {id: 99, display_title: 'Nightly Benchmarks (v2.x)'},
+            ...Array.from({length: 18}, (_, i) => ({id: 98 - i, display_title: 'Nightly Benchmarks (main)', html_url: `prior-${98 - i}`})),
           ]}};
         },
         listJobsForWorkflowRun: async args => {
@@ -210,8 +211,8 @@ for (const binding of ['jvm', 'wasi']) test(`${binding} finds the most recent pr
           if (job_id === 98 && scenario === 'failed-before-summary') return {data: `build failed\n${alert}`};
           if (job_id === 98 && scenario === 'failed-production-alert') return {data: `${production}\n${alert}`};
           if (job_id === 98 || scenario === 'exhausted') {
-            const history = scenario === 'wrong-testbed' ? 'History branch: v3; testbed: binding-python-ubuntu24-v1;' :
-              `History branch: binding-experiment/v3/java-only; testbed: binding-${binding}-ubuntu24-v1;`;
+            const history = scenario === 'wrong-testbed' ? 'History branch: main; testbed: binding-python-ubuntu24-v1;' :
+              `History branch: binding-experiment/main/java-only; testbed: binding-${binding}-ubuntu24-v1;`;
             return {data: `${history}\n${alert}`};
           }
           return {data: `${production}\n${scenario === 'clean-production' && job_id === 97 ? '' : alert}`};

@@ -1,6 +1,6 @@
 name: Kani proofs
 
-# Two branches, 12 hours apart: main at 06:00 UTC, v3 at 18:00 UTC.
+# Two branches, 12 hours apart: v2.x at 06:00 UTC, main (3.x) at 18:00 UTC (#937).
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired (as in
 # grammar-verifier.yml). Keep the cron strings here and in KANI_REF/run-name
@@ -8,7 +8,7 @@ name: Kani proofs
 run-name: >-
   Kani proofs (${{ github.event_name == 'pull_request' && github.head_ref
   || github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '0 18 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '0 6 * * *' && 'v2.x' || 'main') }})
 
 # #627/#693: 12 encoder and 17 pure scalar-decoder harnesses in
 # src/storage/keys/verification.rs and src/storage/index/verification.rs.
@@ -27,8 +27,8 @@ on:
       - "Cargo.toml"
       - ".github/workflows/kani.yml"
   schedule:
-    - cron: "0 6 * * *"   # main
-    - cron: "0 18 * * *"  # v3
+    - cron: "0 6 * * *"   # v2.x
+    - cron: "0 18 * * *"  # main
   workflow_dispatch:
     inputs:
       ref:
@@ -41,7 +41,7 @@ permissions:
   issues: write
 
 env:
-  KANI_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 18 * * *' && 'v3' || 'main') }}
+  KANI_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 6 * * *' && 'v2.x' || 'main') }}
 
 jobs:
   kani:

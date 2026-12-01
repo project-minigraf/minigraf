@@ -1,18 +1,18 @@
 name: Nightly Benchmarks
 
-# Two branches alternate every 12 hours: main at 02:00 UTC, v3 at 14:00 UTC.
+# Two branches alternate every 12 hours: v2.x at 02:00 UTC, main (3.x) at 14:00 UTC (#937).
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired. The run name carries
 # the branch, so "Report regression" can find the previous run of the same
 # branch. Keep the cron strings here and in BENCH_REF/run-name identical.
 run-name: >-
   Nightly Benchmarks (${{ github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '0 14 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '0 2 * * *' && 'v2.x' || 'main') }})
 
 on:
   schedule:
-    - cron: '0 2 * * *'   # main
-    - cron: '0 14 * * *'  # v3
+    - cron: '0 2 * * *'   # v2.x
+    - cron: '0 14 * * *'  # main
   workflow_dispatch:       # allow manual runs
     inputs:
       ref:
@@ -23,7 +23,7 @@ on:
       binding-ref:
         description: Common binding ref (use jvm-ref for a JVM-only experiment)
         required: false
-        default: v3
+        default: main
 
       jvm-ref:
         description: Override only minigraf-java (other bindings keep binding-ref)
@@ -40,7 +40,11 @@ env:
   # One threshold per branch/testbed/measure; never race per-suite models.
   # 0.999 retains the noisy file/concurrency setting and existing testbed history.
   BENCH_THRESHOLD: "0.999"
-  BENCH_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 14 * * *' && 'v3' || 'main') }}
+  # #937: the moment `main` (2.x) became `v2.x` and `v3` became `main`. Runs
+  # created before it carry the old names in their titles; "Report regression"
+  # reads them under the new names, so each line's alert streak continues.
+  BRANCH_MOVED_AT: '2026-12-01T10:52:03Z'
+  BENCH_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '0 2 * * *' && 'v2.x' || 'main') }}
 
 # One run at a time on the shared runners: a late run queues instead of
 # overlapping the next branch's run.
@@ -369,12 +373,14 @@ jobs:
           # alerting for weeks; with 30, a lasting change alerts on about five
           # runs (enough for the two-in-a-row issue below), then becomes the
           # baseline.
-          # Long-lived main/v3 histories must survive the other branch advancing.
-          # --start-point main rebases the entire v3 head (including bindings)
-          # when main changes, discarding independent v3 comparisons (#840).
-          # Only ad hoc comparison branches inherit main's current history.
+          # Long-lived main/v2.x histories must survive the other branch
+          # advancing. A start point rebases the entire head (including
+          # bindings) when its source changes, discarding independent
+          # comparisons (#840). Only ad hoc comparison branches inherit main's
+          # current history. (Before #937 the pair was main = 2.x and v3; the
+          # Bencher branches were renamed with the git branches.)
           start_point=()
-          if [ "$BENCH_REF" != main ] && [ "$BENCH_REF" != v3 ]; then
+          if [ "$BENCH_REF" != main ] && [ "$BENCH_REF" != v2.x ]; then
             start_point=(--start-point main --start-point-clone-thresholds)
           fi
           bencher run \
@@ -436,7 +442,8 @@ jobs:
             } else {
               // Find this suite's job in the previous completed run of the same
               // branch (by run name, see run-name) and read its alerts. Runs
-              // from before the branch was in the run name count as main.
+              // from before the branch was in the run name count as main, and
+              // runs from before #937 (BRANCH_MOVED_AT) by their old names.
               let previous = new Set();
               let previousUrl = null;
               try {
@@ -447,9 +454,13 @@ jobs:
                   status: 'completed',
                   per_page: 20,
                 });
+                // Before #937, `main` was the 2.x line and `v3` the 3.x line.
+                const movedAt = Date.parse(process.env.BRANCH_MOVED_AT);
+                const beforeMove = r => Boolean(r.created_at) && Date.parse(r.created_at) < movedAt;
                 const runRef = r => {
                   const m = /\(([^)]+)\)$/.exec(r.display_title || '');
-                  return m ? m[1] : 'main';
+                  const name = m ? m[1] : 'main';
+                  return beforeMove(r) ? ({ main: 'v2.x', v3: 'main' }[name] || name) : name;
                 };
                 const prevRun = runs.workflow_runs.find(
                   r => r.id !== context.runId && runRef(r) === ref);
@@ -505,9 +516,10 @@ jobs:
               per_page: 100,
             });
             const title = `Benchmark regression: ${suite} (${ref})`;
-            // Issues for main used to be titled without the branch. Keep
-            // commenting on such an open issue, and give it the new title.
-            const legacyTitle = ref === 'main' ? `Benchmark regression: ${suite}` : null;
+            // Issues for the 2.x line (then `main`) used to be titled without
+            // the branch. Keep commenting on such an open issue, and give it
+            // the new title. Open titled issues were renamed at #937.
+            const legacyTitle = ref === 'v2.x' ? `Benchmark regression: ${suite}` : null;
             const existing =
               openIssues.find(i => !i.pull_request && i.title === title) ||
               openIssues.find(i => !i.pull_request && legacyTitle && i.title === legacyTitle);
@@ -578,7 +590,7 @@ jobs:
           - { binding: wasi }
     env:
       BINDING: ${{ matrix.binding }}
-      BINDING_REF: ${{ matrix.binding == 'wasi' && 'v3' || (matrix.binding == 'jvm' && inputs.jvm-ref) || inputs.binding-ref || 'v3' }}
+      BINDING_REF: ${{ matrix.binding == 'wasi' && 'main' || (matrix.binding == 'jvm' && inputs.jvm-ref) || inputs.binding-ref || 'main' }}
       BENCH_SHA: ${{ needs.compile.outputs.sha }}
       WORKFLOW_SHA: ${{ github.workflow_sha }}
     steps:
@@ -588,8 +600,9 @@ jobs:
       - name: Check v3 binding suite availability
         id: source
         run: |
-          # A missing harness on v3 is an error, never a successful empty run.
-          if [ "$BENCH_REF" = v3 ] || [ -f src/query/engine/mod.rs ]; then
+          # A missing harness on the 3.x line (main since #937) is an error,
+          # never a successful empty run.
+          if [ "$BENCH_REF" = main ] || [ -f src/query/engine/mod.rs ]; then
             test -f benches/minigraf_bench/prepared.rs
             if [ "$BINDING" = jvm ] || [ "$BINDING" = wasi ]; then
               test -f benchmarks/bindings839/validate.py
@@ -600,7 +613,7 @@ jobs:
             fi
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'Skipping v3-only binding jobs for this measured main/v2 checkout.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Skipping v3-only binding jobs for this measured 2.x checkout.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/checkout@v7
         if: steps.source.outputs.enabled == 'true'
@@ -626,7 +639,7 @@ jobs:
             git -C binding rev-parse HEAD | tee binding-sha.txt
           fi
           history="$BENCH_REF"
-          if [ "$BINDING_REF" != v3 ] || [ "$BENCH_REF" != v3 ]; then
+          if [ "$BINDING_REF" != main ] || [ "$BENCH_REF" != main ]; then
             history="binding-experiment/$BENCH_REF/$BINDING_REF"
           fi
           echo "BINDING_HISTORY=$history" >> "$GITHUB_ENV"
@@ -677,7 +690,7 @@ jobs:
             --threshold-max-sample-size 30 --threshold-upper-boundary "$BENCH_THRESHOLD" \
             --err --adapter json --file binding/binding-results.json 2>&1 | tee binding-bencher.txt
       - name: Report regression
-        if: steps.bencher.outcome == 'failure' && env.BINDING_REF == 'v3' && env.BENCH_REF == 'v3'
+        if: steps.bencher.outcome == 'failure' && env.BINDING_REF == 'main' && env.BENCH_REF == 'main'
         uses: actions/github-script@v9
         env:
           SUITE: binding_${{ matrix.binding }}
@@ -711,7 +724,7 @@ jobs:
               ].join('\n');
             } else {
               // Search at most 20 completed runs for this suite's most recent
-              // production history. A JVM-only experiment shares the v3 run
+              // production history. A JVM-only experiment shares the main run
               // title but must not hide an earlier production repetition.
               let previous = new Set();
               let previousUrl = null;
@@ -723,9 +736,13 @@ jobs:
                   status: 'completed',
                   per_page: 20,
                 });
+                // Before #937, `main` was the 2.x line and `v3` the 3.x line.
+                const movedAt = Date.parse(process.env.BRANCH_MOVED_AT);
+                const beforeMove = r => Boolean(r.created_at) && Date.parse(r.created_at) < movedAt;
                 const runRef = r => {
                   const m = /\(([^)]+)\)$/.exec(r.display_title || '');
-                  return m ? m[1] : 'main';
+                  const name = m ? m[1] : 'main';
+                  return beforeMove(r) ? ({ main: 'v2.x', v3: 'main' }[name] || name) : name;
                 };
                 for (const prevRun of runs.workflow_runs) {
                   if (prevRun.id >= context.runId || runRef(prevRun) !== ref) continue;
@@ -741,7 +758,9 @@ jobs:
                     // A JVM-only experiment can share this run title. Its
                     // alerts must never count as a production repetition.
                     const testbed = `binding-${suite.slice('binding_'.length)}-ubuntu24-v1`;
-                    if (text.includes(`History branch: ${ref}; testbed: ${testbed};`)) {
+                    // A run from before #937 logged the 3.x history as `v3`.
+                    const logged = beforeMove(prevRun) ? 'v3' : ref;
+                    if (text.includes(`History branch: ${logged}; testbed: ${testbed};`)) {
                       previous = parseAlerts(text);
                       previousUrl = prevRun.html_url;
                       // A clean production run breaks the streak too.
@@ -798,9 +817,10 @@ jobs:
               per_page: 100,
             });
             const title = `Benchmark regression: ${suite} (${ref})`;
-            // Issues for main used to be titled without the branch. Keep
-            // commenting on such an open issue, and give it the new title.
-            const legacyTitle = ref === 'main' ? `Benchmark regression: ${suite}` : null;
+            // Issues for the 2.x line (then `main`) used to be titled without
+            // the branch. Keep commenting on such an open issue, and give it
+            // the new title. Open titled issues were renamed at #937.
+            const legacyTitle = ref === 'v2.x' ? `Benchmark regression: ${suite}` : null;
             const existing =
               openIssues.find(i => !i.pull_request && i.title === title) ||
               openIssues.find(i => !i.pull_request && legacyTitle && i.title === legacyTitle);

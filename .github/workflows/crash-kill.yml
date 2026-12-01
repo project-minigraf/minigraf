@@ -1,12 +1,12 @@
 name: SIGKILL crash-safety fuzz (nightly)
 
-# Two branches alternate every 12 hours: main at 03:17 UTC, v3 at 15:17 UTC.
+# Two branches alternate every 12 hours: v2.x at 03:17 UTC, main (3.x) at 15:17 UTC (#937).
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired (as in bench.yml).
 # Keep the cron strings here and in CRASH_REF/run-name identical.
 run-name: >-
   SIGKILL crash-safety fuzz (${{ github.event_name == 'workflow_dispatch' && inputs.ref
-  || (github.event.schedule == '17 15 * * *' && 'v3' || 'main') }})
+  || (github.event.schedule == '17 3 * * *' && 'v2.x' || 'main') }})
 
 # #308: an abrupt kill landing mid-checkpoint had a ~26% chance of leaving
 # the header on disk with a bumped page_count but a stale checksum --
@@ -18,13 +18,13 @@ run-name: >-
 # workflow runs a much larger round count nightly for statistical
 # confidence on each OS. Since #384 each round also checks that the reopened
 # file holds exactly the transactions the child confirmed (EAVT, AEVT, AVET,
-# full scan, :as-of; verify on v3). The test prints its base seed; replay a
+# full scan, :as-of; verify on 3.x). The test prints its base seed; replay a
 # failure with MINIGRAF_CRASH_KILL_SEED.
 
 on:
   schedule:
-    - cron: "17 3 * * *"   # main
-    - cron: "17 15 * * *"  # v3
+    - cron: "17 3 * * *"   # v2.x
+    - cron: "17 15 * * *"  # main
   workflow_dispatch:
     inputs:
       ref:
@@ -37,7 +37,7 @@ permissions:
   issues: write
 
 env:
-  CRASH_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '17 15 * * *' && 'v3' || 'main') }}
+  CRASH_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || (github.event.schedule == '17 3 * * *' && 'v2.x' || 'main') }}
 
 jobs:
   crash-kill:
