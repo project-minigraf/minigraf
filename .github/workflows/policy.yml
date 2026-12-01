@@ -9,10 +9,11 @@ name: Policy
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "v[0-9]*" ]
   pull_request:
-    # Major-version branches (e.g. `v3`) run the same checks, but a semver
-    # break is allowed there — see the semver-checks job.
+    # Other branches run the same checks. A semver break is allowed only on a
+    # major-version development branch (e.g. `v3`), never on a maintenance
+    # branch (`v2.x`) — see the semver-checks job.
     branches: [ "main", "v[0-9]*" ]
   # A new advisory can land without a change here (default branch only).
   schedule:
@@ -61,10 +62,12 @@ jobs:
     name: Public API semver check
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # A breaking change is only allowed on a major-version branch (e.g. `v3`).
-    # There the job still runs, so the break is visible, but it cannot fail
-    # the PR. On `main` it is a hard gate.
-    continue-on-error: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
+    # A breaking change is only allowed on a major-version development branch
+    # (e.g. `v3`). There the job still runs, so the break is visible, but it
+    # cannot fail the PR. On `main` and on a maintenance branch (`v2.x`, #937)
+    # it is a hard gate; the baseline is the latest tag reachable from the
+    # checkout, so on `v2.x` it is the latest 2.x release.
+    continue-on-error: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && !endsWith(github.base_ref, '.x') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
