@@ -2,25 +2,28 @@
 
 This document records reproducible local benchmark snapshots. Completed release-performance history belongs in the [CHANGELOG](../CHANGELOG.md); continuous CI history is available on [Bencher](https://bencher.dev/perf/minigraf/plots).
 
-## JVM/WASI nightly lanes (#858, unreleased)
+## Nightly JVM and WASI benchmarks (#858, unreleased)
 
-The core workflow defines 14 JVM and 3 WASI routes with separate Ubuntu 24.04
-histories, pinned runtimes, exact-result checks, raw sample medians and artifact
-provenance. See [binding benchmarks](BINDING_BENCHMARKS.md) for timing boundaries
-and the Java adapter contract. The adapter is merged in `minigraf-java` (`0a2d4d657`).
-Both lanes are live and reported on their first scheduled v3 run. The mobile
-qualification rejected every case on the iOS simulator and the Android emulator, so no
-mobile lane is enabled ([report](benchmarks/858-mobile-qualification/REPORT.md)). Absolute nightly
-timings stay in Bencher; this file claims none.
+The core workflow runs 14 JVM cases with Temurin 17.0.17+10 and three WASI
+cases with Wasmtime 49.0.2 on Ubuntu 24.04. Each job checks exact results,
+reports medians from its raw samples, and records which inputs and artifacts
+it used. See [binding benchmarks](BINDING_BENCHMARKS.md) for what is timed and
+how the Java adapter works. The adapter is merged in `minigraf-java`
+(`0a2d4d657`). Both jobs reported results on their first scheduled 3.x run.
+None of the iOS simulator or Android emulator cases met the qualification
+criteria, so the workflow does not run mobile benchmarks
+([report](benchmarks/858-mobile-qualification/REPORT.md)). Bencher holds the
+nightly timings and a separate history for each runtime.
 
-## Failure paths (#843, unreleased)
+## Failure cases (#843, unreleased)
 
-The [X08 map](benchmarks/843-failure-correctness/README.md) assigns invalid
-bounds, windows and binds, callback errors, exhaustion, corrupt pages,
-failed-handle retry, v1–v6 refusal and heavy single-entry WAL replay to
-correctness tests rather than nightly IDs. The C08 rebuild and C30 rollback IDs
-time successful work around one fixed failure; they are not failure-latency
-measurements.
+The [X08 map](benchmarks/843-failure-correctness/README.md) lists correctness
+tests for invalid bounds, windows and bind values; callback errors; exhaustion;
+corrupt pages; retries on a failed handle; refusal of v1–v6 files; and replay of
+a large single WAL entry. These are not nightly benchmarks. C08 measures
+successful index rebuilding for a fixture with a damaged AVET root, and C30 measures
+successful rollback after one specified failure. Neither measures how long it
+takes to return the error.
 
 ## Semantic permutations and control limits (#842, unreleased)
 
@@ -927,7 +930,7 @@ The later [#530 comparison](#projected-uuid-lookup-batching-530-unreleased) meas
 
 New to the #551 all-shapes table: `ordered_values`, all eight `expr_*` variants, `limit` and `top_k`. The last two have earlier [#306 measurements](#limit-306): `limit` is now 17.5% / 22.9% / 24.5% faster and `top_k` 14.9% / 13.8% / 15.9% faster at 100K / 1M / 10M. `hot_current` and `hot_as_of` were already measured by #551. The 1M irregular-timestamp fixture was not rerun.
 
-**Regression review:** no query p50 is demonstrably more than 25% slower than the published #551 ranges; the grouped baselines leave that threshold unresolved for `join_2_pseudo` and `valid_at` at 100K. Against the previous README's #551 figures, opening at 10M rose from 0.13–0.23 ms to 0.409 ms (+78% to +215%). Tail latency also rose: `valid_at` at 10M is 34.66 µs p99 versus the grouped 22–27 µs (+28% to +58%); `point_entity` and `as_of` are 31.90 and 33.22 µs (at least +18% and +23%). Checkpoint p99 at 10M is 3.30 ms versus 2.2–2.9 ms (+14% to +50%). These snapshots do not establish the causes. The storage table also replaces the older 2026-10-11 laptop run; it is not a same-host regression baseline.
+**Regression review:** no query p50 is demonstrably more than 25% slower than the published #551 ranges; the grouped baselines leave that threshold unresolved for `join_2_pseudo` and `valid_at` at 100K. Against the previous README's #551 figures, opening at 10M rose from 0.13–0.23 ms to 0.409 ms (+78% to +215%). Tail latency also rose: `valid_at` at 10M is 34.66 µs p99 versus the grouped 22–27 µs (+28% to +58%); `point_entity` and `as_of` are 31.90 and 33.22 µs (at least +18% and +23%). Checkpoint p99 at 10M is 3.30 ms versus 2.2–2.9 ms (+14% to +50%). These snapshots do not establish the causes. The storage table also replaces the older 2026-10-11 laptop run; it is not a same-host regression baseline. A later [same-server A/B comparison](https://github.com/project-minigraf/minigraf/issues/963#issuecomment-7281196953) did not reproduce the reported 10M open-latency regression. It is a separate measurement, not a replacement for these snapshots.
 
 ### Fixture
 
