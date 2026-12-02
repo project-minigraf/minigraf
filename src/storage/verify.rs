@@ -316,7 +316,7 @@ impl<'a> Walker<'a> {
         self.scan_index_with(index, None)
     }
 
-    /// Walk the DICT tree, checking each entry's shape, the two inverse maps,
+    /// Walk the DICT tree, checking the fields of each entry, the two inverse maps,
     /// the id counters and every long value.
     pub fn scan_dict(&mut self) -> DictScan {
         let next_eid = self.meta.next_eid;
