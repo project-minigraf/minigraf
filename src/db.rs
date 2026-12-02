@@ -4121,8 +4121,8 @@ mod tests {
         assert!(OpenOptions::default().allow_unlocked(true).allow_unlocked);
     }
 
-    /// `allow_unlocked` must not open a door past a live lock. It applies only
-    /// where the filesystem cannot lock at all.
+    /// `allow_unlocked` does not override a held lock. It applies only when
+    /// the filesystem does not support locking.
     #[test]
     fn test_allow_unlocked_does_not_bypass_a_live_lock() {
         let dir = tempfile::tempdir().unwrap();

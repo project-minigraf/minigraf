@@ -3884,7 +3884,7 @@ mod tests {
     // ── size (spec §10.1, §11, #433) ────────────────────────────────────────
 
     /// Check the exact byte bound and report the history fact count for
-    /// `entities` entities in #433's acceptance shape:
+    /// `entities` entities in the #433 storage-size test:
     /// 10 attributes each, 20 % of attributes multi-valued, 10 % retracted and
     /// re-asserted, written over 10 checkpoints.
     fn assert_size_per_fact(entities: u64) -> u64 {
