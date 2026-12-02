@@ -9,23 +9,23 @@
 [![Rust Edition](https://img.shields.io/badge/rust-2024-orange.svg)](https://doc.rust-lang.org/edition-guide/rust-2024/index.html)
 [![MSRV](https://img.shields.io/badge/MSRV-1.89-orange.svg)](Cargo.toml)
 
-> **Embedded graph memory for AI agents, mobile apps, and the browser** — the SQLite of bi-temporal graph databases
-
-A tiny, self-contained graph database with **Datalog queries** and **bi-temporal time travel**. Think SQLite, but for connected data with full history.
+Minigraf is an embedded graph database written in Rust. It stores a graph and its history in a local `.graph` file, and you query it with Datalog.
 
 **[Try it in your browser — no install needed →](https://minigraf-playground.vercel.app/)**
 
-**[Watch time travel in the visualizer →](https://project-minigraf.github.io/minigraf-visualizer/#sample=careers&tx=7&e=:alice&view=map)** Scrub transaction time and valid time, and see the graph change.
+**[Open the visualizer →](https://project-minigraf.github.io/minigraf-visualizer/#sample=careers&tx=7&e=:alice&view=map)** Change the selected transaction or valid time to see the graph change.
 
-## Vision
+<a id="vision"></a>
+
+## What Minigraf does
 
 Minigraf is a **single-file embedded graph database** that lets you:
-- ✅ **Query relationships with Datalog** - Recursive rules, natural graph traversal
-- ✅ **Time travel through history** - Bi-temporal queries (transaction time + valid time)
+- ✅ **Query relationships with Datalog** - Follow relationships across multiple hops with recursive rules
+- ✅ **Query both timelines** - Filter by when a fact applied (valid time) and when it was recorded (transaction time)
 - ✅ **Window functions** - `sum/count/min/max/avg/rank/row-number :over (partition-by … :order-by …)` in `:find` clauses
-- ✅ **Prepared statements** - Parse + plan once with `$slot` bind tokens, execute thousands of times
-- ✅ **Embed anywhere** - Native, WASM, mobile, IoT - one `.graph` file
-- ✅ **Zero configuration** - Just `Minigraf::open("data.graph")` and you're done
+- ✅ **Prepared statements** - Parse a query with `$slot` parameters once, then run it with different values
+- ✅ **Run inside your application** - See [supported platforms](#platform-support)
+- ✅ **Zero configuration** - Open a local database with `Minigraf::open("data.graph")`; no database server or config file is needed
 
 **Status**: See [ROADMAP.md](ROADMAP.md) for planned work and current direction.
 
@@ -33,14 +33,9 @@ In v2, the ordinary aggregates are `count`, `count-distinct`, `sum`, `sum-distin
 
 ## Why Datalog?
 
-**Datalog is fundamentally better for graphs than SQL-like languages:**
+With Datalog, you can describe how to follow a link once and let a recursive rule repeat that step. In the [Quick Start](#quick-start), the two `reachable` rules find friends by following one or more `:friend` links.
 
-1. **Recursive by design** - Multi-hop traversals are natural, not an afterthought
-2. **Simpler to implement** - Smaller spec = more reliable, faster to production
-3. **Perfect for temporal** - Time is just another dimension in relations
-4. **Proven at scale** - 40+ years of research, production use (Datomic, XTDB)
-5. **Graph-native** - Facts (Entity-Attribute-Value) are literally edges
-6. **LLM-friendly** - The small, uniform grammar (`[?e :attr ?v]` patterns, no JOIN variants, no subquery nesting) is easy for AI coding assistants to generate correctly from a few examples; the entire language fits in a system prompt
+A fact can link two entities, as in `[:alice :friend :bob]`, or store a value on one entity, as in `[:alice :person/name "Alice"]`. The Quick Start below inserts both facts with `transact`. Queries can match either kind of fact and filter the results by valid time or transaction time.
 
 ## Installation
 
@@ -125,7 +120,7 @@ See the [Datalog Reference](https://project-minigraf.github.io/minigraf-docs/lat
 
 ## Why Minigraf?
 
-No other database offers this combination:
+Here is how Minigraf compares with a few other databases:
 
 | Feature | Minigraf | XTDB | Cozo | Neo4j | SQLite |
 |---|---|---|---|---|---|
@@ -133,9 +128,8 @@ No other database offers this combination:
 | **Single File** | ✅ Yes | ❌ No | ❌ No | ❌ No | ✅ Yes |
 | **Bi-temporal** | ✅ Yes | ✅ Yes | ⚠️ Time travel | ❌ No | ❌ No |
 | **Embedded** | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No | ✅ Yes |
-| **Graph Native** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes | ❌ No |
 | **Rust** | ✅ Yes | ❌ Clojure | ✅ Yes | ❌ Java | ❌ C |
-| **WASM Ready** | ✅ Yes (browser + WASI) | ❌ No | ⚠️ Limited | ❌ No | ✅ Yes |
+| **WebAssembly support** | ✅ Yes (browser + WASI) | ❌ No | ⚠️ Limited | ❌ No | ✅ Yes |
 
 ## Platform support
 
@@ -151,9 +145,7 @@ No other database offers this combination:
 | iOS / macOS | 2 (experimental) | `.xcframework` via Swift Package Manager ([minigraf-swift](https://github.com/project-minigraf/minigraf-swift)) | see [docs](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/) |
 | C / FFI | 2 (experimental) | header + tarball on [minigraf-c releases](https://github.com/project-minigraf/minigraf-c/releases) | see [docs](https://project-minigraf.github.io/minigraf-docs/latest/use-cases/) |
 
-Every binding, including Tier 2, releases in lock-step with core and publishes every core release, including prereleases. A binding that cannot publish blocks the release. **Tier 1** bindings are fully tested. **Tier 2** bindings are experimental, built and smoke-tested in their own repos. A binding moves to Tier 1 when real users need it. Tier 1 operating systems and filesystems are Linux (ext4, xfs), macOS (APFS) and Windows (NTFS) on local disk; NFSv4 is supported with caveats, and NFSv3 `nolock` is unsupported for multiple writers. Details: [support tiers](PHILOSOPHY.md#support-tiers).
-
-**Embedded graph memory for agents, mobile, and the browser — SQLite's simplicity + Datomic's temporal model.**
+All bindings, including Tier 2, publish for each core release. Their versions match the core version, using each package registry’s version spelling for prereleases. A binding that cannot publish blocks the release. **Tier 1** bindings are fully tested. **Tier 2** bindings are experimental, built and smoke-tested in their own repos. A binding moves to Tier 1 when real users need it. Tier 1 operating systems and filesystems are Linux (ext4, xfs), macOS (APFS) and Windows (NTFS) on local disk; NFSv4 is supported with caveats, and NFSv3 `nolock` is unsupported for multiple writers. Details: [support tiers](PHILOSOPHY.md#support-tiers).
 
 ## Language Bindings
 
@@ -172,9 +164,9 @@ See the [Comparison](https://project-minigraf.github.io/minigraf-docs/latest/com
 
 ### For AI Agents
 
-Store what an agent believes, retract and correct without losing history, and replay past states to audit decisions. Every fact carries both transaction time (when it was recorded) and valid time (when it was true), so you can reconstruct the exact knowledge state at the moment of any past decision.
+Record the facts an agent uses to make a decision. If a fact is corrected later, query by transaction time to see what the database had recorded when the agent made the decision. Use valid time to choose the time those facts describe.
 
-Pairs well with vector stores (GraphRAG pattern): the vector store answers "what is similar?"; Minigraf answers "what are the relationships, who recorded them, and what did we believe at time T?"
+If you use a vector store to find similar items, use Minigraf to store facts about those items and query how they are connected.
 
 See it in the visualizer: [what an agent believed when it made a recommendation](https://project-minigraf.github.io/minigraf-visualizer/#sample=agent-memory&tx=3&vt=any&e=:user-ana), and the correction that followed (press → to step forward).
 
