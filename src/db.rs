@@ -708,9 +708,13 @@ impl Minigraf {
     /// Manually trigger a checkpoint: flush all in-memory facts to the main file
     /// and delete the WAL sidecar.
     ///
-    /// A checkpoint is **not** a durability boundary: committed writes are already
-    /// crash-durable in the `<db>.wal` sidecar and are replayed on the next open.
-    /// Checkpointing less often only makes that replay (reopen) slower.
+    /// In [`SyncMode::Full`], the write syncs the WAL before applying facts
+    /// in memory. In [`SyncMode::Normal`], the write appends its entry without
+    /// syncing it. Syncing that WAL file also forces earlier entries to disk.
+    /// A successful checkpoint syncs the main file in either mode. Reopen
+    /// replays WAL entries not yet checkpointed. In 2.x a checkpoint
+    /// interrupted by a crash is
+    /// [not crash-atomic](https://github.com/project-minigraf/minigraf/issues/374).
     ///
     /// Cost: every checkpoint rewrites the four covering indexes after the fact
     /// pages, so it copies pages in proportion to the total index size; only the
@@ -722,6 +726,9 @@ impl Minigraf {
     /// # Errors
     ///
     /// Returns an error if the write lock is poisoned or the checkpoint I/O fails.
+    /// An automatic checkpoint can fail after the write has applied its facts
+    /// in memory. A checkpoint error does not mean the write was rolled back.
+    /// Check the recovered database before retrying the write.
     pub fn checkpoint(&self) -> Result<(), MinigrafError> {
         self.checkpoint_inner().map_err(MinigrafError::from)
     }
@@ -811,7 +818,8 @@ impl Minigraf {
         Ok(())
     }
 
-    /// Parse and plan a query once; bind slots (`$name`) are left unresolved.
+    /// Parse and validate a query once. Bind slots (`$name`) are filled on
+    /// each execution, before the query is planned.
     ///
     /// Returns a [`crate::query::datalog::prepared::PreparedQuery`] that can be executed
     /// many times with different bind values via
