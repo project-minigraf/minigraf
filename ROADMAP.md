@@ -2,11 +2,11 @@
 
 > Planned work for Minigraf, a bi-temporal Datalog database. v2.x has known data-integrity issues ([pinned list](https://github.com/project-minigraf/minigraf/issues/421)); v3.0.0 fixes them ([v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1)).
 
-**Philosophy**: Embedded graph memory for agents, mobile, and the browser — built on the SQLite approach: be boring, be reliable, be embeddable.
+Minigraf runs inside agent processes, mobile apps and browsers. The project prioritizes embedded deployment and reliable storage.
 
-Ordinary `avg` is implemented for v3.0.0 (#777), matching window numeric filtering. Ordinary sum and extrema also use window-compatible value handling (#789); their existing empty-group conventions are preserved.
+For the unreleased v3.0.0, `main` implements ordinary `avg` with the same numeric inputs as window `avg` (#777). Ordinary `sum` and `sum-distinct` skip nil and nonnumeric values, and ordinary `min` and `max` compare non-nil values in the same order as the window functions (#789). Existing empty-group results are unchanged. These changes were not backported to v2.x. See the [changelog](CHANGELOG.md) for details.
 
-Completed releases and their implementation details live in the [CHANGELOG](CHANGELOG.md). This document tracks planned, exploratory, and other future work.
+Completed releases and their implementation details live in the [CHANGELOG](CHANGELOG.md). This roadmap lists planned work and research.
 
 ---
 
@@ -106,7 +106,7 @@ Shipped:
 - A file shorter than one page is refused with `STG-045` unless it is a torn first write (#506)
 - A commit made after a torn WAL entry is no longer lost on recovery; a failed append makes later writes `WAL-007` until reopen or checkpoint (#513)
 - Backported from v3.0.0: rule queries count only derived facts against `max_results` (#528), `checkpoint()` removes an all-checkpointed WAL (#457), `usize::MAX` checkpoint threshold skips the close-time save (#476)
-- Weekly 10M-fact soak test (#392) and per-file coverage gates that actually gate (#396)
+- Weekly 10M-fact soak test (#392) and CI checks that fail when a file falls below its coverage threshold (#396)
 
 ---
 
@@ -146,7 +146,7 @@ Shipped:
 - A clear user error for `$slot` queries run through `execute()`, not internal INT-025 (#407)
 - Recursive rules with a literal start that recurse through another rule no longer fail under magic sets (#297)
 - The INT-054 negative-cycle error names its predicates in a stable order (#410)
-- Benchmark regression alerting that is not silently muted (#393)
+- CI reports benchmark regressions by suite instead of dropping new alerts when another regression issue is open (#393)
 - CI: MSRV build, public-API semver check, dependency policy (#395)
 - Stability and support policy, including how long v2.x gets data-integrity fixes after v3.0.0 (#397)
 - Known-issues process: data-integrity issues stay open until the fix is in a published release (#399)
@@ -248,7 +248,7 @@ Additive features, kept out of v3.0.0 so the #371 fix is not held up by them:
 
 ## Planned Work: Ecosystem & Tooling
 
-**Goal**: Improve developer experience and grow the ecosystem without expanding the core unnecessarily.
+Build tools and examples outside the database engine to help developers use Minigraf.
 
 ### Developer Tools
 
@@ -263,7 +263,7 @@ Additive features, kept out of v3.0.0 so the #371 fix is not held up by them:
 - 🎯 GraphRAG example that combines Minigraf with a vector store
 - 🎯 LangChain / LangChain.js integration example
 - 🎯 LlamaIndex integration example
-- 🎯 Annotated end-to-end scenarios for agent memory, offline-first mobile, and audit logs
+- 🎯 End-to-end examples with notes for agent memory, offline-first mobile apps, and audit logs
 
 ### Ecosystem Libraries
 
