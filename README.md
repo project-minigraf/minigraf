@@ -153,7 +153,7 @@ db.execute("(rule [(reachable ?a ?b) [?a :friend ?b]])")?;
 db.execute("(rule [(reachable ?a ?b) [?a :friend ?m] (reachable ?m ?b)])")?;
 db.execute("(query [:find ?friend :where (reachable :alice ?friend)])")?;
 
-// Prepared statement — parse + plan once, execute many times
+// Parse once, then execute with different bind values
 use minigraf::{BindValue, EntityId};
 // Keywords map to UUIDv5 IDs in the OID namespace, including the leading colon.
 let alice_id = EntityId::new_v5(&EntityId::NAMESPACE_OID, b":alice");

@@ -1372,9 +1372,12 @@ impl Minigraf {
     /// Manually trigger a checkpoint: flush all in-memory facts to the main file
     /// and delete the WAL sidecar.
     ///
-    /// A checkpoint is **not** a durability boundary: committed writes are already
-    /// crash-durable in the `<db>.wal` sidecar and are replayed on the next open.
-    /// Checkpointing less often only makes that replay (reopen) slower.
+    /// For an ordinary file-backed transaction in [`SyncMode::Full`], the
+    /// write syncs its WAL entry before applying the facts in memory. In
+    /// [`SyncMode::Normal`], the entry is not synced by that write. A later
+    /// `Full` write can sync it, or a successful checkpoint can make those
+    /// facts durable by syncing the main file. Reopen replays WAL entries
+    /// not yet checkpointed.
     ///
     /// Cost: a checkpoint is copy-on-write. It writes only the index leaves that
     /// receive new facts, their paths to the root, new long-string pages, a few
@@ -1392,11 +1395,13 @@ impl Minigraf {
     /// `fsync` the operating system may have dropped the written pages, and a
     /// retry could report success over them. Every later write, checkpoint
     /// and index rebuild through the handle fails with STG-046; queries keep
-    /// working. Reopen the database: every committed transaction is still in
-    /// the WAL, and the file holds the previous checkpoint or the failed one
-    /// complete. The same applies to an automatic checkpoint, which fails the
-    /// `transact` or `commit` that triggered it after that transaction is
-    /// already durable in the WAL.
+    /// working. After reopening, recovery uses the WAL and whichever complete
+    /// checkpoint is on disk. A failed automatic checkpoint can return an
+    /// error from `transact` or `commit` after its facts were applied in
+    /// memory. An unsynced `Normal` entry is not guaranteed to survive power
+    /// loss. A large transaction can also report an error deleting the WAL
+    /// after it has committed to the main file. After reopening, check
+    /// whether the write took effect before retrying it.
     pub fn checkpoint(&self) -> Result<(), MinigrafError> {
         self.checkpoint_inner().map_err(MinigrafError::from)
     }
@@ -1627,7 +1632,8 @@ impl Minigraf {
         Ok(())
     }
 
-    /// Parse and plan a query once; bind slots (`$name`) are left unresolved.
+    /// Parse and validate a query once. Bind slots (`$name`) are filled on
+    /// each execution, before the query is planned.
     ///
     /// Returns a [`crate::query::datalog::prepared::PreparedQuery`] that can be executed
     /// many times with different bind values via
