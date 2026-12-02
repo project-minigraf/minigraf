@@ -137,7 +137,7 @@ impl BrowserDb {
     /// Queries and rules remain available; discard the handle and reopen to
     /// recover. Page-preparation failures retain their original engine code.
     ///
-    /// Returns a `Promise<string>` in JavaScript. The JSON shape is:
+    /// Returns a `Promise<string>` in JavaScript. The string contains one of these JSON results:
     /// - Query: `{"variables": [...], "results": [[...], ...]}`
     /// - Transact: `{"transacted": <tx_id>}`
     /// - Retract: `{"retracted": <tx_id>}`
@@ -182,9 +182,10 @@ impl BrowserDb {
 
     /// Flush all dirty pages to IndexedDB.
     ///
-    /// Waits for every IndexedDB write applied before this call, even if it
-    /// has no pages of its own. Later writes are outside this boundary. Its
-    /// own flush failure is `[STG-048]`; an earlier failed flush is `[STG-046]`.
+    /// Waits for every IndexedDB write applied before this call, even if this
+    /// checkpoint has no pages to flush. It does not wait for later writes.
+    /// If this call's flush fails, it returns
+    /// `[STG-048]`. If an earlier flush failed, it returns `[STG-046]`.
     /// Discard the handle and reopen to recover. With no earlier work or dirty
     /// pages it resolves immediately. No-op for in-memory databases.
     pub async fn checkpoint(&self) -> Result<(), JsValue> {
@@ -279,9 +280,10 @@ impl BrowserDb {
 }
 
 impl BrowserDb {
-    /// Reserve the durability boundary before deferring its work. Barriers
-    /// always resolve; the operation itself reports any error, so an internal
-    /// predecessor cannot cause an unhandled promise rejection.
+    /// Reserve the flush's place in the IndexedDB sequence synchronously,
+    /// before returning the JavaScript promise that does the work. Internal
+    /// barriers resolve even on failure, so an earlier flush cannot cause an
+    /// unhandled promise rejection. Each operation reports its own error.
     fn flush(&self, work: FlushWork) -> js_sys::Promise {
         let mut inner = self.inner.borrow_mut();
         let Some(idb) = inner.idb.as_ref().map(IndexedDbBackend::clone_handle) else {
