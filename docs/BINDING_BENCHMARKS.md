@@ -1,33 +1,35 @@
 # Binding benchmarks (#776 P16)
 
-The accepted [#839 manual evidence](benchmarks/839-bindings/README.md) remains
-historical evidence. #858 adds core workflow support for JVM (14 IDs) and WASI
-(3 IDs), alongside the existing 26 Python/browser/Node/C IDs. The Java nightly
-adapter is merged in `minigraf-java` v3 (`0a2d4d657`) and the identical default-branch
-CI companion is merged (main `b2ad8c24f`). The first scheduled v3 run (2026-11-19) reported
-both lanes; live notification checks and the evidence archive are in
-[the evidence directory](benchmarks/858-binding-nightlies/). The mobile
-simulator/emulator study rejected every case on both platforms and activates no mobile lane
-([report](benchmarks/858-mobile-qualification/REPORT.md)). Measured lane limits are at the end of
-this file.
+The [#839 report](benchmarks/839-bindings/README.md) records the earlier manual
+measurements. #858 added 14 JVM and three WASI cases to the core workflow,
+alongside the 26 Python/browser/Node/C cases. The Java adapter landed in
+`minigraf-java` (`0a2d4d657`); the core default-branch workflow gained the same
+support (`b2ad8c24f`). The first scheduled 3.x run (2026-11-19) reported both
+jobs. See the [run records](benchmarks/858-binding-nightlies/) for the
+notification checks and archived outputs. No iOS simulator or Android emulator
+case qualified, so the workflow does not schedule mobile measurements
+([report](benchmarks/858-mobile-qualification/REPORT.md)). This file ends with
+the measured time and repeatability limits.
 
-The `bindings` matrix in `.github/workflows/bench.yml` measures the once-resolved
-core SHA. JVM checks out `minigraf-java`; WASI has no binding repository. The
-14:00 UTC schedule measures v3; main/v2 checkouts skip with a step-summary note
-and no uploads. A required harness or artifact missing on v3 fails the job.
-Reporting JS/shell helpers come from `github.workflow_sha`. All core harness
-Python, including `validate.py` for both JVM and WASI and the WASI driver/adapter,
-runs from the measured core checkout. The WASI provenance hashes that same
-`validate.py`; a different or missing workflow-checkout copy has no effect.
-Both checkout identities are recorded.
+The `bindings` matrix in `.github/workflows/bench.yml` resolves the measured
+core commit once and uses it for every job. The 14:00 UTC slot measures 3.x
+(`main` since #937). The 02:00 UTC slot measures `v2.x`; all six binding jobs
+skip on that checkout, leaving a step-summary note and uploading no results. JVM also checks out `minigraf-java`;
+WASI does not need a separate binding repository. A required harness or
+artifact missing on the measured 3.x checkout fails its job.
 
-This is the F1 option (b) design: the default-branch sparse checkout needs only
-`.github/bench/`, and main does not need `benchmarks/bindings839/`. The shared
-`bench-report.yml` keeps its harness path triggers and runs Python unit tests
-only when `hashFiles('benchmarks/bindings839/test_*.py')` finds tests. Its Node
-tests have self-contained fixtures and run on both branches. This reporting-CI
-guard does not apply to measurement: a missing measured v3 validator fails both
-JVM and WASI jobs, and missing WASI drivers also fail.
+The workflow checks out `.github/bench/` from `github.workflow_sha` for the
+reporting JS and shell helpers. The benchmark Python, including the JVM/WASI
+`validate.py` and WASI driver and adapter, comes from the measured core
+checkout. The WASI artifact record hashes that measured `validate.py`; a
+different copy in the workflow checkout has no effect. The reports record both
+the measured core commit and the workflow commit.
+
+The shared `bench-report.yml` keeps its harness path triggers. It runs the
+Python unit tests only when `hashFiles('benchmarks/bindings839/test_*.py')`
+finds them; the Node tests use self-contained fixtures on both branches. That
+test rule does not change measurement: a missing measured 3.x validator
+fails both JVM and WASI jobs, and missing WASI drivers also fail.
 
 Manual dispatch can set `jvm-ref` for a Java-only experiment, leaving every
 other binding on `binding-ref` (default `main`, the 3.x line; `v3` before #937). `binding-ref` still selects a
@@ -309,7 +311,7 @@ measured is labelled an estimate.
 - The scheduled v3 run started about 8 hours after its 14:00 UTC slot, so a late
   scheduled start is a normal observed behaviour and the lane does not assume punctuality.
 - The first scheduled JVM run raised one alert (`binding/jvm/prepare/point`, 42,824 ns against an upper
-  limit of 38,991 ns) against a baseline of only three prior v3 points; it is a young-history signal, not a regression finding.
+  limit of 38,991 ns). The baseline had only three earlier 3.x measurements, which was not enough to establish a regression.
 - Physical Android units differ: Device Farm may assign another Pixel 7 build; the collector
   rejected four attempts that landed on a different build and retried them.
 - Repeatability limits: the qualification gate requires a sample CV of at most 15% and at most twice the
