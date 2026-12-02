@@ -1,19 +1,18 @@
 # Configuration
 
-Minigraf needs no configuration: `Minigraf::open("app.graph")` uses safe
-defaults. `OpenOptions` changes them for one handle. Nothing here is stored
-in the `.graph` file; each open sets it.
+`Minigraf::open("app.graph")` opens a database with the default settings.
+Use `OpenOptions` to change settings for the handle you open. Minigraf does
+not save these settings in the `.graph` file.
 
-This page lists every `OpenOptions` setting, where else it can be changed,
-and how the embedder controls which settings query text may override
-(`allow_overrides`, #862).
+The table lists each `OpenOptions` setting, its default, and where you can
+change it.
 
 ## Settings and where they can be changed
 
 "Query text" means keywords in the query vector, such as
-`:max-derived-facts 1000`. Query text is gated by
-[`allow_overrides`](#allow_overrides). Settings changed from application
-code are not gated.
+`:max-derived-facts 1000`. Use [`allow_overrides`](#allow_overrides) to choose which settings queries
+can change with keywords (#862). It does not restrict changes made in
+application code.
 
 | `OpenOptions` field | Default | Also changed by | Semantics of an override |
 |---|---|---|---|
