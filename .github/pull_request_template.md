@@ -17,7 +17,7 @@ Fixes # (issue number, if applicable)
 - [ ] `cargo clippy -- -D warnings` is clean
 - [ ] `cargo fmt --check` passes
 - [ ] New code has tests (unit and/or integration)
-- [ ] Error paths are tested, not just happy paths
+- [ ] Tests cover success and error paths, including relevant invalid input and I/O errors
 - [ ] No `unwrap()` / `expect()` in library code paths
 - [ ] `CHANGELOG.md` updated under `Unreleased`
 - [ ] I have read [PHILOSOPHY.md](../PHILOSOPHY.md) and this change aligns with it
