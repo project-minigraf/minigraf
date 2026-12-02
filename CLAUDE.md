@@ -13,13 +13,13 @@ See `ROADMAP.md` for planned work and current direction. See `CHANGELOG.md` for 
 **Before implementing ANY feature or change, you MUST assess it against the design philosophy in PHILOSOPHY.md.**
 
 Minigraf follows the "SQLite for bi-temporal graph databases" philosophy:
-- **Zero-configuration** - No setup, no config files, just works
+- **Zero configuration** - Open a database file without a server or configuration file
 - **Embedded-first** - Library not server, in-process execution
 - **Single-file database** - One portable `.graph` file
 - **Self-contained** - Minimal dependencies, small binary (~1.2MB budget as of #277; see PHILOSOPHY.md §4)
 - **Cross-platform** - Native, WASM, mobile, embedded
 - **Reliability over features** - Do less, do it perfectly
-- **Bi-temporal first-class** - Time travel is a core feature, not addon
+- **Bi-temporal queries** - Both transaction time and valid time are part of the core API
 - **Datalog queries** - Simpler, more powerful for graphs than SQL/GQL
 - **Stability** - Backwards compatibility, stable file format
 - **Long-term support** - Decades-long commitment
@@ -224,7 +224,7 @@ Applies to all `#[cfg(test)]` modules and all `tests/*.rs` files.
 
 1. **Always use git worktrees for new features/bugfixes** — Never make changes directly on main. Create an isolated worktree (in `.worktrees/` directory) using the `using-git-worktrees` skill before implementing any feature or fixing any issue.
 2. **Datalog is the query language** — no other query language
-2. **Bi-temporal is first-class** — not an afterthought
+2. **Preserve both timelines** in storage and queries: transaction time and valid time
 3. **Single file is sacred** — never break this
 4. **Simplicity over features** — do less, do it perfectly
 5. **Test everything** — no untested code

@@ -75,7 +75,7 @@ Run branch coverage to check overall project health before submitting a PR.
 - **Every new feature needs tests** — unit tests in the relevant `src/` module plus integration tests in `tests/` where applicable
 - **Clippy must pass** — `cargo clippy -- -D warnings` must be clean
 - **Format your code** — `cargo fmt` before committing
-- **Error paths matter** — test failure cases, not just happy paths
+- **Error handling** — Test success and error paths, including relevant invalid input and I/O errors
 
 ## Pull Request Process
 
@@ -128,7 +128,7 @@ Releases are managed by the project maintainer. The process is documented in iss
 5. From a clean checkout of the final candidate commit, run `cargo publish --dry-run --locked` before creating the tag. Record the commit SHA and result in the release issue; a failure must be resolved before tagging. `Cargo.lock` is currently untracked, so this check does not establish that CI and publishing used the same dependency resolution.
 6. Confirm successful push runs of Rust, WASM, Lint, Coverage Gates, Policy and Binary Size on that exact SHA. A successful PR run or a run on an earlier commit is insufficient. Workflows absent from the candidate branch are skipped; a present workflow with no successful latest push run blocks the cascade.
 7. Push the version tag, including the prerelease suffix when applicable (for example, `v3.0.0-alpha`). After Release succeeds, Release Cascade validates the official tag-push run and its commit, checks CI, then waits up to 60 minutes for the exact, unyanked crate version in the Cargo sparse index before dispatching bindings.
-8. Every binding, including Tier 2, publishes every core release in lock-step, including prereleases; a binding that cannot publish blocks the release until it is fixed or successfully re-dispatched (see [support tiers](PHILOSOPHY.md#support-tiers))
+8. Publish every binding, including Tier 2, at the matching core version. Use the registry’s version spelling for prereleases. A binding that cannot publish blocks the release until the problem is fixed or a retry succeeds (see [support tiers](PHILOSOPHY.md#support-tiers)).
 9. Known-issues issue updated, and `data-integrity`/`corruption`/`durability` issues fixed by this release closed with a link to it (see above)
 
 Release uses cargo-dist's `local-artifacts-jobs` hook to run Release Gate. Failed or cancelled CI on the tagged commit blocks GitHub hosting and crates.io publishing. The gate records the accepted run URLs in its log; after CI succeeds, retry the failed Release run. To update release automation, edit `dist-workspace.toml` and the reusable workflows, then run `dist generate --mode ci` and `dist generate --mode ci --check` with the pinned cargo-dist version. Do not edit `release.yml` by hand.
