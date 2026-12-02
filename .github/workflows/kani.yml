@@ -4,7 +4,8 @@ name: Kani proofs
 # Scheduled runs always use this file from the default branch, so the branch
 # under test is chosen from the cron string that fired (as in
 # grammar-verifier.yml). Keep the cron strings here and in KANI_REF/run-name
-# identical.
+# identical. To prove either line by hand, dispatch from main with its ref:
+# gh workflow run kani.yml --ref main -f ref=v2.x
 run-name: >-
   Kani proofs (${{ github.event_name == 'pull_request' && github.head_ref
   || github.event_name == 'workflow_dispatch' && inputs.ref
