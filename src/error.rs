@@ -1,4 +1,4 @@
-//! Structured runtime error codes surfaced through `MinigrafError`.
+//! Runtime error codes returned in `MinigrafError`.
 //!
 //! See `docs/superpowers/specs/2026-08-25-structured-error-codes-design.md`
 //! and `docs/ERROR_REFERENCE.md` for the design and the full code registry.
@@ -346,7 +346,7 @@ pub(crate) enum ErrorCode {
     Int056,
 }
 
-/// Single source of truth: (code, code string, message template, category).
+/// The canonical list of error codes, display strings, message templates, and categories.
 ///
 /// The message template is verified against `docs/ERROR_REFERENCE.md`'s
 /// "Error text" lines by the sync test in this module.
@@ -2079,26 +2079,19 @@ pub(crate) fn format_template(template: &str, args: &[&dyn fmt::Display]) -> Str
 
 /// An `anyhow`-compatible error carrying a compile-time-checked [`ErrorCode`].
 ///
-/// Built exclusively through [`bail_coded!`]/[`err_coded!`] and wrapped as an
-/// `anyhow::Error`, so it rides through the crate's existing `anyhow::Result`
-/// plumbing (`?`, `.context()`) unchanged. Recovered at the public API
-/// boundary by [`MinigrafError::from`]`(anyhow::Error)` walking the error
-/// chain for the first `CodedError` via `downcast_ref`.
+/// Only [`bail_coded!`] and [`err_coded!`] build this error. They wrap it in
+/// `anyhow::Error`, so `?` and `.context()` still work. At the public API,
+/// [`MinigrafError::from`] uses `downcast_ref` to find the first `CodedError`
+/// in the error chain.
 pub(crate) struct CodedError {
     code: ErrorCode,
     message: String,
 }
 
 impl CodedError {
-    /// `#[cold]`/`#[inline(never)]`: `bail_coded!`/`err_coded!` expand to a
-    /// call to this at every one of the (roughly 300, now that #277's six
-    /// category PRs have all landed) error call sites across the crate.
-    /// Error construction is by definition the cold path, so forcing
-    /// it out of line keeps the lookup + `format_template` call from being
-    /// duplicated inline at each one — pure binary-size cost for a path
-    /// that, unlike the argument-array construction immediately at the call
-    /// site (which still inlines, and is cheap), has no per-call-site
-    /// specialization to gain from inlining.
+    /// Keep the registry lookup and message formatting out of line so all
+    /// error sites share the same code. Each site still builds its own small
+    /// argument array.
     #[cold]
     #[inline(never)]
     pub(crate) fn new(code: ErrorCode, args: &[&dyn fmt::Display]) -> Self {

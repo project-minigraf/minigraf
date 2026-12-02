@@ -154,9 +154,10 @@ impl Db {
         ));
     }
 
-    /// Reserve the durability boundary synchronously, before a commit's JS
-    /// promise body is deferred. Barriers always resolve: each operation
-    /// reports its own error, with no unhandled predecessor rejection.
+    /// Reserve the flush's place in the IndexedDB sequence synchronously,
+    /// before returning the JavaScript promise that does the work. Internal
+    /// barriers resolve even on failure, so an earlier flush cannot cause an
+    /// unhandled promise rejection. Each operation reports its own error.
     fn flush(self: &Rc<Self>, work: FlushWork) -> js_sys::Promise {
         let idb = self
             .borrow()
@@ -477,7 +478,7 @@ impl BrowserDb {
     /// transact/retract calls reject with `[STG-046]` without changing memory.
     /// Queries and rules remain available; close and reopen to recover.
     ///
-    /// Returns a `Promise<string>` in JavaScript. The JSON shape is:
+    /// Returns a `Promise<string>` in JavaScript. The string contains one of these JSON results:
     /// - Query: `{"variables": [...], "results": [[...], ...]}`
     /// - Transact: `{"transacted": <tx_id>}`
     /// - Retract: `{"retracted": <tx_id>}`
@@ -572,9 +573,10 @@ impl BrowserDb {
 
     /// Flush all dirty pages to IndexedDB.
     ///
-    /// Waits for every IndexedDB write applied before this call, even if it
-    /// has no pages of its own. Later writes are outside this boundary. Its
-    /// own flush failure is `[STG-048]`; an earlier failed flush is `[STG-046]`.
+    /// Waits for every IndexedDB write applied before this call, even if this
+    /// checkpoint has no pages to flush. It does not wait for later writes.
+    /// If this call's flush fails, it returns
+    /// `[STG-048]`. If an earlier flush failed, it returns `[STG-046]`.
     /// Close and reopen to recover. With no earlier work or dirty pages it
     /// resolves immediately. In memory and OPFS every commit is already stored.
     pub async fn checkpoint(&self) -> Result<(), JsValue> {
@@ -677,8 +679,8 @@ impl BrowserDb {
                     .filter(|id| !new_ids.contains(id))
                     .collect()
             });
-            // Preserve the existing memory contract: an import becomes
-            // visible before its flush. Failure belongs to Db, not this pfs.
+            // Make the imported data visible in memory before flushing it.
+            // Record a flush failure on Db, not on the replacement storage.
             inner.fact_storage = new_pfs.storage().clone();
             inner.pfs = new_pfs;
             inner.withheld.clear();
@@ -979,12 +981,14 @@ fn commit_stamped(
 /// while open, discards them. After either, the transaction is finished:
 /// `execute`, `incomingRefs` and `commit` fail with `[API-018]`, and `rollback`
 /// does nothing. Calls back into this transaction from a user function of its
-/// own statement fail with `[INT-001]` before lifecycle or argument checks.
+/// own statement fail with `[INT-001]` before checking whether the transaction
+/// has finished or validating arguments.
 ///
-/// `incomingRefs(target, maxLinks, maxRecords)` synchronously returns a plain
-/// object discriminated by `status`: complete links or an exhausted budget,
-/// never a partial list. It reads earlier statements without staging writes,
-/// taking a `tx_count` or starting a flush, even after a failed IndexedDB flush.
+/// `incomingRefs(target, maxLinks, maxRecords)` returns a plain object, not a
+/// promise. Check its `status` to tell whether it contains the complete list or
+/// a limit was reached. It never returns a partial list. It reads earlier
+/// statements without staging writes, taking a `tx_count`, or starting a flush,
+/// even after a failed IndexedDB flush.
 #[wasm_bindgen]
 pub struct BrowserWriteTransaction {
     db: Rc<Db>,
@@ -1227,7 +1231,8 @@ fn tx_execute(
     }
 }
 
-/// Validate before applying. Empty staging still has a durability boundary.
+/// Validate staged facts before applying them. With no facts, return empty
+/// flush work so the caller can still wait for earlier IndexedDB writes.
 fn tx_commit(inner: &mut BrowserDbInner, staged: crate::db::Staged) -> Result<FlushWork, JsValue> {
     let facts = staged.pending_facts;
     if facts.is_empty() {
