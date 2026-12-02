@@ -211,10 +211,11 @@ fn heads(
     Ok((out, held))
 }
 
-/// Reconsider each round, before opening operators. A small relation can
-/// avoid the initial whole-attribute read of an in-memory value probe.
-/// Committed databases keep AVET probes; a value map already built is free
-/// to reuse. The cap bounds both costing work and the alternative's seed.
+/// Reconsider the plan before opening operators in each round. A small
+/// relation can avoid the first whole-attribute read of an in-memory value
+/// probe. Keep the AVET path for populated committed generations or when
+/// a value map has already been built. Limit the work of estimating cost
+/// and the number of rows that seed the alternative.
 fn choose_run<'a>(
     run: &'a RuleRun,
     rels: &Relations,

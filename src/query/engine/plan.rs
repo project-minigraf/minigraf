@@ -140,8 +140,9 @@ impl ScanSpec {
     }
 }
 
-/// The logical candidate stays on the hash path until snapshot resolution
-/// certifies the complete effective grouping tuple (#641, #781).
+/// A plan can propose ordered grouping. Use hash grouping unless snapshot
+/// resolution confirms that equal values for the full effective grouping
+/// key are adjacent (#641, #781).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Grouping {
     Hash,
@@ -149,8 +150,8 @@ pub(crate) enum Grouping {
     Ordered,
 }
 
-/// The comparator of a certified partition prefix. DICT ids prove adjacency,
-/// not semantic UUID or keyword order.
+/// How to compare a certified partition prefix. The DICT ID comparison
+/// establishes adjacency, not sort order by UUID or keyword value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PartitionOrder {
     Values,

@@ -53,9 +53,8 @@ use std::sync::Arc;
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
-    /// Path events of queries this thread ran (#863): which of the paths a
-    /// nightly acceptance test guards each query took. Counted only in test
-    /// and `test-hooks` builds; `path_event` is a no-op otherwise.
+    /// Per-thread counts of query execution events checked by nightly tests
+    /// (#863). Only test and `test-hooks` builds count these events.
     static PATH_EVENTS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> =
         const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
@@ -69,7 +68,7 @@ pub(crate) fn path_event(name: &'static str) {
     let _ = name;
 }
 
-/// This thread's path events since the last call, which clears them (#863).
+/// Return and reset this thread's event counts (#863).
 #[cfg(any(test, feature = "test-hooks"))]
 pub(crate) fn take_path_events() -> std::collections::BTreeMap<&'static str, u64> {
     PATH_EVENTS.with(|m| m.take())
