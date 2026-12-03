@@ -38,7 +38,7 @@ jobs:
 
       - name: Build the pid_ns_helper example used by lock tests
         # cargo-llvm-cov's instrumented build places test binaries under a
-        # build-script-shaped path (target/llvm-cov-target/debug/build/...),
+        # path normally used for compiled build scripts (target/llvm-cov-target/debug/build/...),
         # so the lock tests' `examples/`-relative-to-test-binary lookup
         # (docker_lock_test.rs, nfs_lock_test.rs, pid_namespace_test.rs)
         # never finds the helper. Build it into a target dir cargo-llvm-cov

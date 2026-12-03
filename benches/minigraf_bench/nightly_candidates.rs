@@ -1,13 +1,13 @@
-//! #863: the #841 shape-sweep candidates qualified for nightly timing, under
-//! the existing `^window/`, `^query/` and `^recursion/` routes.
+//! Time the #841 workload cases selected in #863 under the existing
+//! `^window/`, `^query/` and `^recursion/` routes.
 //!
-//! Fixtures, queries and oracles are `helpers::shape` (the #841 harness's).
-//! Each fixture is built lazily inside its selected callback, outside `iter`,
-//! and the answer digest is checked once before timing. As in #841, the timed
-//! body opens the query, drains its cursor and digests every row. Path,
-//! answer and memory are pinned separately, by
-//! `tests/nightly_candidates_acceptance_test.rs` (nightly, `test-hooks`): a
-//! path regression fails there, while time here can only raise an alert.
+//! Fixtures, queries and expected results come from `helpers::shape`. Build
+//! each selected fixture in its callback, outside `iter`, and check its answer
+//! digest once before timing. The timed section opens the query, reads every
+//! row from the cursor and hashes it. The nightly `test-hooks` tests in
+//! `tests/nightly_candidates_acceptance_test.rs` check answers, memory and the
+//! execution path. A path regression fails those tests; slow timing here
+//! only raises an alert.
 //! Run once, untimed: cargo bench --bench minigraf_bench -- --test 'nightly_candidates/'
 
 use crate::helpers::shape::{Shape, drain};

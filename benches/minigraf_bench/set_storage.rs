@@ -195,7 +195,8 @@ pub fn bench_set_storage(c: &mut Criterion) {
     // Four first-write ingest cases include parsing, pending indexes and WAL
     // creation/header/parent-directory syncs plus the transaction append/sync;
     // three checkpoint cases isolate v8 inline/long writes and long dedup.
-    // The scalar ingest control uses exactly the same fresh-file lifecycle.
+    // For each iteration, the scalar ingest comparison starts with a new file
+    // and measures the same WAL creation and sync steps as the set cases.
     for (prefix, checkpoint, shapes) in [
         (
             "insert_file/set_storage",

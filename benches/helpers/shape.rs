@@ -1,8 +1,8 @@
-//! The #841 shape-sweep fixtures, queries and oracles for the #863 nightly
-//! candidates: a trimmed port of `scripts/shape-sweep/native/src/main.rs`
-//! (`records`, `query`, `Digest`, `oracle`), which stays authoritative for the
-//! sweep. Entity UUIDs, records and query text are the harness's, so answers
-//! are the #841 answers.
+//! Fixtures, queries and expected results from the #841 sweep used by the
+//! #863 nightly benchmarks and tests. The full sweep remains in
+//! `scripts/shape-sweep/native/src/main.rs` (`records`, `query`, `Digest`,
+//! `oracle`). This copy uses the sweep's entity UUIDs, records and query text
+//! so the expected answers match.
 //!
 //! Shared by `benches/minigraf_bench/nightly_candidates.rs` and
 //! `tests/nightly_candidates_acceptance_test.rs` (`#[path]`).
