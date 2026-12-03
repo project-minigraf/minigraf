@@ -1297,9 +1297,9 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-Note: the `or-join` + arithmetic approach above is a pedagogically honest demonstration of
-how to work around Minigraf's lack of `if/else` in expressions. Simplify the aggregate UDF
-example if the `or-join` makes it too complex for the tutorial page — an alternative is to
+Note: this example uses `or-join` and arithmetic because Minigraf does not support
+`if/else` in expressions. Simplify the aggregate UDF example if the `or-join`
+makes it too complex for the tutorial page. An alternative is to
 pre-aggregate in Rust before transacting a `:order/signed-weight` fact.
 
 **Page structure:**
