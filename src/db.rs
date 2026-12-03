@@ -3467,7 +3467,7 @@ mod tests {
         );
     }
 
-    // ── file-backed: sync mode is plumbed through to both WalWriter call sites ──
+    // ── Both file-backed WalWriter calls use the selected sync mode ──
 
     /// #476: an in-memory handle under the `usize::MAX` sentinel closes
     /// without a checkpoint and without touching any file storage.

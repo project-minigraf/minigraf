@@ -1127,9 +1127,9 @@ pub(crate) fn filter_facts_as_of(facts: Vec<Fact>, as_of: &AsOf) -> Vec<Fact> {
 /// (NaN canonicalisation, ±0.0 disambiguation) consistently with the rest of
 /// the storage layer.
 ///
-/// This is the single source of truth for retraction semantics over facts:
-/// the engine's pending scans use it (committed keys decide net-assert on
-/// the keys, #379), and so do the tests' fact-level reads.
+/// Pending scans in the engine and fact-level reads in tests use these
+/// retraction rules. For pending scans, committed keys determine whether
+/// their facts are net assertions (#379).
 ///
 /// # Implementation note
 ///

@@ -603,7 +603,7 @@ async fn checkpoint_does_not_wait_for_later_writes() {
     tick().await;
     let boundary = checkpoint(&db);
     tick().await;
-    // Restore admission of transactions, retaining the first held callback.
+    // Let new transactions start while the first callback remains paused.
     first_fault.restore.call0(&JsValue::NULL).unwrap();
     let later_fault = Fault::for_db(&db, "hold");
     let later = execute(&db, write(2, 3));
