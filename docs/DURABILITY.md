@@ -179,9 +179,9 @@ A read-only open (`OpenOptions::read_only(true)`) applies the WAL in memory but 
 When a write or sync fails (a full disk, an I/O error), the call that hit it returns the error, with the operating system's message in it. The handle then protects the file:
 
 - **A WAL write fails.** The transaction is not applied in memory. Whether it is durable is unknown: if its entry reached the disk whole, it comes back on the next open. Every later write through the handle fails with `WAL-007` until the database is reopened or a `checkpoint()` succeeds. Queries keep working.
-- **A checkpoint fails** (automatic, explicit, at close, or in `rebuild_indexes()`). It is never retried on that handle, because after a failed `fsync` the kernel may have dropped the written pages while marking them clean. Every later write, checkpoint and index rebuild fails with `STG-046`; queries keep working; the close-time checkpoint is skipped. Nothing committed is lost: the WAL still holds every committed transaction, and `app.graph` holds either the previous checkpoint or the failed one complete.
+- **A checkpoint fails** (automatic, explicit, at close, or in `rebuild_indexes()`). It is never retried on that handle, because after a failed `fsync` the kernel may have dropped the written pages while marking them clean. Every later write, checkpoint and index rebuild fails with `STG-046`; queries keep working; the close-time checkpoint is skipped. On reopen, the database reads the newest complete checkpoint and replays the WAL. An unsynced WAL entry in `Normal` mode may be lost if power fails.
 
-An automatic checkpoint runs inside the write that reaches the threshold. If it fails, that `transact` or `commit()` returns the error **although its transaction is already committed**: it is in the WAL and in memory. Before you retry a write that returned an I/O error, reopen and check whether it is there.
+An automatic checkpoint runs inside the write that reaches the threshold. If it fails, `transact` or `commit()` can return an error after the WAL entry was written and the facts were applied in memory. Before retrying a write that returned an I/O error, reopen the database and check whether the write took effect.
 
 To recover from either: fix the cause (free disk space, check the device and the kernel log), drop every clone of the handle, and open the database again.
 
