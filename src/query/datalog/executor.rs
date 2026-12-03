@@ -6216,9 +6216,8 @@ mod pushdown_tests {
 
     #[test]
     fn test_not_clause_ordering_correctness() {
-        // Two `not` clauses given in expensive-first source order; results must be
-        // identical regardless of which order the optimizer chooses to evaluate them.
-        // This is a correctness regression guard — semantics must not change.
+        // The source puts the more expensive `not` clause first. The result
+        // must be the same whichever clause the optimizer evaluates first.
         let storage = FactStorage::new();
         let executor = DatalogExecutor::new(storage);
 
