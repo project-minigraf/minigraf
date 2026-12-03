@@ -80,8 +80,9 @@ fn nfsv4_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Directory holding a loopback NFSv3 export mounted with `nolock` (no
-/// `lockd`), provisioned by the same workflow. `None` outside it.
+/// Directory of a manually mounted NFSv3 export using `nolock` (no `lockd`).
+/// Returns `None` when `MINIGRAF_NFS_TEST_DIR_V3_NOLOCK` is unset. The nightly
+/// workflow leaves it unset (#334), so the three nolock tests skip.
 fn nfsv3_nolock_dir() -> Option<PathBuf> {
     std::env::var("MINIGRAF_NFS_TEST_DIR_V3_NOLOCK")
         .ok()
