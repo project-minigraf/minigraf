@@ -32,10 +32,9 @@ fn run_helper(helper: &Path, db: &Path, mode: &str) -> Output {
         .expect("run helper")
 }
 
-/// The helper must reject an unrecognized mode string rather than silently
-/// falling through to a plain open. Without this, a typo'd or unimplemented
-/// mode (like `open-unlocked` before it exists) is indistinguishable from
-/// `open` — exactly the false-green trap this guards against.
+/// The helper must reject an unknown mode. If a misspelled or unimplemented
+/// mode behaved like `open`, the test could pass without exercising the
+/// intended case.
 #[test]
 fn test_unrecognized_mode_fails_loudly_instead_of_falling_through() {
     let helper = helper_binary();

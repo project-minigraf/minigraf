@@ -1,11 +1,10 @@
 #![cfg(test)]
-//! Nightly acceptance for the #841 shape-sweep candidates qualified by #863:
-//! each test pins one candidate's answer and the path it guards (operator
-//! names from the cursor's `Debug` view, `minigraf::__path_events`) and,
-//! where the behavior is memory, its charged query memory
-//! (`Cursor::__memory_peak`). Time is measured separately, by the Criterion
-//! cases in `benches/minigraf_bench/nightly_candidates.rs`; a path regression
-//! fails here, a slower runner cannot.
+//! Nightly tests for the #841 candidates qualified by #863. Each test checks
+//! the result and execution strategy using operator names from the cursor's
+//! `Debug` view and `minigraf::__path_events`. Tests that check memory use
+//! `Cursor::__memory_peak` to measure memory charged to the query. Criterion
+//! measures time separately in `benches/minigraf_bench/nightly_candidates.rs`;
+//! these tests do not check timings.
 //!
 //! Ignored by default; `.github/workflows/smoke.yml` runs them nightly:
 //!

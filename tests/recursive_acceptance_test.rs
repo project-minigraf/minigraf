@@ -113,10 +113,10 @@ fn reach_5m() {
     assert_eq!(err.code().to_string(), "INT-020", "stopped by the limit");
 }
 
-/// Both sizes must meet a retained-relation bound and a coarse time-scaling
-/// guard. Doubling a chain quadruples its closure; nonlinear self-joins can
-/// do cubic work. The 16x + 1s guard tolerates CI noise without accepting an
-/// unbounded blow-up. Absolute per-query budget: 60 seconds.
+/// Both sizes must meet the retained-relation bound and finish each query in
+/// less than 60 seconds. Doubling the chain roughly quadruples its closure,
+/// and nonlinear self-joins can do cubic work. The larger query can take up
+/// to 16 times the smaller query's time plus one second for CI timing variation.
 fn closure_scaling(multistratum: bool) {
     let mut small_time = None;
     for nodes in [256usize, 512] {

@@ -316,7 +316,7 @@ fn test_or_with_as_of() {
 #[test]
 fn test_or_with_not_cycle_rejected() {
     let db = db();
-    // Bind ?x first so both or-branches have the same new-variable footprint (none).
+    // Bind ?x first so neither or branch introduces a new variable.
     db.execute(r#"(rule [(p ?x) [?x :a true] (or (and (not (q ?x))) [?x :a true])])"#)
         .unwrap();
     let result = db.execute(r#"(rule [(q ?x) [?x :b true] (or (and (not (p ?x))) [?x :b true])])"#);
