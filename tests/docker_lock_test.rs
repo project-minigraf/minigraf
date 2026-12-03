@@ -1,12 +1,11 @@
 #![cfg(test)]
-//! #324: kernel file locking, tier 3 — two containers sharing a Docker
-//! volume, matching the deployment shape in the #317 report literally.
+//! #324: test kernel file locking (tier 3) with two containers sharing a
+//! Docker volume, as in #317.
 //!
-//! Mechanically the same path as `tests/pid_namespace_test.rs` (tier 1): a
-//! holder dies without running `Drop`, and a replacement sharing the same
-//! storage must still be able to open the database. Docker gives it a real
-//! `SIGKILL` and a genuinely separate PID namespace per container, rather
-//! than `unshare` simulating one.
+//! As in `tests/pid_namespace_test.rs` (tier 1), kill the lock holder without
+//! running `Drop`, then check that a replacement can open the same database.
+//! Docker sends `SIGKILL` and puts each container in its own PID namespace;
+//! the tier 1 test uses `unshare`.
 //!
 //! Needs a working Docker daemon, which this sandbox does not have and which
 //! `.github/workflows/nfs-lock.yml` provisions on its runner. Skips cleanly
