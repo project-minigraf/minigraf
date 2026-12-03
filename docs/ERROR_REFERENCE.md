@@ -3157,7 +3157,7 @@ let mut out = LogWriter::create("memory.v2.graph", OpenOptions::new())?;
 
 **Cause**: A checkpoint (automatic, `checkpoint()`, `rebuild_indexes()`, or the one on close) failed with an I/O error after it may have written pages: a failed write, a full disk, or a failed `fsync`. After a failed `fsync` the operating system may have dropped the written pages while marking them clean, so a second `fsync` can report success for data that never reached the disk (the PostgreSQL "fsyncgate" problem). The checkpoint's meta page may also have reached the disk although the call failed; a retry would then overwrite pages that page references. So the handle never retries: every later write, checkpoint and index rebuild through it fails with STG-046.
 
-Nothing committed is lost. Every committed transaction is still in the WAL, and the `.graph` file holds either the previous checkpoint or the failed one complete. Queries through the handle keep working. The close-time checkpoint is skipped.
+For a native file database, reopening reads the newest complete checkpoint and replays the WAL. An unsynced WAL entry in `Normal` mode may be lost if power fails. Queries through the handle keep working, and closing it skips the checkpoint.
 
 In OPFS mode a failed write, short write or flush has the same failed-handle
 rule: later writes/checkpoints fail with STG-046 while reads and `close()` keep
@@ -3182,7 +3182,7 @@ retry anything.
 - Fix the cause (free disk space, check the device and the kernel log), then drop every clone of the handle and open the database again. Opening picks the newest complete checkpoint and replays the WAL.
 - Do not copy the `.graph` file without its `.wal` while the handle is in this state.
 
-**Scenario**: The disk fills during an automatic checkpoint, so the `transact` that triggered it fails with the I/O error (its transaction is already in the WAL and applied). The next `transact` fails with STG-046 until the database is reopened.
+**Scenario**: The disk fills during an automatic checkpoint. The triggering `transact` can return an I/O error after writing the WAL entry and applying the facts in memory. The next `transact` fails with STG-046 until the database is reopened. Reopen and check whether the write took effect before retrying it.
 
 ---
 
