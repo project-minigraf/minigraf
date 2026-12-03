@@ -1014,7 +1014,7 @@ deferred to post-1.0 backlog).
 ## v0.15.0 — Temporal Metadata Bindings (2026-04-01)
 
 ### Added
-- **Temporal pseudo-attributes**: `:db/valid-from`, `:db/valid-to`, `:db/tx-count`, `:db/tx-id`, and `:db/valid-at` are now first-class bindable values in Datalog `:where` patterns
+- **Temporal pseudo-attributes**: `:db/valid-from`, `:db/valid-to`, `:db/tx-count`, `:db/tx-id`, and `:db/valid-at` can be used in the attribute position of Datalog `:where` patterns to bind their values to variables
 - `PseudoAttr` enum and `AttributeSpec` wrapper type in `types.rs` — clean type-safe representation for real vs. pseudo attributes in `Pattern`
 - `parse_query_pattern` in `parser.rs` — detects `:db/*` keywords in the attribute position; rejects them in entity/value positions (parse error)
 - `PatternMatcher::from_slice_with_valid_at` constructor — passes query-level `valid_at` into the matcher
