@@ -19,10 +19,9 @@ use minigraf::db::{Minigraf, OpenOptions};
 /// was ever really involved. Capping this binary to one fork in flight at a
 /// time keeps that window rare enough not to flake the suite.
 ///
-/// This is now belt-and-braces: `FileBackend::open_with` (src/storage/backend/file.rs)
-/// retries a cross-process `WouldBlock` with bounded backoff, which is the
-/// real fix for the false-negative window described above. This mutex is
-/// cheap insurance on top of that, not load-bearing on its own.
+/// `FileBackend::open_with` retries a `WouldBlock` with bounded backoff
+/// unless this process already has the file open. This mutex also keeps
+/// two tests in this binary from forking at the same time.
 static CRASH_CHILD_SPAWN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Whether the crashing child commits `statements` as one explicit
