@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## v3.0.0-alpha — 2026-12-03
+## v3.0.0-alpha — 2026-12-XX
 
 Minigraf v3 introduces format v8 with crash-atomic checkpoints, a streaming query engine, bounded-memory large transactions, and expanded query and binding APIs. This is the first v3 prerelease; v2.x users should stay on v2.x until 3.0.0 final.
 

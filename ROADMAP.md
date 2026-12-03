@@ -158,7 +158,7 @@ v2.x gets all bug fixes, including data-integrity and security fixes, but no new
 
 ---
 
-## v3.0.0 — File Format v8 and Data Integrity (3.0.0-alpha released 2026-12-03)
+## v3.0.0 — File Format v8 and Data Integrity (3.0.0-alpha released 2026-12-XX)
 
 The feature and correctness work below shipped in **3.0.0-alpha** (developed on `v3`, which became `main` in the #937 branch move). Issues open before 3.0.0 final are in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1).
 

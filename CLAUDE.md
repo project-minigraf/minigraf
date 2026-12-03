@@ -262,7 +262,7 @@ On v3, ordinary `avg` skips nil/nonnumeric values and divides the exact rounded 
 
 ## Current Maintainer Context
 
-**The latest release is v3.0.0-alpha** (2026-12-03), the first prerelease of the 3.x line on `main` (`v3` until the #937 branch move); the latest stable release is v2.0.12, on `v2.x`. The v8 format is frozen from the alpha. Known issues for the prereleases are the open issues in the v3.0.0 milestones.
+**The latest release is v3.0.0-alpha** (2026-12-XX), the first prerelease of the 3.x line on `main` (`v3` until the #937 branch move); the latest stable release is v2.0.12, on `v2.x`. The v8 format is frozen from the alpha. Known issues for the prereleases are the open issues in the v3.0.0 milestones.
 
 On `v3`, ordinary sum/sum-distinct skip nonnumbers and min/max compare all non-nil types by the window total order (#789). Empty-query conventions and all-nil min/max group dropping are preserved; INT-041/043/044 are deprecated for these paths. #781 expands Ordered Aggregate to sum/avg, fixed-scalar extrema and Integer/nil sum-distinct, with safe effective tuples and retained Sort for :with. Ordinary avg shipped in #777.
 
