@@ -1876,9 +1876,8 @@ fn bench_prepared(c: &mut Criterion) {
 
 // ── Retraction ────────────────────────────────────────────────────────────────
 //
-// Retraction is a first-class bi-temporal operation (logical delete via
-// asserted=false fact). These benchmarks measure retraction cost and confirm
-// it scales comparably to insertion.
+// MiniGraf records a retraction as a fact with asserted=false. These
+// benchmarks measure how retraction time changes with database size.
 
 fn bench_retract(c: &mut Criterion) {
     const SCALES: &[(&str, usize)] = &[

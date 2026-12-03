@@ -4,7 +4,7 @@ use std::hint::black_box;
 // ── point_query_chain_depth (Issue #323) ─────────────────────────────────────
 //
 // One entity whose :hash is retracted/reasserted `depth` times (exactly one live
-// value), plus a never-churned :other on the same entity; checkpointed file DB.
+// value), plus an unchanged :other fact on the same entity. The file is checkpointed.
 
 pub(super) fn bench_point_query_chain_depth(c: &mut Criterion) {
     const DEPTHS: &[usize] = &[1, 500, 2000];

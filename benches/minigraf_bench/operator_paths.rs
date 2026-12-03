@@ -91,8 +91,8 @@ pub fn bench_operator_paths(c: &mut Criterion) {
     // Same 20k facts and 10k output rows in all six controls. Binding the
     // entity selects Probe; binding a value with a constant attribute selects
     // ProbeValue (AVET/pending probes). A variable inner attribute selects Hash,
-    // then an expression keeps :op/right. The hash control deliberately pays
-    // for that broader scan. Pseudo metadata belongs to the right-hand source.
+    // then an expression keeps :op/right. The hash-join comparison includes
+    // the cost of the broader scan. Pseudo metadata belongs to the right-hand source.
     for (mode, committed) in [("pending", false), ("committed", true)] {
         for (path, query) in [
             (
