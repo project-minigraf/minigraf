@@ -4,7 +4,7 @@
 
 Minigraf runs inside agent processes, mobile apps and browsers. The project prioritizes embedded deployment and reliable storage.
 
-For the unreleased v3.0.0, `main` implements ordinary `avg` with the same numeric inputs as window `avg` (#777). Ordinary `sum` and `sum-distinct` skip nil and nonnumeric values, and ordinary `min` and `max` compare non-nil values in the same order as the window functions (#789). Existing empty-group results are unchanged. These changes were not backported to v2.x. See the [changelog](CHANGELOG.md) for details.
+From v3.0.0-alpha, `main` implements ordinary `avg` with the same numeric inputs as window `avg` (#777). Ordinary `sum` and `sum-distinct` skip nil and nonnumeric values, and ordinary `min` and `max` compare non-nil values in the same order as the window functions (#789). Existing empty-group results are unchanged. These changes were not backported to v2.x. See the [changelog](CHANGELOG.md) for details.
 
 Completed releases and their implementation details live in the [CHANGELOG](CHANGELOG.md). This roadmap lists planned work and research.
 
@@ -158,9 +158,9 @@ v2.x gets all bug fixes, including data-integrity and security fixes, but no new
 
 ---
 
-## v3.0.0 — File Format v8 and Data Integrity (alpha in preparation)
+## v3.0.0 — File Format v8 and Data Integrity (3.0.0-alpha released 2026-12-03)
 
-The feature and correctness work below is complete for **3.0.0-alpha** (developed on `v3`, which became `main` in the #937 branch move); it is not yet released. The open milestone items are release preparation: version bump (#929), branch move (#937), performance-envelope refresh or exception (#942), nightly routing (#940), release pipeline (#938, #939), and documentation (#931–#933).
+The feature and correctness work below shipped in **3.0.0-alpha** (developed on `v3`, which became `main` in the #937 branch move). Issues open before 3.0.0 final are in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1).
 
 - Bounded typed incoming references (#924): core Rust transaction APIs implemented, with separate link/record limits, exact scalar Ref matching and target-local access in every storage layer. The JVM bindings and docs-site deliverables are merged. The measurement report shows no median regression above 5% on any of 65 IDs in either round; see [acceptance evidence](docs/testing/924-incoming-refs.md).
 - Incoming-reference binding parity (#925; done): `BrowserWriteTransaction.incomingRefs` implements exact JS budgets, typed complete/exhausted outcomes and callback reentry guards. The remaining native bindings, binding template, WASM package and docs-site PRs are merged. The WASI package remains a REPL without transaction handles.
@@ -326,7 +326,7 @@ When evaluating features, ask:
 ## Current Focus
 
 - v2.x maintenance on `v2.x`: all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease)
-- v3.0.0-alpha release preparation on `main`: the feature and correctness work is complete; remaining release tasks are tracked in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1)
+- v3.0.0 prereleases on `main`, towards 3.0.0 final: fixes for issues in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1) arrive in the next prerelease
 - v3.next features after v3.0.0
 - Ecosystem work tracked in [`minigraf-examples`](https://github.com/project-minigraf/minigraf-examples)
 - Developer tools tracked in `minigraf-inspector` and `minigraf-visualizer`
@@ -335,4 +335,4 @@ See [GitHub Issues](https://github.com/project-minigraf/minigraf/issues) for spe
 
 ---
 
-**Last updated**: November 2026 — v3.0.0-alpha in preparation.
+**Last updated**: December 2026 — v3.0.0-alpha, the first v3 prerelease, is the current release; v2.0.12 is the latest stable release.
