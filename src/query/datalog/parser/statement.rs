@@ -1,13 +1,15 @@
 //! `transact` and `retract` statements, read one fact at a time (#550, spec
 //! `2026-10-21-streaming-transactions-design.md` §3).
 //!
-//! A statement's errors are found in phases (spec §3.3): 1 tokens, 2 EDN
-//! structure, 3 the command, 4 each fact's shape, 5 materialisation, 6 valid
-//! windows. Today's whole-input code runs each phase over the whole statement
-//! before the next, so it reports the first error of the earliest phase that
-//! has one. The reader keeps that order in one pass that holds one fact at a
-//! time: it records the error of the earliest phase found so far, runs only the
-//! phases before it from then on, and reports it at the end of the input.
+//! The parser checks each statement in six phases (spec §3.3): 1 tokens,
+//! 2 EDN structure, 3 the command, 4 fact structure and options,
+//! 5 materialisation, and 6 valid-time windows. The whole-input parser checks
+//! the entire statement at each phase before moving to the next. The streaming
+//! reader keeps one fact at a time but reports the same error: the first one
+//! from the earliest failing phase. When it finds an error, it saves that
+//! error and checks only earlier phases in the remaining input. If an earlier
+//! phase fails later, that error takes precedence. It reports the saved error
+//! at the end of the input.
 
 use super::{Lexer, Parser, Token, parse_valid_time_map};
 use crate::db::VALID_FROM_USE_TX_TIME;
@@ -378,8 +380,8 @@ fn read_facts(
     }
 }
 
-/// Phase 4 for one fact: its shape and per-fact map, as `parse_transact` /
-/// `parse_retract` check each fact.
+/// Check one fact's vector and options map using the same rules as
+/// `parse_transact` and `parse_retract` (phase 4).
 fn fact_pattern(kind: Kind, fact: &EdnValue, defaults: Defaults) -> Result<Pattern> {
     match kind {
         Kind::Transact => {

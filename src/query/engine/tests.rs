@@ -1800,12 +1800,13 @@ fn negation_bodies_run_per_row_or_once() {
     assert!(read <= 150, "the body is read once");
 }
 
-/// `or` / `or-join` shapes (#546 PR 2), as `(find, clauses)`: branches
-/// probed and keyed, new variables, keywords meeting refs, attributes, floats
-/// and long strings as keys, branches reading outer variables, metadata and
-/// the valid time, a branch with `not`, branches naming different outer
-/// variables or no join variable, an `or` with nothing before it, a cross
-/// product, deferred `not`s and expressions after an `or`.
+/// `or` and `or-join` cases (#546 PR 2), as `(find, clauses)`.
+/// Cover branches that use probes or join keys, newly bound variables,
+/// keywords joining refs, and attributes, floats and long strings as keys.
+/// Also cover branches that read outer variables, metadata or valid time,
+/// a branch with `not`, different or missing join variables, a leading `or`,
+/// a cross product,
+/// and deferred `not` clauses and expressions after an `or`.
 fn disjunctions() -> Vec<(&'static str, &'static str)> {
     vec![
         // Correlated: the branch's entity is imported.
@@ -3005,9 +3006,9 @@ fn value_probe_matches_as_joins_do() {
     }
 }
 
-/// #721: a value probe that meets an entity no recorded keyword names, in
-/// the middle of a batch, finishes as a hash join: the rows probed before
-/// it, the rest of that batch and every later batch each join once.
+/// If a value probe reaches an entity with no recorded keyword name partway
+/// through a batch, the query finishes with a hash join (#721). The rows
+/// already probed, the rest of that batch and all later batches each join once.
 #[test]
 fn value_probe_falls_back_mid_batch() {
     // Six :tag values are refs, the others keywords, so probes by keyword
@@ -3062,9 +3063,9 @@ fn memory_db(dir: &std::path::Path, n: usize, limit: usize) -> Minigraf {
         .unwrap()
 }
 
-/// One shape per operator that holds state, the operator that holds it
-/// first, and the entities its database needs: more than one batch of
-/// answer rows, few enough to stay fast.
+/// One case per stateful operator: the first operator to hold state, the
+/// number of entities in the fixture, and the query. Each fixture produces
+/// more than one batch of results but stays small enough to run quickly.
 const MEMORY_SHAPES: [(&str, usize, &str); 5] = [
     (
         "HashJoin",
@@ -4549,10 +4550,11 @@ fn ignored_aggregate_arguments_do_not_hide_upstream_failures() {
     }
 }
 
-/// #863: the path events a nightly acceptance test reads. A width-10 tree of
-/// 1,110 edges, pending: one leaf's ancestors take the small in-memory
-/// alternative (#723). Checkpointed, 16 demanded leaves join their parents
-/// by bound-value AVET probes (#721), and the alternative is not taken.
+/// Check the path events read by nightly acceptance tests (#863) on a tree
+/// of width 10 with 1,110 edges. With pending data, an ancestor query for one
+/// leaf uses the small in-memory alternative (#723). After checkpointing,
+/// the query selects 16 leaves with `:s/demand` and joins them to their parents
+/// using bound-value AVET probes (#721) instead of the alternative.
 fn count(db: &Minigraf, query: &str) -> usize {
     let QueryResult::QueryResults { results, .. } = db.execute(query).expect("query") else {
         panic!("expected query results");
