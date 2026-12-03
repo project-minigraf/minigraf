@@ -22,6 +22,25 @@ jobs:
           persist-credentials: false
       - name: Test release validation
         run: python3 -B -m unittest discover -s .github/release -v
+      - name: Download the generated release plan
+        uses: actions/download-artifact@v7
+        with:
+          name: artifacts-plan-dist-manifest
+          path: ${{ runner.temp }}/release-body-preflight
+      - name: Check the generated release body
+        shell: bash
+        run: |
+          # Use the same audited version/configuration policy as the PR check.
+          # The UTF-8 budget is project policy; GitHub reports a character limit.
+          # The environment cap is a backstop if that byte budget is raised.
+          python3 -B .github/release/check_release_body.py \
+            --manifest "$RUNNER_TEMP/release-body-preflight/plan-dist-manifest.json" \
+            --expected-tag "$GITHUB_REF_NAME" \
+            --audited-dist-config dist-workspace.toml \
+            --require-changelog \
+            --append-final-lf \
+            --max-utf8-bytes 125000 \
+            --max-env-bytes 131072
       - name: Require successful CI on the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
