@@ -518,8 +518,8 @@ pub(crate) fn filter_facts_as_of(facts: Vec<Fact>, as_of: &AsOf) -> Vec<Fact> {
 /// (NaN canonicalisation, ±0.0 disambiguation) consistently with the rest of
 /// the storage layer.
 ///
-/// This is the single source of truth for retraction semantics, shared by
-/// `get_current_value` and `filter_facts_for_query`.
+/// `get_current_value` and `filter_facts_for_query` both call this function
+/// to apply the same retraction rules.
 ///
 /// # Implementation note
 ///
