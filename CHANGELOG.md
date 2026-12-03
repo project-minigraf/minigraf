@@ -21,6 +21,8 @@ Known issues for v2.x are in [#421](https://github.com/project-minigraf/minigraf
 
 - **`Value` is `#[non_exhaustive]` and has a `Set` variant** (#316). A `match` on `Value` outside the crate needs a wildcard arm, so later value kinds are not breaking changes.
 
+- **`IndexedDbBackend::write_pages` takes the pages to delete** (Rust, `browser` feature). Its new second parameter, `deletes: Vec<u64>`, lists page ids removed in the same IndexedDB transaction. Pass `Vec::new()` when there is nothing to delete. The JavaScript API is not affected.
+
 - **Kotlin package rename (JVM and Android).** Generated classes now live in `io.github.project_minigraf.minigraf` instead of `uniffi.minigraf_ffi`. Update Kotlin and Java imports, fully qualified names and any reflection lookups to the new package.
 
 - **Result multiplicity when upgrading** (#493). Queries return bags: different bindings can produce repeated `:find` tuples. This was already the default in v2.0.12; v3 adds the explicit `:distinct` option described under Added. If your application needs set results, add `:distinct` rather than relying on projection to remove duplicates, and check counts and pagination against that choice.
