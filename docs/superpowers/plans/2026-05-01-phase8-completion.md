@@ -500,7 +500,7 @@ Replace the entire "Current Focus" block (from `## Current Focus` down to and in
 
 **Key Decisions Made**:
 - ✅ Datalog query language (simpler, better for temporal)
-- ✅ Bi-temporal as first-class feature (not afterthought)
+- ✅ Bi-temporal support for transaction time and valid time built in from the start
 - ✅ Keep single-file philosophy
 - ✅ Recursive rules with semi-naive evaluation
 - ✅ UTC-only timestamps (avoids chrono GHSA-wcg3-cvx6-7396)
@@ -726,7 +726,7 @@ Query either axis independently or together:
 The unit of storage is `(entity, attribute, value, valid_from, valid_to, tx_id, tx_count, asserted)`. Entities are UUIDs. Attributes are keywords (`:person/name`). Values are strings, integers, floats, booleans, entity refs, keywords, or null.
 
 **Datalog queries**
-Pattern matching with variable unification. Recursive rules use semi-naive fixed-point evaluation. Transitive closure and cycle-safe graph traversal are first-class. Stratified negation (`not` / `not-join`), scalar aggregation (`count`, `sum`, `min`, `max`, `count-distinct`, `sum-distinct`), arithmetic/predicate expression clauses (`[(< ?age 30)]`, `[(+ ?a ?b) ?c]`), disjunction (`or` / `or-join`), window functions (`sum/count/min/max/avg/rank/row-number :over (:partition-by … :order-by …)`), and user-defined functions (custom aggregates + predicates via `FunctionRegistry`) are all supported.
+Pattern matching with variable unification. Recursive rules use semi-naive fixed-point evaluation and support transitive closure and cycle-safe graph traversal. Stratified negation (`not` / `not-join`), scalar aggregation (`count`, `sum`, `min`, `max`, `count-distinct`, `sum-distinct`), arithmetic/predicate expression clauses (`[(< ?age 30)]`, `[(+ ?a ?b) ?c]`), disjunction (`or` / `or-join`), window functions (`sum/count/min/max/avg/rank/row-number :over (:partition-by … :order-by …)`), and user-defined functions (custom aggregates + predicates via `FunctionRegistry`) are all supported.
 
 **Prepared statements**
 Parse and plan a query once; execute thousands of times with different bind values. `$slot` tokens accepted in entity, value, `:as-of`, and `:valid-at` positions. `BindValue` variants: `Entity(Uuid)`, `Val(Value)`, `TxCount(u64)`, `Timestamp(i64)`, `AnyValidTime`.
