@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Fix a known correctness bug where retracted facts remain visible in Datalog query results, extract shared retraction logic as a single source of truth, and add tests for retraction semantics plus two additional edge cases (oversized facts, checkpoint-during-crash).
+**Goal:** Fix a known correctness bug where retracted facts remain visible in Datalog query results, share one net-view function between `get_current_value` and `filter_facts_for_query`, and add tests for retraction semantics plus two additional edge cases (oversized facts, checkpoint-during-crash).
 
 **Architecture:** Three coherent pieces: (1) extract `net_asserted_facts` helper in the storage layer, (2) apply it in the query executor to fix Step 2 of `filter_facts_for_query`, (3) add integration tests covering retraction scenarios and edge cases.
 
@@ -70,8 +70,8 @@ Extract a module-level `pub(crate)` function. Use `encode_value` from `crate::st
 /// Uses `encode_value` for the value key to ensure correct handling of
 /// floating-point edge cases (NaN canonicalisation, ±0.0 disambiguation).
 ///
-/// This is the single source of truth for retraction semantics, used by both
-/// `get_current_value` and `filter_facts_for_query`.
+/// `get_current_value` and `filter_facts_for_query` both use this function
+/// to decide which facts survive retraction.
 pub(crate) fn net_asserted_facts(facts: Vec<Fact>) -> Vec<Fact> {
     use std::collections::HashMap;
     use crate::storage::index::encode_value;

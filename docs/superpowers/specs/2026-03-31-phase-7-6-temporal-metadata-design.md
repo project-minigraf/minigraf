@@ -8,7 +8,7 @@
 
 ## Goal
 
-Expose `valid_from`, `valid_to`, `tx_count`, `tx_id`, and the query-level `valid_at` point as first-class bindable values in Datalog `:where` clauses, unlocking the full four-class taxonomy of temporal queries.
+Allow Datalog `:where` patterns to bind `valid_from`, `valid_to`, `tx_count`, `tx_id`, and the query's `valid_at` time. These bindings support four classes of temporal query.
 
 ---
 

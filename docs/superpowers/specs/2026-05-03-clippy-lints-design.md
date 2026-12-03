@@ -2,7 +2,7 @@
 
 **Date:** 2026-05-03  
 **Status:** Approved  
-**Scope:** Add production-grade clippy lints across the entire workspace and fix all existing violations
+**Scope:** Enable the selected Clippy lints across the workspace and fix all existing violations
 
 ---
 

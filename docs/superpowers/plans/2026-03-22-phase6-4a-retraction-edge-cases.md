@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Fix the retraction semantics bug in `filter_facts_for_query`, extract shared net-view logic as a single source of truth, add early fact-size validation for file-backed inserts, and cover both with integration tests.
+**Goal:** Fix the retraction semantics bug in `filter_facts_for_query`, use the same net-view function in `get_current_value` and `filter_facts_for_query`, add early fact-size validation for file-backed inserts, and cover both with integration tests.
 
 **Architecture:** `net_asserted_facts` is added to `src/graph/storage.rs` and used by both `get_current_value` (fixing its ordering key from `tx_id` to `tx_count`) and `filter_facts_for_query` (fixing Step 2 to compute net view instead of naively filtering `asserted=true`). A `check_fact_sizes` guard is added to both write paths in `src/db.rs` before the WAL write. A `MAX_FACT_BYTES` constant is exported from `src/storage/packed_pages.rs`.
 
@@ -284,8 +284,8 @@ Insert this function immediately after the closing `}` of `get_current_value` (l
 /// (NaN canonicalisation, ±0.0 disambiguation) consistently with the rest of
 /// the storage layer.
 ///
-/// This is the single source of truth for retraction semantics, shared by
-/// `get_current_value` and `filter_facts_for_query`.
+/// `get_current_value` and `filter_facts_for_query` both use this function
+/// to decide which facts survive retraction.
 pub(crate) fn net_asserted_facts(facts: Vec<Fact>) -> Vec<Fact> {
     use std::collections::HashMap;
     // key: (entity, attribute, canonical value bytes) → fact with highest tx_count

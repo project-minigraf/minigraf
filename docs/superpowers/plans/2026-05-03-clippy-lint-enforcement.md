@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add production-grade clippy lints to the entire workspace and fix all 336 existing violations so `cargo clippy --workspace` is error-free.
+**Goal:** Enable the selected Clippy lints across the workspace and fix all 336 existing violations so `cargo clippy --workspace` is error-free.
 
 **Architecture:** Lint rules live in `[workspace.lints.clippy]` in the root `Cargo.toml`; every workspace member opts in via `[lints] workspace = true`. Test code is exempted via `#![cfg_attr(test, allow(...))]` at each crate root. Violations are fixed file-by-file using `?`/`try_from`/`.get()` patterns — no `unwrap`, no direct indexing, no lossy casts in production paths.
 
