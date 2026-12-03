@@ -37,9 +37,8 @@ pub(crate) struct IdSpace {
     /// What `provisional` and `dict` hold (#549 spec §3.2).
     held_provisional: Held,
     held_dict: Held,
-    /// What value probes read once for the whole query (#721), made by the
-    /// first query that needs it: boxed, it keeps every `Stream` within the
-    /// allocator's thread cache.
+    /// Cache shared by value probes in one query (#721). It is allocated on
+    /// first use; boxing keeps `Stream` small enough for the allocator's thread cache.
     probes: Option<Box<super::scan::Probes>>,
 }
 
@@ -86,12 +85,12 @@ impl IdSpace {
         self.probes = None;
     }
 
-    /// What value probes have read so far, if any.
+    /// Return the value-probe cache if it has been allocated.
     pub(crate) fn probes(&self) -> Option<&super::scan::Probes> {
         self.probes.as_deref()
     }
 
-    /// What value probes read, to add to.
+    /// Get or create the value-probe cache.
     pub(crate) fn probes_mut(&mut self) -> &mut super::scan::Probes {
         let meter = self.held_provisional.meter();
         self.probes

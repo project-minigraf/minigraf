@@ -46,11 +46,9 @@ pub(crate) struct Scan {
     counters: Counters,
 }
 
-/// What value probes read once for the whole query (#721), so that a rule
-/// run in every round, or a body run per outer row, reads it once.
+/// Cache value-probe data across rule rounds and outer rows (#721).
 pub(crate) struct Probes {
-    /// Per attribute, its pending facts and the committed triples they
-    /// decide.
+    /// Pending facts and the committed triples they shadow, by attribute.
     values: HashMap<String, Arc<Values>>,
     /// Per attribute id, whether any of its live committed values is a
     /// keyword.
@@ -87,13 +85,13 @@ impl Probes {
     }
 }
 
-/// An attribute's reads for value probes.
+/// Data cached for value probes on one attribute.
 struct Values {
     /// Its live pending facts, by their encoded value.
     pending: HashMap<Vec<u8>, Vec<Fact>>,
     /// Whether any of them has a keyword value.
     keywords: bool,
-    /// The committed triples a pending record of it decides.
+    /// Committed triples shadowed by pending records.
     shadow: Arc<HashSet<Vec<u8>>>,
 }
 
@@ -107,13 +105,12 @@ enum State {
     Done,
 }
 
-/// Where the read of derived rows is.
+/// Position in the derived-row scan.
 #[derive(Default)]
 struct Derived {
-    /// The relation read, as an index into the spec's.
+    /// Index of the relation in the scan specification.
     k: usize,
-    /// The next position: in the relation's rows, or in its rows of the
-    /// entity read.
+    /// Offset of the next row in the relation, or among rows for this entity.
     at: usize,
     /// The entity read (a probe's, or a constant's) and the cell of an
     /// exact value constant, resolved on the first pull.
