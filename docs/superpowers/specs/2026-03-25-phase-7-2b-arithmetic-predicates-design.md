@@ -8,9 +8,9 @@
 
 ## Overview
 
-Add arithmetic and predicate expression clauses to the Datalog `:where` clause, expressed as a unified `Expr` AST. This unlocks filter predicates (`[(< ?v 100)]`) and arithmetic bindings (`[(+ ?a ?b) ?result]`) without requiring application-side post-processing.
+Add arithmetic and predicate expression clauses to the Datalog `:where` clause, expressed as a unified `Expr` AST. This lets queries filter rows with predicates (`[(< ?v 100)]`) and bind arithmetic results (`[(+ ?a ?b) ?result]`) without requiring application-side post-processing.
 
-This is a load-bearing dependency for Phase 7.7 (temporal range queries via `:db/valid-from` / `:db/valid-to` pseudo-attributes) and Phase 7.9b (UDF predicates via `FunctionRegistry`).
+These clauses are required for Phase 7.7 (temporal range queries via `:db/valid-from` / `:db/valid-to` pseudo-attributes) and Phase 7.9b (UDF predicates via `FunctionRegistry`).
 
 ---
 

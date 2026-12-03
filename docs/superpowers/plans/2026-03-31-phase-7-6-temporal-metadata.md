@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Expose `:db/valid-from`, `:db/valid-to`, `:db/tx-count`, `:db/tx-id`, and `:db/valid-at` as first-class bindable values in Datalog `:where` patterns, unlocking the full four-class taxonomy of temporal queries.
+**Goal:** Expose `:db/valid-from`, `:db/valid-to`, `:db/tx-count`, `:db/tx-id`, and `:db/valid-at` so Datalog `:where` patterns can bind these values. These bindings support four classes of temporal query.
 
 **Architecture:** A new `PseudoAttr` enum and `AttributeSpec` wrapper type replace `EdnValue` in `Pattern.attribute`. The parser detects `:db/*` keywords and constructs `AttributeSpec::Pseudo`; the matcher binds the corresponding fact-metadata field instead of matching a stored attribute name. `:db/valid-at` is query-level: the executor computes it once and passes it into the matcher via a new `from_slice_with_valid_at` constructor.
 
