@@ -1,0 +1,1 @@
+(query [:findsu :where  (not-join [?e-join ?][_e073709551615e :db/valid-from ?n][__00m9998:ageddddddjoin ?n][_e073709551615e :db/valid-from ?n][__00m9998a ??ddddddddddddddddddddctivtdddddddddddddddddddddddddjd tree])])

@@ -1,0 +1,1 @@
+(query[:f:where [?m :e ?n] [:w?:e ?n] [:ve :("ce")]])

@@ -1,0 +1,1 @@
+(query [:find ?eIEinIIIind ?ed ?eOIIIIIIIfindd ?eOOOIIfind ?eOOOojtond ?eOIPIIIfiindd ?eOOOOOOIIfind ?eOOOoztnd ?oOOIIIICIIIIfiindd ?eOOOOOOOojtondeOOO ? :where [?e :color ?c] (nfind ?e)])

@@ -1,0 +1,7 @@
+(rule [(av)
+(non[] (r))(not-joinsss)
+(not-join[] (r))(not-join[] (r))
+(non[])
+(not-join[] (r)) (d:[] ())
+(not-join[] (r)) (d:[] (r))(not-join[] (r))(n (r))(not-join[] (r))(not-join[] (r))
+(not-join[](r))(e::)])

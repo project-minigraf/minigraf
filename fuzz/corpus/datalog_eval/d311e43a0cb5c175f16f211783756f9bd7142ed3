@@ -1,1 +1,0 @@
-(query [:finn :w :where [?e ?lam0 ?z] :where [?eggggggggggeggggg ?name ?n] [(/ ?n "nice")]])

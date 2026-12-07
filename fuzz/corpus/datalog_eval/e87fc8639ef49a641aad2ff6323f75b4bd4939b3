@@ -1,0 +1,1 @@
+(query [:fiodsumm :where [?e l omaarsuc] (nog-join [?e] [?u :actree]) :where [?e l omHaaa] (nmt-jn:i [?e tree]) :where [?e l omaaa?rskc] (nmin [?e] [?e :e])])

@@ -1,0 +1,1 @@
+(query [:findsu :where [? ma olaa?rsuc] (not-join [?e] [?e :active tree]) :where [?e l om?aaar?000000uc] (not-join [?e] [?e0000e ?ddddddjoin ?000000d0000ee]) :where [?e 00000uc] (not-join [?e] [?e0000e ??ive ?gee])])

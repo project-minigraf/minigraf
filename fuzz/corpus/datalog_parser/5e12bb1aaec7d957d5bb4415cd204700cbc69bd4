@@ -1,0 +1,4 @@
+(query[:where [rno:name uee?n] (scccpe=n )[?x :db/valid-at ?] (ccccpe=n)(?y*[[?x 
+]])[?x :db/valid-at BBBBBBBn] (ssccccyt?e=n)[?x :db/valid-at ?n] (e=n )[?x :db/valid-at ?BBB] (sssuc[[?x 
+]])[?x :db/valid-at BBBBBBBnee?n] (sssucc[[?x 
+]])[x :parent ?BB1]])

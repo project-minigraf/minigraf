@@ -1,0 +1,1 @@
+(query [:where (or(hh ? ?A ?ueh ?e ?n ?L[]))])

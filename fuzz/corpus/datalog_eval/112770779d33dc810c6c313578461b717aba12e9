@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :lor ?c] (--2$qAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-6$Qu---1$----Xu$Luh$hee$3h-Xn$uh$II$IhInI---X$u$h$IhnIIIlI2Iid ?d ?eOeOOOojto-IIIn$uAAAAHAAAh$hIvalseindOOOOEOI/I$quh$4h-Xn$uh:SM$h$IIIInIIi:namOOOOOO$u$h$HhnIIIlI4Iid ?d ?eOeOOOojto-IIIn$uAAAAHAAAh$hIfalseindOOOOOOI/I$quh$4h-Xn$-Xu$Luh$hee$3:w$quh$7hhe)])

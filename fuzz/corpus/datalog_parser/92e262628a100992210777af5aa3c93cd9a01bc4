@@ -1,0 +1,1 @@
+(query[:where:any-valid-time [A n ?e](not-join[][(+:t ?e)])])

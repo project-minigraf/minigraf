@@ -1,0 +1,1 @@
+(query [:where(q:r[])(qu:y[])(u:y[])])

@@ -1,0 +1,1 @@
+(query[:where[A[]?][A[]?](not-join[?](q:))(not-join[?](q:))])

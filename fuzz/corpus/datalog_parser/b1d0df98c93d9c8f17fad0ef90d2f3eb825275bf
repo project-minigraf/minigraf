@@ -1,1 +1,0 @@
-(query[:where [(=3:)?y][(=3:)][(=3:)?y]  [(=0:)?q]   (or(LLL [ :wh (not[au :r])]) [ssssqsssssn:banned tje])[(=1:)?y] ])

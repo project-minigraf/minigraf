@@ -1,0 +1,1 @@
+(query [:findsumm :where [?_ ?el oc] (non iG[?e e]) :where [ a ?aa- uc](nmt-jn [?actre]e)])

@@ -1,0 +1,4 @@
+(query [:where  
+[?:ree ?n] (n)
+[?:te ?n][?:hee ?n]
+[?: B]])

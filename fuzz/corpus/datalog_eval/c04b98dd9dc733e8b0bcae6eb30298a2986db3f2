@@ -1,0 +1,1 @@
+(query [:fin:where [?e :r ?c] (not[?e :a ne] [?e :and ne])])

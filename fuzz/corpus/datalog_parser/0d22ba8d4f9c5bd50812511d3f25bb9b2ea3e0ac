@@ -1,1 +1,0 @@
-(query [:f?:where (not(q::*( )) (t r=9) (nt= =y)(u2) [e b t])])

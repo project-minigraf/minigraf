@@ -1,0 +1,2 @@
+(query[:where [A ee ?n] (not-join[] (ry[:])) [A e e?] (not-join[] (ry[:nwherei]))  (not-join[] (ry[:nh])) (not-join[] (y)) (d::)])
+

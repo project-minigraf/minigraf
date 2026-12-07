@@ -1,1 +1,0 @@
-(query [:f:w :where [?g ?nam ,?jpeyn]  :where [?e ?EEneFFVFn3qf ?n] [(<= ?n "A|c]$")]])

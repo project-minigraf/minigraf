@@ -1,0 +1,2 @@
+(query [:f?e :where   :any-valid-time[?e :n?-m ?n] (not(sy :
+)) (not-join[] [aint ?e u])])

@@ -1,0 +1,1 @@
+(query[:where (or(n ?eehh ? ) (h ? ?eehh))])

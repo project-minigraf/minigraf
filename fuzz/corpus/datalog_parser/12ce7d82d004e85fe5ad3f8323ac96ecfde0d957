@@ -1,1 +1,0 @@
-(query[:where(or-join[?  ?L  ? ?y ?wy](qe [:?0:r ]))])

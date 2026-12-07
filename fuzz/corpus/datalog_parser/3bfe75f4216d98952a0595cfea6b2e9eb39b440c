@@ -1,2 +1,0 @@
-(query [:where [q e qen] (or[?e wname n?] (foee ?e :i)
-(-e :: ?e :))])

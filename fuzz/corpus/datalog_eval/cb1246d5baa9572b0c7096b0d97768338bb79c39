@@ -1,0 +1,23 @@
+(query[:?e :where(query [:where [?e ??amen??amenot-join ?n][?e ?amenot-join ?n]])
+ (or(q:wheu:?=fr [iht_])
+ [?c?l __ftc_e340ebba-e050-5d3 ?u] [?l ?_?lEEneNkr ?c] (or(q)
+ [?c?l __ftc_e340ebba-e050-5d3 ?u] [?l ?_?lEEn?lfalsoreFkr ?c] (or(q:wheu:?=fr [iht_]i
+ )(or(?=fr [inkFntw])
+ )(or(q:wheu:?=rfin [F2ht$_/aFw])
+ ))(or(?=fr [inkFnt_a?w])
+ )(or(q:wheu:?=fr?lin [F3ht$_a_])
+ [?c?l __ftc_e563ebba-e055-30d ?u] [?l ?_?lEEneFkr ?c] (or(q:wheu:?=fr [iht_])
+ )(or(?=fr [inkFnt_a?w]))
+ [?c?l __ftc?_?lEEneFkr ?c] (or(q:wheu:?=fr [iht_])
+ )(or(?=fr [inkFnt_a?w])
+ )(or(q:wheu:?=rfin [F0ht$_aFw])
+ ))(or(?=fr [ink?Ft]w_na)
+ ;(or(q:wheu:?=frin
+ )(or(q:wheu:?=rfin [F0ht$_aFw])
+ ))(or(?=fr [ink?Ft]w_na)
+ )(or(r:wheu:?=frin [FFwink?Ft]w_na)
+ ;(or(q:wheu:?=frin
+ )(or(q:wheu:?=rfin [F0ht$_aFw])
+ ))(or(?=fr [ink?F]t_awn)
+ )(or(r:wheu:?=frin [FFw])
+ )])

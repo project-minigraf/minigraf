@@ -1,0 +1,1 @@
+(query [:fi:where [?e ::rgco] (not-join [?e] [?e :e$t])])

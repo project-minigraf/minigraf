@@ -1,1 +1,0 @@
-(query [:fn:co:where [:aTof?E:nae ?n][:Fa : ?n][:a:db/valid-to(= ?: "")]])

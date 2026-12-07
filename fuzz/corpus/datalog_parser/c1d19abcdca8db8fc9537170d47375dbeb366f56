@@ -1,0 +1,3 @@
+(query [:f :where [?e e ?n] (not(q)
+[?e $nme ?n] (g[])
+[?e $name n] [?e $_?n][?e$d t])])

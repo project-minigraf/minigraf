@@ -1,0 +1,1 @@
+(query [:where [q e q](or(L=)(not[eh0 ()]))(n(un[?])e)])

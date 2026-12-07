@@ -1,0 +1,1 @@
+(query [:fio:where(q[ yrfe]) (not-join[?e] [?e :acte tree]) :where [?e l omaaa?rsuc] (not-j[ee])])

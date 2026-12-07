@@ -1,1 +1,0 @@
-(query[:?:where[q e u](or(Q ?e)[?e n d])])

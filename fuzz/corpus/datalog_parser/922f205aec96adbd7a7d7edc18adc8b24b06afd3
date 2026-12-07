@@ -1,0 +1,1 @@
+(query[::where(s):any-valid-time(c):any-valid-time(n ):any-valid-time()[?B]])

@@ -1,0 +1,4 @@
+(query[:where(or
+[?e a ee]) [q -e q](or
+[?e nae ee]) (or[?e e e]) [q -e q](or
+[?e na ee]) [q -e q](or[? na e])])

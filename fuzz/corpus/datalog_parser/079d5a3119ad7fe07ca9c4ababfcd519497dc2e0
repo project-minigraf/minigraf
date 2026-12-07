@@ -1,4 +1,0 @@
-(query [:find ?e:where [?e :n?-me ?n] (or(LL sssuery
-[: [?e a0:man ?]])
-[?e ?_wname ?n] (y[: [?e ?]])
-[?e ?_wname ?n] (natechmoes?y [ :wh (no)]) [aind ?e :wheru])])

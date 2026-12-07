@@ -1,0 +1,1 @@
+(query[::where[A e e?n] (not-join[] (qp) (uue u) (u[ ]) [i1Q=:w]) (not-join[] (quenp) (u) (u[ ]) [i2Q=r]) (not-join[] (quenar) (u) (u[ ]) [i2Q=rr])])

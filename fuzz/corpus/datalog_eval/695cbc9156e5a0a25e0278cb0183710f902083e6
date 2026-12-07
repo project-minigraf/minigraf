@@ -1,1 +1,0 @@
-(query [:ffalsen :w :where [?e ?name ?p]  :ere :where [?e ?ame ?n] [(< ?n "Ali$)")]])

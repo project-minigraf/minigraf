@@ -1,0 +1,1 @@
+(query[ :where [?got-jin ow ?c] (n [e])])

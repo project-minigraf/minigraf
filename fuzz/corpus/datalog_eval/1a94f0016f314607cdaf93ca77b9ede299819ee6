@@ -1,0 +1,3 @@
+(query[:?e :where [?c _eFkr ?c] (or(q=fr [in])
+ )(or(q: [F0ht$_a?w])
+ )])

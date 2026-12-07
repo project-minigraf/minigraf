@@ -1,1 +1,0 @@
-(query [:finn :w :where [?g ?nam0EEneFFFnnue ?n] [(>= ?n "A|c$$")]])

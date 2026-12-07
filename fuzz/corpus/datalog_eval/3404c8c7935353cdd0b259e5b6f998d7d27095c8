@@ -1,0 +1,4 @@
+(query[:?e :where [?l ?doLkr ??r?c] [?_ ?doLkr ?c] (or(havgufer z[e]) (not-join [?e] [?e :active tur_a?0w])
+ )(query[where])
+ [?l ?c?doLkr ?En?c] (or(q:wheufr z[e]) (not [?e :active trr_a?0w])
+ )])

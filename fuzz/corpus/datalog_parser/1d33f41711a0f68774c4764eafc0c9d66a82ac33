@@ -1,5 +1,0 @@
-(query [:fnde :where [?e :-e ?n] (not(gu--) )(not(Ly
-[: ])
-[?e ?_w ?n] (no;
-[:])
-[?e :db/valid-at :])])

@@ -1,0 +1,3 @@
+(query [:? :where (or(Z: ??: ?n?,n,n3-t); 
+ )  (or(Zt); 
+ )])

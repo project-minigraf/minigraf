@@ -1,1 +1,0 @@
-(query [:fnm :where [e l mc] (not-join [?] (not朼-[:e]) re [?eryotr])])

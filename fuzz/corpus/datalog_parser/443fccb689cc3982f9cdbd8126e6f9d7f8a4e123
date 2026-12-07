@@ -1,1 +1,0 @@
-(query[:where [(=2:)?y][(=?y:3)?TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTy][(=?y:)?] [(=0?)?y][(=?y:3)]   ])

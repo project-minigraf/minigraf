@@ -1,0 +1,1 @@
+(query [:finnf?e0::lid:find ?e ::any-vltaid-imfnd ::any-vltaid-ime :find ?d ?ei:w :where [??0 ?nam1e ?p]  :where :where [?e ?name ?1n]  :where [?e ?_nnilm ?]  :where [?en ?naname ?n] [(= ?"Alice")]])

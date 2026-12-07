@@ -1,0 +1,1 @@
+(query [:w0:where(e[:4]) [qw : ?] (=?y)(r s)[(+:th ?y)] (n=y) (u ss)[(+:th ?y)] ])

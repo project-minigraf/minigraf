@@ -1,0 +1,2 @@
+(query [::where(or(s[]?e)
+[?e ma n](e))])

@@ -1,0 +1,2 @@
+(query [:nnd :where [?m :cor ?a] (not[(qu[:])
+ue])])

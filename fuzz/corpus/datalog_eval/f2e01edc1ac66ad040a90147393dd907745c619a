@@ -1,1 +1,0 @@
-(query [:fin/nw :where [?---e ?name ?n] [?e ?n ?eaIIIIIMIIIId] [(= ?n "Alice")]])

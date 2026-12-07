@@ -1,0 +1,1 @@
+(query [:where :any-valid-time (not(A7) [ae: r])(not(r[])[ae un u])])

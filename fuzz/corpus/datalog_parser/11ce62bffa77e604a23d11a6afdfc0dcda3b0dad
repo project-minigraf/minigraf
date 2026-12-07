@@ -1,0 +1,2 @@
+(query [::where  [: A ?n] (n[n])[: 6 ?n] (not [3 a ?])(o ?
+4)])

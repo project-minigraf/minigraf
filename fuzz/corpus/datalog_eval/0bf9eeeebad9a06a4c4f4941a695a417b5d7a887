@@ -1,0 +1,1 @@
+(query[:where (not-join [?e] [?e > te] (not*join [?rtee]): [=e l otr])])

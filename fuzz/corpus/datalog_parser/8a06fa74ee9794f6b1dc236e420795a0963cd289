@@ -1,0 +1,1 @@
+(query[:where (not-join[] (quenr) (urp) (u[ ]) [i=r]) (not-join[](u[ ]) [i2=r])])

@@ -1,0 +1,1 @@
+(query [ :where [?1e ?namexfaese ?p]  :mre :where [?e ?nameGGGGGG ?IIIn]   [?_ ?nmm ?n] [ (+?n "ce")]])
