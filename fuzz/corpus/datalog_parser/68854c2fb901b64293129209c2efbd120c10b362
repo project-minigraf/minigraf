@@ -1,0 +1,2 @@
+(query [:where[(=#{""0} 2)?_]:where[(*#{" ?VVVVVVVVA6"
+} 2)?_]])

@@ -1,1 +1,0 @@
-(query [ :where [? 4e?] (ne ?y)[(x ?y)  ?n] (d w)(I 0)])

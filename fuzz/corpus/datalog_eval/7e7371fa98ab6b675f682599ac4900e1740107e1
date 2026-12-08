@@ -1,0 +1,1 @@
+(query [ :where [?e l ?c] (n  e[])(qqqqqe :es_e [e?])])

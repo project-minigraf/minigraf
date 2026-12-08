@@ -1,0 +1,2 @@
+(query [:where [?/ :Ne ?](not-join[][fal:vk(su)])
+ ])

@@ -1,1 +1,0 @@
-(query [:where[?/ :I en](not-join[][/va()]) [?e:ae ?n]])

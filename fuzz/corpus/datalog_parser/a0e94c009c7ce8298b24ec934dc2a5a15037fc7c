@@ -1,0 +1,2 @@
+(query [:with ?e  ?e ?:where [?	 :me ?n](tt[][]):with ?e  ?e ?:where [?	 :Name ?n](t[?bed])
+:find  (count ?e) :where [?e:fae ?n]])

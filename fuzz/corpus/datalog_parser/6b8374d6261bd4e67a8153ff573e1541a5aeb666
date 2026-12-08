@@ -1,0 +1,1 @@
+(query [:where(A ?ee)(A ?e )(d ?6A)(A ?e :re )])

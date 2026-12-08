@@ -1,0 +1,1 @@
+(query [ :where  [$e:d/t ?g]  [$e:db/tb/t?nnyfn ?g]  [$e:uqtenm ?c] (not-join [?lfn ?c]  [?e ?fn?d e])])

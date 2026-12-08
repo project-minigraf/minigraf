@@ -1,1 +1,0 @@
-(query [:where [?e ȑe ?n] [(boolean?=?n)]])

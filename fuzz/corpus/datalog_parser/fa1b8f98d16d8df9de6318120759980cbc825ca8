@@ -1,4 +1,0 @@
-(query [:with ??e ?:where [?	 :NXme ?n](transact[]er(rule a[(TTTTTTx62)])? ? ?ed ?d ?weTTT4u 4?ert ?yTTTTTTTT ?tTTTTT4u 4?ezA?e ?eeer ?ye Ee  ?e?e  ?eid ?ind ??ee    ?000nt ?e) ;whe?erue])])
-:find  ?e ,:where [?	 :Name ?n](not-join[][?e:db/valid (query [:?rue])])
-:find (count ?e) ;ind((cou?e) ;wry)])
-:find (count ?e) :where [?e:nae ?n]])

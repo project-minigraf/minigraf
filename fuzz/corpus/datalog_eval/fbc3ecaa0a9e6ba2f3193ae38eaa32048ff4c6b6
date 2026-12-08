@@ -1,3 +1,0 @@
-(query [:find ?e :where [?e ?FFFFFFFF?NFF ?c] (not-join [?e] [?d z ?ce](query [:where [?or /C] (not(q[(/$in:nam$na)])
-m$p[? ivree])ooAe])(qqqqq?e :where [?e ])(qqqqq?e ere  n??_e[ebooAe])(qqqqq?e :where [?e ])(qqqqq?e :whre [ebooAe])(qqqqq?e :where [?e ])(qqqqq?e are  n??_e[ebooAe])(qqqqq?e :where [?e ])(qqqqq?e :wherefind?e qq?e :where [?e _n ?n]?*B))]
-)

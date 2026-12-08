@@ -1,3 +1,0 @@
-(query [:with ?e ?:where [?	 :Name ?l](not-join[?][?e:db/ (qu) ] (y:T)[(fx ?y) ] (ne ?y8)[(fx ?y)] (nd qqq6w)[(x ?y)  ?n] (nO:????)[( [:?rue])])
- ,])
-,,

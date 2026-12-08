@@ -1,2 +1,0 @@
-(query [:find ?e :where [?e FFF ?c] (not-join [] [?_:?iz he4e](que:dbtx-))]
-)

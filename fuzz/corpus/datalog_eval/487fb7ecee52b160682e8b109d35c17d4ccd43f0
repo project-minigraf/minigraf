@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e :orc ?] (e - 00.0=0.0=00.00[ec tru])])

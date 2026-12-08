@@ -1,2 +1,0 @@
-(query [:find ?e :where [? al"e"][:1:e "le"][:u/1 :va"Aleea"][?1 :db/valid-to":n"][:m/
-t ?y]])

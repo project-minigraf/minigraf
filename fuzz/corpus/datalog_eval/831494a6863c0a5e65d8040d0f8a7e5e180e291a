@@ -1,0 +1,2 @@
+(query [:find ? :where   [?qqq0?e_?e ?lyEEEEEn ?](query [:find ?n :where [?e ?nueFEEEn ?g]  [?e ?lynnfn ?g]  [$e:db/tx-id c]  [?e qfn ?g]  [?e:db/tx-id :c]  [To?e ?lynnunnEEE?_EFEEqfynnfn ?g]  [?e:db/tx-id g]  [?e:db/tx-id :c]  [nueFFnneyn0e ?n] [(>=?n "e")]  [?m ?l5m ?n] [(>=?n"e")?NNNNNNN?c]   ] )
+(or-join[?][e?=ae])])

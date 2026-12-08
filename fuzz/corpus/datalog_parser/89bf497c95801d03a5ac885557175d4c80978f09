@@ -1,0 +1,2 @@
+(query [:with ?:where [?	 :me ?n](not-join[](qufry [])[?e:db/val ( [:e])])
+:find (count ?e) :where [?e:nAe ?n]])

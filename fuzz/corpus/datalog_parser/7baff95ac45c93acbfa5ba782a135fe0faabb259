@@ -1,0 +1,3 @@
+(query[:find ?e :where [?e :na ?n]
+:find (cjup ?e)
+ ?e ?:where [?:N ?y]])

@@ -1,0 +1,1 @@
+(rule[(T)(q)(not(T:lii))[2x y]])

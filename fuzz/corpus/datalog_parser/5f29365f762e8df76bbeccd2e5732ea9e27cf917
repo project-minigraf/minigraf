@@ -1,0 +1,1 @@
+(query [:where [?e :e ?n] (not [?e n t?_][?e aa ?_][?e aaa ?_][Ce a eca_][?e a ?n][?e aa e])])

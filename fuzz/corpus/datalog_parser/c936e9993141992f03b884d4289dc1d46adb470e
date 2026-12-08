@@ -1,0 +1,1 @@
+(query [:find ?e  ?e :where [?e :Name ?n] (not [?e :b?Dne$true]):where  [?e :Name ?n] (not [?e ne$true])[?e :amet$߉߉n] (AA [?e:d trd e]CCy):where  [?e :N$߉߉n] (not [?e banne tr])])

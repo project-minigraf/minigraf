@@ -1,0 +1,1 @@
+(query [:where[?e 2e ] (n ?y:T)[(x ?y)](n X)])

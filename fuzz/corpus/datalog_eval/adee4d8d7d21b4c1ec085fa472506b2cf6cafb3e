@@ -1,0 +1,1 @@
+(query[ :where [(=:run:a)?][(!=:w?:ite)]])

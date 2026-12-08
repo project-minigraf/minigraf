@@ -1,1 +1,0 @@
-(query[:where  (n ):with ?e:with ?o:e])

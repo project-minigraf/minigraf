@@ -1,0 +1,2 @@
+(query [:where [?:nae ?,] :where [?:nad :z,] (jot [?8_300-to :bpMx +:b_])[?:naed ?,] (not(query [:where [] :where [?:nad :z,] (t [? 31500912226])]?)
+ [? :db/valid-to ?_8_8])(qot [? 6])])

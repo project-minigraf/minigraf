@@ -1,1 +1,0 @@
-(query [ :where [TTe ol orc][:db/tx-count :or?c e] (njo )])

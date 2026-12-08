@@ -1,1 +1,0 @@
-(query [:where[?:e =][?:d ?] (not[? b ?_])])

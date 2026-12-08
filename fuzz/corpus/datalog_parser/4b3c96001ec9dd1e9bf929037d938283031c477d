@@ -1,3 +1,0 @@
-(query[:find ?e :where [?e :nam ?n]
-:find (cjup ?e)
- ?e ?:where [?:Name ?y]])

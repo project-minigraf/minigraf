@@ -1,0 +1,2 @@
+(query [:find ? :where [?e ame(inn "e")](qru[:fhn(ne nil[?]nil[?rue])])
+])

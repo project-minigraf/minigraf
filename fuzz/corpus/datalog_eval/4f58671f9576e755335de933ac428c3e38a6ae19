@@ -1,1 +1,0 @@
-(query [:find ?n :where [?e ?cmjOFE ?l]  [:bob ?lu2 ?n] [(>=?n ";0e")]])

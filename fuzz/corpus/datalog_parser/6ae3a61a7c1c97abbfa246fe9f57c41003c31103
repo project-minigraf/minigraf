@@ -1,1 +1,0 @@
-(query [:where [? :vae ?n] (or(eno,?y ?u) )[? :l ?n] (or(o,?y ?) )])

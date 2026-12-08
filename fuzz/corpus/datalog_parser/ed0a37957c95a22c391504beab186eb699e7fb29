@@ -1,2 +1,0 @@
-(query [:with ?e  :where [>	 :m e?n](or-join[][e:db/valid-from s?c?_][?_ +(q wry i[?erue])])
-:find (cont ?e):where [?e:nae ?n]])

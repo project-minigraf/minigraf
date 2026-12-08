@@ -1,1 +1,0 @@
-(query [:find ?e:distinct :where [?e ?nmMEEEn?a?_ ?n]])

@@ -1,0 +1,1 @@
+(query [:where (or (o?_qU5-6:908?)(or(q 860)(or(q :fzen)(rnotq(y [e?[?e]]))(o[e])))(At309:?)(or(q:f)(At309:?)(or(q:zen0)(no(qry [e?[?e]]))(o[e])))(At131:?)(or(q:fzen0)(not(qry [e?[?e]]))(o[e])))])

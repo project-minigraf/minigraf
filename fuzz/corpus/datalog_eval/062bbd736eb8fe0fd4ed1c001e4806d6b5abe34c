@@ -1,0 +1,1 @@
+(query [ :where [?GGe ?e ?n] [(nil? ?e)?]])

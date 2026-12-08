@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :n ""][:e/2:0"A"][:e/1 :e"d"][:e/1 :db/valid-to ind?y]])

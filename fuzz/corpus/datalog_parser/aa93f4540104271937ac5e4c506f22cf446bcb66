@@ -1,0 +1,1 @@
+(query [:where[? :N ?n] (not[e :nne g][?e d tee][?e aa ?][?e aa ?][  ])])

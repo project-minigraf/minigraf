@@ -1,1 +1,0 @@
-(query [:where(or-join [?/d ?j ?d ? ?d Ee][j])])

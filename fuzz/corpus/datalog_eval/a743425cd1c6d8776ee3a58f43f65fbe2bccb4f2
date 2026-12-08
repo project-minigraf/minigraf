@@ -1,0 +1,3 @@
+(query [:find ?e :where [?e ?FFFFF ?c] (not-join [?e] [e ? ?chAre](qu [?ew]q
+)(ue*B))]
+)

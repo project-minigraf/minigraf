@@ -1,0 +1,1 @@
+(query[:find  ?e :where [?e :N ?n] (not [ce:db/valid-at"]e"][:e/0 :dval"]dDDaee"][:ee a ?_][?e aaaa _rue])])

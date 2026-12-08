@@ -1,1 +1,0 @@
-(query [:find ?n :where [?e ?nmjFqfn ?c]  [?e ?lynEEEEEE ?k]  [?e ?lynEEEnilEdEEqfn ?g]  [?e ?lynjfn ?g]  [?e:db/tx-id ?rrrrr?lynnufnrcaa]  [?e e0000000002469187320EEdEEqfn ?g]  [?e ?lynnfn ?g]  [?e:db3tx-hd ?rrrrr?lynnufnrcaa]  [?e EE63333332e ?n] [(>=?n "e")]])

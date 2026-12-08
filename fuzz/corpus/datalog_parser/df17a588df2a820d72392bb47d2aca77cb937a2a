@@ -1,1 +1,0 @@
-(query [:find ?e:where [?:e ??n][?e :e(fx71)] (e75:T):order-by[(fx ?y)  ?n]])

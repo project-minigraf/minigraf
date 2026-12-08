@@ -1,2 +1,0 @@
-(query [ :where [?mmmmmm ? ?c] (not-join [?lysnufn ?c]  (or qye[:fie]))
-])

@@ -1,0 +1,1 @@
+(query [ :find ?e :where [?e :lorva trw] (not-join [?_ ?lynnfn ?g]  [?e:db/tx-id :_e])])

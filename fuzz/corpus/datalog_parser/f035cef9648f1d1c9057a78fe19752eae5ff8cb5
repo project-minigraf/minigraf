@@ -1,0 +1,1 @@
+(query [:find ? :where [? :c ?](ne ?y)[(fz ?y)?] (nd ?_X)])

@@ -1,4 +1,0 @@
-(query [:with ?e ?e ?:where [?	 :me ?n](or-join[][?e:dbova ()])
-:find ?:where(not-k:o-aonsif[]
-[?ccid (q?yw[:erue])])
-:find (count ?e) :where [?e:nae ?n]])

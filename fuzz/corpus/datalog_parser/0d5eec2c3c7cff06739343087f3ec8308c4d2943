@@ -1,0 +1,1 @@
+(query [:where [$e ?e g ](not[?j  ,0_][$e:db/valid-to :0n])])

@@ -1,3 +1,0 @@
-(query [:where [?e oF ?c] (not(q[?])[
-*?e:ee]) (not(qqqy ?_e [?e ])(qqqqqqe [??])[
-*?_:e])])

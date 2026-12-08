@@ -1,0 +1,1 @@
+(query [:where (h:w#{1:w 0})])

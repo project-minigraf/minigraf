@@ -1,2 +1,0 @@
-(query [:where [?:nae ?,] :where [?:nad :z,] (not [? :b ?_A6])(not [ ? ?:b_?])[?:n ?,] :where [?:nad ?,] (not [? :dlid-to ?_4_8])(qot [? :b ?? +:b_])[?:naed ?,] (not(qury [:where [] :where [?:nad :z,] ([? :db8])(qot [? 63001824451?])])
- [? :db/valid-to ?])])

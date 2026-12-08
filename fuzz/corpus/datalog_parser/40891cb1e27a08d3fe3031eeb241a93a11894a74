@@ -1,1 +1,0 @@
-(query [:where [?:nad :z,] (not [? :b ?_A])(qot [8nil])(qot [? :b ?? ? 6])(n [408 _])(qot [_6])(noveot [ ? 8b ?_8_8][?])])

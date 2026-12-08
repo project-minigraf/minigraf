@@ -1,0 +1,2 @@
+(query [:where [?	 :Namen ?](not-join[?e][?:d ?] (nT)[(fx ?jSjjjye)])[?e:nae ?n],,])
+,,
