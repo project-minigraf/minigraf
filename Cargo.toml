@@ -16,6 +16,7 @@ keywords = ["graph", "datalog", "bitemporal", "embedded", "database"]
 categories = ["database-implementations", "embedded"]
 readme = "README.md"
 documentation = "https://docs.rs/minigraf"
+exclude = ["/docs/benchmarks/", "/docs/superpowers/", "/docs/audits/"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

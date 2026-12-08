@@ -8,6 +8,7 @@ name: Policy
 #   - cargo-deny:    dependency advisories (RustSec), licenses, duplicate versions
 #                    and sources (deny.toml); also weekly, for new advisories
 #   - golden-corpus: golden files in tests/golden/ are only ever added (#391)
+#   - crate-package-size: the packaged crate stays well under crates.io's 10 MiB upload limit
 
 on:
   push:
@@ -178,5 +179,31 @@ jobs:
           if [ -n "$changed" ]; then
             echo "::error::Golden files are never regenerated, only added (tests/golden/README.md):"
             echo "$changed"
+            exit 1
+          fi
+
+  crate-package-size:
+    name: Crate package fits crates.io
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # crates.io refuses uploads over 10 MiB (HTTP 413). `cargo publish
+      # --dry-run` does not check this; v3.0.0-alpha's first publish failed on it.
+      - name: Package the crate and check its size
+        run: |
+          cargo package --locked --no-verify -p minigraf
+          crate=$(ls target/package/minigraf-*.crate)
+          size=$(stat -c %s "$crate")
+          limit=$((10 * 1024 * 1024))
+          budget=$((limit / 2))
+          echo "$crate: $size bytes (crates.io limit $limit, budget $budget)"
+          if [ "$size" -gt "$budget" ]; then
+            echo "::error::The packaged crate is $size bytes, over half the crates.io upload limit; exclude evidence or data files in Cargo.toml [package] exclude."
             exit 1
           fi
