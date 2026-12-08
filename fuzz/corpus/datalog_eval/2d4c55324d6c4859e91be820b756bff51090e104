@@ -1,1 +1,0 @@
-(query [:?e :where [?e :o ?rcl] (nott ?:t)(ot-Zt ?:agwZ-t)(ott ?g::whe)])

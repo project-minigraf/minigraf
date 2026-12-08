@@ -1,1 +1,0 @@
-(query [: :where [?e ?F ?c] (not-join [?e ?e ?_c ]  [?_?e Alysnn6f-nFf F?ekq])])

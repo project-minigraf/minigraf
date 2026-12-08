@@ -1,0 +1,4 @@
+(query [:find ?e:where [?e :n?-mu ?n] (or(LL ssry
+[: [a0:man ?]])
+[?e ?_wname ?n] (y[: [?e ?]])
+[?e ?_me ?n] (moes?y [ wh (no)]) [ad ?e :wheru])])

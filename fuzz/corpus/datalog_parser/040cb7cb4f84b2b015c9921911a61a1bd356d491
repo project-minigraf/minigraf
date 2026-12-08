@@ -1,0 +1,2 @@
+(query [:where [?e : ?n]:where (or(n ?h ?eor-s)):?1:where (or(r)
+[?e wne ?n] (n ) [e d true])])

@@ -1,0 +1,2 @@
+(query [::where(y [[]])
+[? e ?n] (n :[[]])[?e e ?n](n bbbbbbbb[?])])

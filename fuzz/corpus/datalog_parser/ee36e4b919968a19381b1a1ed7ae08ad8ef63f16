@@ -1,2 +1,0 @@
-(rule [(a)(or-join[](/?)(argn= =))
-(n?_oj)])

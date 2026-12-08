@@ -1,0 +1,4 @@
+(query [:fi:where  (not(q[])[
+? falewname ?](n)
+[?e w?ybc--e ?n]
+[?e w?yccmed er])])

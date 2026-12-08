@@ -1,3 +1,0 @@
-(query [:where(or-join [?ge] [?e ive
-re])  (or-join [?ge] [?e ive
-re])])

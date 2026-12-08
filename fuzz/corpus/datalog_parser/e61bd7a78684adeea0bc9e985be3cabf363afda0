@@ -1,0 +1,1 @@
+(query[:where [(=3:)?y]  [(=3:)?ymanne][(=3:)?y]  [(=0:)?q]   (or(LLL[ Ʈan:n])[:or-joinee 8rrrrrrrsrrrr] (not [:ae Ʈan:n](query[:where[?()-] (S:)[(+:)[:or-joinee 8 r] (nt= 1WAWWWBW89not-join [e] ?)]]))[(=3:)?y][(=3:)?y]   [(=3:)?y]   [(*8:)]) ])

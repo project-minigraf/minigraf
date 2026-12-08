@@ -1,1 +1,0 @@
-(query [:?2:where [? e qee] (or(--+$LL?[[]])[?x:pa qp] (or(-L$tyt?5)[?x :pavn ?B]))])

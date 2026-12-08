@@ -1,0 +1,5 @@
+(query [:f :where [?e :nme ?n](not(ehes?)
+[?e wne ?n] (sss
+)
+[?e wn-e ?n] [?e wme ?n]
+[?e w ?n] )])

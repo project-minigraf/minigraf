@@ -1,4 +1,0 @@
-(query [:fi:where(not(qu)
-[? ?_ ?n]
-[e ?_wname ?n]
-[?e ?_me ue])])

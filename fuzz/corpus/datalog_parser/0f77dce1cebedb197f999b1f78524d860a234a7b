@@ -1,0 +1,1 @@
+(query [:find ? :where [?e :n?-e ?n] (not-join[ ?_ ?n] (e) [aind e:r])])

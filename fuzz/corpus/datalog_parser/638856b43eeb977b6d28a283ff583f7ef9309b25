@@ -1,0 +1,1 @@
+(rule [(?y )(not(s:py) (s?n []))(n) (r?e :w) (?y) ])

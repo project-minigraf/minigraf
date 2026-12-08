@@ -1,0 +1,1 @@
+(query[:where[w: q?H](ns,u:)[?x at ?] (u o:)(?e[[]])[?n:p:_]])

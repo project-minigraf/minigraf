@@ -1,1 +1,0 @@
-(query[:where (not-join[?h ?td ? ? ?md] (n))])

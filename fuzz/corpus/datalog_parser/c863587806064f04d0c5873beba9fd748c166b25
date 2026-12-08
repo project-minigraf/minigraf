@@ -1,0 +1,1 @@
+(query [:fy:where [?e me B] (ssn ?cccccce[])(not(et ?cccccce[])[o ?e q])])

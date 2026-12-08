@@ -1,1 +1,0 @@
-(query[:summ :where (not-join [?e] [?e : tre] (not*join [?rtee]) : [=e l otr])])

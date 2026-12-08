@@ -1,1 +1,0 @@
-(query [:where(q[[w]])[?(eY)?-me](t=?ys)[(+:th ?)?]])

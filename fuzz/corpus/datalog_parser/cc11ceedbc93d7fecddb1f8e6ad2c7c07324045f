@@ -1,0 +1,5 @@
+(query [:find ?e :where [?e :n?-m ?n] (or(L
+[: n[0:n]])
+[?e :db/valid-at ?n] (nery
+[: [?e aren5:nama]])
+[?e :db/valid-at ?n] (noey) [aind ?e :wherru])])

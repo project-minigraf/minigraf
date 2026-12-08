@@ -1,0 +1,2 @@
+(query[:where [?e :e ?n] (not(qu8) [ae :baed ue])(not[ae : true])(not[?e ?_w ?n] (s)
+[?e :db/valid-at ?n] (o888) )])

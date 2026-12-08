@@ -1,0 +1,1 @@
+(query[:fi :where(not-join [? ?e:h0:0:]:i,)])

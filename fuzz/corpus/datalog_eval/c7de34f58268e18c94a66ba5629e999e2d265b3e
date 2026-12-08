@@ -1,0 +1,1 @@
+(query [:find ?:where [?e :color ?c] :whe?e :where [?e :c ?c] :where [?e :or ?] (not-)])

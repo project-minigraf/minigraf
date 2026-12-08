@@ -1,1 +1,0 @@
-(query [:find ?e :where [?:nnie ?ne?n]  :any-valid-time[?e :?-m ?n] (not-join[] [aint ?e u])])

@@ -1,1 +1,0 @@
-(query [:v:as-of" 22-1-2":val?a:as-of" 21-2":v])

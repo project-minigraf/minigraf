@@ -1,3 +1,0 @@
-(query [:where [?o m ?] [?e :n ?n](not(q
-[: [ ]])
-[?e ame ?n])])

@@ -1,0 +1,1 @@
+(query [:with ?n:fd:find ?:find ?Y:where [?e e ?n]])

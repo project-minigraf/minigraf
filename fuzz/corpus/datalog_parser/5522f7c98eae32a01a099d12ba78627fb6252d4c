@@ -1,4 +1,0 @@
-(query [:fe :where [?e :n ?n] (not(e)
-[?e name ?n] 
-[?e ?_we ?n] (ss) [ee : e])(not(qu)
-[?e ame ?n])])

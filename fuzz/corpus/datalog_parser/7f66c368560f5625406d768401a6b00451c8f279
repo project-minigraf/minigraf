@@ -1,1 +1,0 @@
-(rule [(F) (or (and(asx) (or(and(q)x)[(a:1)])=)[ ])[?-]])

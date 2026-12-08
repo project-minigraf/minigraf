@@ -1,0 +1,1 @@
+(query [:find (c ?W):where[? ?nc ?l]])

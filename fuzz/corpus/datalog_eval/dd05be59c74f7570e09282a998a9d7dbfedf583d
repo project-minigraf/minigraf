@@ -1,2 +1,0 @@
-(query [:fi:where [?e Ɯo c](qte)
- (not-join [] [?e 1:attrue])])

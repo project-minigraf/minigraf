@@ -1,0 +1,3 @@
+(query[:?e :where [?l ?doDor ??n?c] [?l ?doLkr ?c] (or(wheu:?=fr [iD_a?w])
+ )(or(qew:uni0[ Fht_a?])
+ )])

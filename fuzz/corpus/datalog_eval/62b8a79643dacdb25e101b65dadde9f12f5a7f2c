@@ -1,0 +1,1 @@
+(query[:fi :where [?:2co ?c] (jto-in nil[loh nil]$z[])])

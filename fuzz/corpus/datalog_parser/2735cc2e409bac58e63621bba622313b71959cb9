@@ -1,0 +1,2 @@
+(rule [(s)
+(not-join[] (r)(r)(ul))])

@@ -1,1 +1,0 @@
-(query [ :where [?e ?nameEnqfn ?c]  [?e ??lynEEEE ?n] [ (<=?n "")]])

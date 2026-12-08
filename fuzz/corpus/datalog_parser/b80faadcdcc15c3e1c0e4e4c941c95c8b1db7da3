@@ -1,0 +1,3 @@
+(query [:where [q e qe] (or(L ?e [: [?]])
+[?e ame n?] (f ?e :i)
+(-e :: ?e :))])

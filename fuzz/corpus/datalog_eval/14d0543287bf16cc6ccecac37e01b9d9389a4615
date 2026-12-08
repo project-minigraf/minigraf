@@ -1,0 +1,2 @@
+(query [:where [?e ??EdqjEfEl ??rs] (or-join [?ooooooo ?n][
+re-])])

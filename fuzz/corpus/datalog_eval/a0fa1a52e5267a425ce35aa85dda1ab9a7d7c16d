@@ -1,1 +1,0 @@
-(query [:where [ne :?m n] [(=? "Alice")]:fi :w :where [ne mn:?? ] [(= :"Aice")]])

@@ -1,0 +1,1 @@
+(query  [:where(or(and(e) (or(and(e) [-e:(l)]))[0:w(([l]))][-e:(l)]))])

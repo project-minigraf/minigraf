@@ -1,5 +1,0 @@
-(query [:where [?e  :db/valid-to ?n] (suery
-[])
-[?e :db/valid-to ?n] (e)
-[?e :db/valid-to ?n] (noe[ [?e an0:na]])
-[?e :db/valid-to ?n] (nse[? :whr])])

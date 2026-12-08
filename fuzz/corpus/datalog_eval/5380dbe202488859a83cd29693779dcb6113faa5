@@ -1,0 +1,2 @@
+(query [:where [?e ??Edqfol ?oam] (or-join [?_Jg] [?e ?eh
+re-])])

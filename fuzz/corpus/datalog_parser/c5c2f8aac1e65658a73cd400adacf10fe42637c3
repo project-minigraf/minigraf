@@ -1,3 +1,0 @@
-(rule [(aot-)(not-join[] (r))
-(not-join[] (r))
-(not-join[] (r)) (d::)])

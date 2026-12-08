@@ -1,0 +1,1 @@
+(query [:where [e:am en] (not[= :dn e][: e ue][ae d e][: de tr][ae d e][a :d te][a:d trrue][ae :D tue][a D e])])

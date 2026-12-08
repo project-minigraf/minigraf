@@ -1,0 +1,1 @@
+(query[:where [?:X ?c] (F:FFFFFF )])

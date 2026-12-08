@@ -1,2 +1,0 @@
-(query [: :where (not-join [?eh ?c] (or(llenZoj-agn5Z-t):ag8e
-e)	)])

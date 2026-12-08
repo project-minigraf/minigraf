@@ -1,0 +1,5 @@
+(query [:fie :where[?e ?-m ?n] (not(q
+[:])[h?e wname ?n] (n=
+[: [?0 ?]])
+[?e :db/valid-to ?n] (no[[ na:  =]])
+[?e wne ?n] (n/))])

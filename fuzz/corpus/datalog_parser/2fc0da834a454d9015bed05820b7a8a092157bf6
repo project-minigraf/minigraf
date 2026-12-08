@@ -1,0 +1,1 @@
+(query [::where [q e n] (or(x) (sa) (y) (u)(y) (u+=y)(u) (us) [a: tru])(tov([])e)])

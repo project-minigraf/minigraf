@@ -1,0 +1,1 @@
+(query [:find(co ?e)(cu/t ?e)(c ?):wsAeh:find (zt ?e):wh:find ( czt ?e):wh:find (uzt ?e) (uztot ?e):wh:find (czt ?e):where [?e nfff ?]])

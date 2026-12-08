@@ -1,2 +1,0 @@
-(query[:where[q -e q](or
-[?e me:fi ])[?e :db/valid-to ?_?]])

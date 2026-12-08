@@ -1,0 +1,2 @@
+(query[:where[q e ?n] (or(qs$s?sss+?)
+[?a n e])])
