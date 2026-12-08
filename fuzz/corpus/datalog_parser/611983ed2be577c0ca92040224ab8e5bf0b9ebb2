@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e5:e ??n]:where [?e :e ??n](jhe:T)[(fx 68)  ?n]  (nnhe75 ?y)[(fxnot ?y) ?n] (ndmtOn:T)[(fx ?y)  ?n]])

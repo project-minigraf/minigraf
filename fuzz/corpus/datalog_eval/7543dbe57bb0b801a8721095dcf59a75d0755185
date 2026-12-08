@@ -1,0 +1,1 @@
+(query [:find ?tr:where(f[f (n[2.?trg])]u?[4.?a])])

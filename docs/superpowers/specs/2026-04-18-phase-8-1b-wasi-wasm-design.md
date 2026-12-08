@@ -10,7 +10,7 @@
 
 Compile Minigraf to `wasm32-wasip1` (WASI) so it runs inside server-side WASM runtimes — Wasmtime, Wasmer, Cloudflare Workers (WASI), and Fastly Compute — with a working in-memory REPL and no JavaScript bridge required.
 
-This is orthogonal to Phase 8.1a (browser WASM with IndexedDB). Both share the `wasm32` architecture but use different targets and storage models:
+Phase 8.1b is independent of Phase 8.1a (browser WASM with IndexedDB). Both use `wasm32`, but with different build targets and storage models:
 - **8.1a**: `wasm32-unknown-unknown` + `wasm-bindgen` → browser (IndexedDB)
 - **8.1b**: `wasm32-wasip1` → server-side WASM runtimes (in-memory; file-backed is out of scope)
 

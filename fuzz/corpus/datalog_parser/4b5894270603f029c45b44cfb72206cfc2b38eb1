@@ -1,0 +1,1 @@
+(query [:where (l>>)(q?>>)(q>A0)(e:e>>)])

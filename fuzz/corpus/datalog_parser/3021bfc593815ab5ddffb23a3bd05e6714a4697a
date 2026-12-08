@@ -1,3 +1,0 @@
-(query [:with  ? ?:where(not-join[?e][?e:db/tx-id (query [:rue])])
-(count e) :where [?e:n ?n],,])
-,,

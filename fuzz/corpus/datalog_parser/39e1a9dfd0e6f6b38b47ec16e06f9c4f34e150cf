@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e 3e?Bn ] (ne ?y:T) (nd tzT)[(float? ?y)?n] (wwwwwwwwwwwwwwwww ?y)[(float? ?y)?n] (nd:TzT)[(float? ?y)?n] (wwwwwwwwwwwww ?y)[(float? ?y)?n] (nd td)])

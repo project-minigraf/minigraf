@@ -1,0 +1,1 @@
+(query [:where[?e0:nm ?] [6m ?n] (or(p) )[6?n:wi] (r(e ) )[6t ?y]])

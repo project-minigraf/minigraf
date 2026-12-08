@@ -1,0 +1,11 @@
+(query [:with ?e  ?e ?:where [?	 :Name ?n](tranSact[id (query [:?rue])])
+:find (count ?e) ?e ?:where [?	 :Name ?n](trunt ?e) ;ue])(count ?e) ;whe?erue])])
+:find  ?e ?:where [?	 :Name ?n](transact[][?e:db/valid (query [:?rue])])
+:find (count ?e) ;wryKKKKKd
+:find  ?e ?:where [?	 :Name ?n](transact[][?e:db])
+:find  ?e ?:where [?	 :Name ?n](transact[][db/])
+:find (count ?e) ;wrycount ?e) ;wry [:with ?e])
+:find  ?e ?:where [?	 :Name ?n](tra[][?e:db/valid (query [:ue])])
+:find (count ?e) ;whe?erue])])
+:find  ?e ?:where [?	 :Fame ?j](transa ?e) ;w [:Y)
+:find  ?e:where [?e:nae ?n]])

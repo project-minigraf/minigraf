@@ -1,1 +1,0 @@
-(query [:where (or(eo,?n) )[? :Aale ?n] (or(enO,y) )]);

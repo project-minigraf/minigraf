@@ -1,0 +1,1 @@
+(query[:where [? aie ?n] (not [?:n ?][?e a c][?e a ?_][?e aat _][$0:db/valid-to ?zA])])

@@ -1,1 +1,0 @@
-(query[:where [?e:me ?] (or [? e r])(n:w)])

@@ -323,7 +323,8 @@ uncoded.
 code+category, not text): the initial draft of this spec. Rejected on
 review — it left `ERROR_REFERENCE.md` sync as a code-list check only, with
 no mechanism catching drift between a call site's actual wording and its
-documented "Error text." Moving the template into `REGISTRY` costs a small
-hand-rolled runtime formatter (Rust's `format!` needs a compile-time
-literal, which a data-driven template can't supply) but makes the registry
-the true single source of truth the acceptance criteria call for.
+documented "Error text." Moving the template into `REGISTRY` requires a small
+custom formatter because Rust's `format!` needs a compile-time literal, which a
+data-driven template cannot supply. In return, the registry defines each
+error's code, category, and message template in one place, as the acceptance
+criteria call for.

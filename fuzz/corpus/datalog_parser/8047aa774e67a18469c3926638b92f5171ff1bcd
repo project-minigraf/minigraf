@@ -1,1 +1,0 @@
-(query [:find ?:where [?e:en ?] (ove([p({}{}{}SS)])) ])

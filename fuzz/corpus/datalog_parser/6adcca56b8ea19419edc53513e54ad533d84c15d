@@ -1,0 +1,3 @@
+(query [:with ??:where(not-join[? ??t ?B] [v:a ?e]
+,)])
+,,

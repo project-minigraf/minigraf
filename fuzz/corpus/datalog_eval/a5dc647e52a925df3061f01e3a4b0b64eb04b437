@@ -1,0 +1,1 @@
+(query [:find ?e :where(or [?e ? ?A]  [?e ?ilynnfn ?g]  [?e:dbt ?c]  [?e vete trwl?e_e]):where(qt-join [?e] [actie?:acte?=ae]ret)])

@@ -1,0 +1,2 @@
+(query [:where [:b :e ?](not(re A2)(r>)(Er[eS]:h)(r>)(E[]eS)
+)])

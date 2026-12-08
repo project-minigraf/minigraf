@@ -1,8 +1,8 @@
 #![cfg(test)]
 //! `Minigraf::query` and `PreparedQuery::query` return a `Cursor` that delivers
-//! the answer in batches (#432). These tests pin the public contract the
-//! streaming engine must keep: batches partition the `execute()` answer, the
-//! answer is fixed when the cursor opens, and non-queries are rejected.
+//! the answer in batches (#432). The tests check that reading every batch gives
+//! the same rows as `execute()`, that the answer is fixed when the cursor opens,
+//! and that cursors reject non-query statements.
 // File-backed (Minigraf::open, tempfile): native only, like the other file tests.
 #![cfg(not(target_arch = "wasm32"))]
 

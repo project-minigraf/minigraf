@@ -1,5 +1,0 @@
-(query [
-:find (count ?e) ?n;[:?r)])
-:find (count ?e) ;wri))
-(count ?e) ?n(count ?e) ;w
-:find (count ?e) :where [?e:nae ?n]])

@@ -1,0 +1,3 @@
+(query [:where [?	ae ?n](not-join[?neony12j ? ](no(E439) )[? :db/tx-id ??])
+])
+,,

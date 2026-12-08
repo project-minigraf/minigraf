@@ -1,2 +1,0 @@
-(query [:find ?e :where [?e ?GFFFF?nFFFF ?c] (not-join [?e] [?__ ?ivteez ?_xerm8e](qn)(rwl25e :wnnynmnFFqffFFfuq)(qKqq8?e :nqwqqnq(lh)e)(le)(qzerule)(q?eqqq)(qqq1?rulR)(q?eqqqne :wnnccccccccccccccccccccccccBGFfFFfu?_BBq)(qKqq8?e :nqwqqnq(Lh)e)(le1)(qzerule)(q?eqqq)(qqq1?rule)(q?eqqqneFFfu?_BBq)(qKqq8?e :nqwqqnq(lh)e)(le)(qerule)(q?eqqq)(qqq1?rulR)(q?eqqqne :wnnccccccccccccccccccccccccFGFF-id))]
-)

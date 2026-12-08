@@ -10,8 +10,9 @@ run-name: >-
   Soak test (${{ github.event_name == 'workflow_dispatch' && inputs.ref
   || (github.event.schedule == '0 1 * * 6' && 'v2.x' || 'main') }})
 
-# #392: grows a file-backed database to 10M+ facts, then churns it (retracts,
-# re-asserts, long hot-entity histories) for the rest of the budget, with
+# #392: grows a file-backed database to 10M+ facts, then repeatedly retracts
+# and reasserts facts for the rest of the run. This creates long histories
+# for frequently updated entities, with
 # thousands of checkpoints and reopens every few minutes. Samples are checked
 # against a reference throughout; the metrics (file size, open and checkpoint
 # time, RSS, p50/p99 query latency) are uploaded for the performance envelope

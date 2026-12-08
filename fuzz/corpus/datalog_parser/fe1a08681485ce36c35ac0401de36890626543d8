@@ -1,0 +1,3 @@
+(query [:where(ACA1d ?e) ;)
+:find (count ?e)
+:find  ?e ?:where [?	:N ?n](nO ?y:e)[(fx ?y) ?n]])

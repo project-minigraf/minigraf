@@ -87,8 +87,8 @@ function verifyEvidence(binding, metrics, directory, identity) {
     throw new Error('wrong WASI lockfile hash');
   }
   const rawPath = path.join(directory, 'benchmark/samples.jsonl');
-  // Keep #839's validator authoritative for sample IDs/counts/iterations and
-  // the complete/check markers, including rejection of smoke streams.
+  // Use the #839 validator to check sample IDs, counts, iteration counts,
+  // and complete/check markers. It rejects smoke streams.
   const validation = spawnSync('python3', ['-I', path.join(measuredHarness, 'validate.py'), binding, rawPath], { encoding: 'utf8' });
   if (validation.status !== 0) throw new Error(`invalid raw samples: ${validation.stderr || validation.error}`);
   const records = read('benchmark/samples.jsonl').trim().split('\n').map(parseMetrics);

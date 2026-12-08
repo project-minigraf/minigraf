@@ -26,7 +26,7 @@ For high-write-volume callers (bulk ingestion, migration, seeding) issuing many 
 Discovered while diagnosing event-loop blocking in `temporal-reasoning`'s git-history ingestion,
 which issues ~20-25 separate `execute()`/`checkpoint()` calls per commit.
 
-Three independent improvements, increasing risk/leverage:
+Three independent improvements, ordered from lower to higher risk and potential benefit:
 
 1. `sync_all()` → `sync_data()` (fdatasync): skips the inode-metadata flush `sync_all()` also
    does. The WAL is pure-append, so no metadata beyond file length (which `sync_data()` still

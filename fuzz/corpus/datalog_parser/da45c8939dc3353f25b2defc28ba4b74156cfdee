@@ -1,0 +1,1 @@
+(query[:where [?e :me ?] (not [?e i ?_][?_ sa ru])])

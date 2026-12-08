@@ -1,0 +1,1 @@
+(query[,  :where [?e ?FFF"Alice"](not-join [?e ?_6Eger]  [?e ?_nwufqF2 ?ke])])

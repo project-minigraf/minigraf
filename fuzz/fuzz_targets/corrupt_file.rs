@@ -11,7 +11,8 @@
 //! - then up to 16 edits of 5 bytes: offset (u32 LE, modulo the file length)
 //!   and a byte to xor in (0 becomes 1)
 //!
-//! Checksums are **not** recomputed: the CRCs are the contract under test.
+//! Leave the original checksums in place so the test checks whether the reader
+//! detects corrupted bytes.
 //! Each query must fail or return exactly the answer of the last generation or
 //! of the one before it (the meta fallback when the active meta page is
 //! damaged), and every query that answers must agree on one generation. A

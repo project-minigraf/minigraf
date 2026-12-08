@@ -1,0 +1,1 @@
+(query[:where(ne ?y)[(fz nil)? ][(fx nil )?y]])

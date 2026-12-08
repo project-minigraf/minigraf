@@ -8,10 +8,9 @@
 
 ## Overview
 
-The Minigraf Datalog tutorial will be delivered as a series of wiki pages (GitHub Wiki),
-driven by a single coherent real-world storyline. The storyline provides narrative scaffolding
-so readers encounter each language feature in a context they already understand emotionally —
-rather than in a contrived, isolated example.
+The Minigraf Datalog tutorial will be delivered as a series of GitHub Wiki pages.
+The pages follow one real-world storyline so readers meet each language feature
+in a familiar context rather than in an isolated example.
 
 The domain is **e-commerce order management**, chosen because:
 - Nearly every reader has placed an online order

@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?neFF:𧍱?c]  [?e ?ynnueF ?n] [(>=?n "d")]])

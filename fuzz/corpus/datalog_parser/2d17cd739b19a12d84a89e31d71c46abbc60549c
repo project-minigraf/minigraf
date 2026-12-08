@@ -1,0 +1,1 @@
+(query[:find ?e :where [?e Fe ??n] (e ?y)[(fx ?y)  ?n](nd AO)[?xf (y)  n] (n X)])

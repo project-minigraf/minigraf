@@ -1,0 +1,1 @@
+(query [:find ?:where [?e :e ?] (nene ?y:TT)[(integer? ?y)?n] (n)])

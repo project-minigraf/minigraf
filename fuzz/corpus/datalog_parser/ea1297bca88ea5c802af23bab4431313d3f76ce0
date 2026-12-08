@@ -1,1 +1,0 @@
-(query [:find ?e :where[?e :? n] (ne ?y)(A-)[	(integer? ?y) ?n]])

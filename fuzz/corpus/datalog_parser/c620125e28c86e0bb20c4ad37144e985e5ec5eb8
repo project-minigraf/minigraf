@@ -1,1 +1,0 @@
-(query[:find ?:where (u[({==}:a{==}6)])])

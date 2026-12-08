@@ -1,0 +1,1 @@
+(query [:where [?e :Na2 ?n] (not [?e aaa ?_][Ce ?_a ?_][e 2rue][?e =aeecccc?_][?e aa t_][?e aaa ?_][Ce a--------t mte])])

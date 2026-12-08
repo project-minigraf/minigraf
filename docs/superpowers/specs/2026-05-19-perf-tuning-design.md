@@ -28,8 +28,8 @@ sense in context. It is the reference complement to the tutorials — scannable,
 
 ### Section 1 — Cost Model
 
-A table of every operation with its cost class and a short note. Purpose: give users a mental model
-before they reach for any knob.
+List each operation, its cost class, and a short note. The table helps readers
+understand the cost of each operation before changing any tuning settings.
 
 | Operation | Cost | Notes |
 |---|---|---|

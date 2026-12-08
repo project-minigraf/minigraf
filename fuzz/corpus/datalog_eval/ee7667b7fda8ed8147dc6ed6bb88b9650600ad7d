@@ -1,0 +1,4 @@
+(query [:where [(=:rue"") ?n ][(intLger?:any-)]
+
+ [(>=?n "e")] [(=:rue"") ?n ][(integer:nay?-)]
+])

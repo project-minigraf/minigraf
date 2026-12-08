@@ -32,10 +32,9 @@ fn run_helper(helper: &Path, db: &Path, mode: &str) -> Output {
         .expect("run helper")
 }
 
-/// The helper must reject an unrecognized mode string rather than silently
-/// falling through to a plain open. Without this, a typo'd or unimplemented
-/// mode (like `open-unlocked` before it exists) is indistinguishable from
-/// `open` — exactly the false-green trap this guards against.
+/// The helper must reject an unknown mode. If a misspelled or unimplemented
+/// mode behaved like `open`, the test could pass without exercising the
+/// intended case.
 #[test]
 fn test_unrecognized_mode_fails_loudly_instead_of_falling_through() {
     let helper = helper_binary();
@@ -82,8 +81,9 @@ fn nfsv4_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Directory holding a loopback NFSv3 export mounted with `nolock` (no
-/// `lockd`), provisioned by the same workflow. `None` outside it.
+/// Directory of a manually mounted NFSv3 export using `nolock` (no `lockd`).
+/// Returns `None` when `MINIGRAF_NFS_TEST_DIR_V3_NOLOCK` is unset. The nightly
+/// workflow leaves it unset (#334), so the three nolock tests skip.
 fn nfsv3_nolock_dir() -> Option<PathBuf> {
     std::env::var("MINIGRAF_NFS_TEST_DIR_V3_NOLOCK")
         .ok()

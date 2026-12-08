@@ -1,2 +1,0 @@
-(query [:find ?e:with ?c:where[?e :color ?c] (not[?e :db/oz ?c] (i-:f ?e :where?? ? [oe])(q:t K[?eactive] i ?K[?e]-))]
-)

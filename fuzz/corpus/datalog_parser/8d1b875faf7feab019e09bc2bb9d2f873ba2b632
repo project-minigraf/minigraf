@@ -1,1 +1,0 @@
-(query [:where [?jj ?#{70.:db:od2il-rfam:db/valid-at 0. 1.""5"{:?0"}][?jjjj ??e ?W]])

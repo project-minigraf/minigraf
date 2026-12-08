@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :Nme ?n] (not [ro rom s?_HK_][?e:dactdb/vid-from s?_HK_][?e:db/valid-from scccccc?_][?e:db/valid-from s?_H_][?e:db/valid-fromrom s?_HK_][?e:db/valid-from s?ccA35ea_rue])])

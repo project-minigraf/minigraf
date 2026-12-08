@@ -1,0 +1,1 @@
+,(query [:find ?n :where [?e ?666 ?c] :order-by [?e ?X_?e ?lysnufn ?,umq]])

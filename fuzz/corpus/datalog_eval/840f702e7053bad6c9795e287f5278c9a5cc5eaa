@@ -1,0 +1,5 @@
+(query[ :where[(not-in?:a:o)](query [ :where [?ehO:oln?lr ?,] (or[?e?-  ?l2e ?])(qru:i[fyed ? _[?e :m()]])
+ (or[?e?3])  ?l2e ?])(qruCi[fyend ? _:where[?e :m()]:where[?e :m()]])
+ (or
+[?e?3  ?l2e ?])(qruCi[fyend ? _:where[?e :m()]])
+])

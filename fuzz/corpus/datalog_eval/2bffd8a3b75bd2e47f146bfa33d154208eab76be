@@ -1,0 +1,1 @@
+(query [:where [?g ?nu ?c] [?e ?RnueFF ?m] (not-join [?e] [?u D ?hec])])

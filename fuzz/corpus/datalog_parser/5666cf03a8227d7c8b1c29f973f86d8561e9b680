@@ -1,0 +1,1 @@
+(query [:where(ne ?y:Q)[(fx ?y)  ?l][(fx ?y)  ?n]])

@@ -1,0 +1,1 @@
+(query [:where [?e nia a][C a ?][*b/ _][?e a _][A aa ?_][e aa _][Cl a ?_][? aa:l?_][?e aa ?_]])

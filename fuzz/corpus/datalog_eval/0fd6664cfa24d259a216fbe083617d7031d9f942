@@ -1,0 +1,1 @@
+(query [:where[?e ?nm ?c]  [nil ?66 ?c]  [nil:?njn ?c][nil ?jn66 ?n] [(<?n "od")]])

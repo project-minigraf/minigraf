@@ -1,1 +1,0 @@
-(query [:where [?	ame n](or-join[?][/v:ue]A)])

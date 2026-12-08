@@ -1,1 +1,0 @@
-(query [:distinct:where [?e ?c ?]  [?m ?l1m ?n] [(>,?n "")?NNNNn] [(>,:ag"e")??gNNNN] [(>,:lini "e")?NNNNNNNNNNLN]])

@@ -1,0 +1,2 @@
+(query [:where [?or /C]:where [?or /C] (not(q<<uecr)) (not(q)) (not(q<<<<<<<qmquer)) (not(q<<CCCmquer)) (not(q<CC""""""""""uer)) (not(q<<<<<""mquer))]
+)

@@ -1,2 +1,0 @@
-(query [ :where [? lr ?c] (or[ea  ?l2e ?](query [:where (m$fnem$uq$uamoi-)]))(qru:i[a] [])
-])

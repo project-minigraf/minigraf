@@ -1,0 +1,1 @@
+(query [:where(quOO ?y:e):where(TTT)[(boolean? ?y)  ?n] (ndAATT)[(boolean? ?y)  ?n] (tru+00u+0TT)[(boolean? ?n) ?n][(fx ?y) ?n] ])

@@ -1,0 +1,1 @@
+(query [:find ?e :where  [$e ?Name ?n](not [?j bane tc][$u:db/valid-to ?][ 5tu:ba])])

@@ -1,1 +1,0 @@
-(query[:find ?e :where [? ?:m2] (not[?:d:E22])[?:?n:n](no[])])

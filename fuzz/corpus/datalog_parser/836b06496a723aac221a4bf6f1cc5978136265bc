@@ -1,0 +1,1 @@
+(query [:where[?e :e ?n] (ne ?y)[(fx ?y) ?n](ne ?y:T)[(fx :nal) ?n] [(integer? ?y)  ?n] (nX:x)])
