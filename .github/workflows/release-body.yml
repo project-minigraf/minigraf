@@ -1,0 +1,74 @@
+name: Release Body Preflight
+
+# The generated release workflow is tag-only (pr-run-mode = "skip").
+# This independent check measures the version declared by the checked-out crate.
+# Repeat after staging the final changelog and version bump.
+# A PR stacked onto release/* is intentionally excluded. Its parent PR to main
+# must pass this workflow after the changes are integrated, before tagging.
+on:
+  pull_request:
+    branches: ["main", "v[0-9]*"]
+  push:
+    branches: ["main", "v[0-9]*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Generated release body
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Test the preflight checker
+        run: python3 -B -m unittest discover -s .github/release -p 'test_release_body*.py' -v
+      - name: Verify the audited cargo-dist configuration
+        id: dist-version
+        shell: bash
+        run: |
+          version=$(python3 -B .github/release/check_release_body.py \
+            --check-dist-config dist-workspace.toml)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Install the pinned cargo-dist
+        shell: bash
+        env:
+          AUDITED_DIST_VERSION: ${{ steps.dist-version.outputs.version }}
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf \
+            "https://github.com/axodotdev/cargo-dist/releases/download/v${AUDITED_DIST_VERSION}/cargo-dist-installer.sh" | sh
+          "$HOME/.cargo/bin/dist" --version
+      - name: Determine the prospective release tag
+        id: version
+        shell: bash
+        run: |
+          cargo metadata --format-version=1 --no-deps > "$RUNNER_TEMP/release-body-cargo-metadata.json"
+          tag=$(jq -er '. as $workspace | .packages[] |
+            select(.manifest_path == ($workspace.workspace_root + "/Cargo.toml")) |
+            "v" + .version' "$RUNNER_TEMP/release-body-cargo-metadata.json")
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Check generated workflow freshness
+        run: |
+          "$HOME/.cargo/bin/dist" generate --mode ci --check
+      - name: Plan and check the release body
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # Run in the checkout; only output files go to RUNNER_TEMP.
+          # Planning performs no builds, hosting, release creation or publishing.
+          "$HOME/.cargo/bin/dist" plan --tag="$RELEASE_TAG" --output-format=json \
+            > "$RUNNER_TEMP/release-body-plan.json"
+          # The UTF-8 budget is project policy; GitHub reports a character limit.
+          # The environment cap is a backstop if that byte budget is raised.
+          python3 -B .github/release/check_release_body.py \
+            --manifest "$RUNNER_TEMP/release-body-plan.json" \
+            --expected-tag "$RELEASE_TAG" \
+            --audited-dist-config dist-workspace.toml \
+            --require-changelog \
+            --append-final-lf \
+            --max-utf8-bytes 125000 \
+            --max-env-bytes 131072
