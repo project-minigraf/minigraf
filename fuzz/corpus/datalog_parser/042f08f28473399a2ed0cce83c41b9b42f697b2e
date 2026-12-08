@@ -1,4 +1,0 @@
-(query [;:wit)
-:find (count ?e)(count ?e) ;th ?])
-:find (count ?e) ; (?])
-:find (count ?e) :where [?e:nae ?n]])

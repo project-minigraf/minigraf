@@ -1,0 +1,3 @@
+(query [:with ?e ?0:where [W:N ??](or-join[][:db/:meN ?](or-join[][:db/to/vald (f)])
+ir[d (fse [:?ru])])
+:fie [?e ?n]])

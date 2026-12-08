@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :Nme ?n] (not [c-from sid-from s?c?_][?e:db/valid-from s?_HK_][?e:dbfrom sccc??cccc_][?e:b/valid/valiom sccc?_][?e:db/valid-from s2_H_K_][?e:db/valid-from s?c?_][?e:db/valid-from s?_HK_][?e:db/valid-from _Hue])])

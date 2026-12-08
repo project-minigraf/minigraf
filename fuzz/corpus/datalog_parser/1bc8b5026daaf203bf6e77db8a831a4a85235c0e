@@ -1,0 +1,1 @@
+(query[:find ?e:where(pd ?e:0)(A:ureEfalse)(A3:ureSSSrn0)(A3:ureSSSerQ)])

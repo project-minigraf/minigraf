@@ -1,0 +1,4 @@
+(query [:find (nt ?e)
+:find (falsecoult ?e)
+:find (falsecoult ?e)n
+[na]])

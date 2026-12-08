@@ -1,0 +1,1 @@
+(query[ :where [?:N ?n]:where[?e :ne ?] (not[:e:d true])])

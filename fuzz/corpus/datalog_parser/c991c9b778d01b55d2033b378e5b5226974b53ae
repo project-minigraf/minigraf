@@ -1,0 +1,1 @@
+(query[:where[? 5e] (ne ?)[(tx ?y)](e ?)])

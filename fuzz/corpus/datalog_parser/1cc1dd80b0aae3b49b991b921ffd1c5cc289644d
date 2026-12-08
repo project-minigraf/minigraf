@@ -1,1 +1,0 @@
-(query[:find ?e  ?l :find ?e :where (not [?_?e :d true]):where (not [?_?e :d true]):where (nou):where (not [?_?e :d true]):where [?e :namg ?n] (not [?_?e :d true]):where (nou[ nzd])])

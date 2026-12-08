@@ -1,1 +1,0 @@
-(query [:where [?:nae ?,] :where [?:nad :z,] (n[? :b ?_A3])(not [ ?:b ?_?])[?e?0:db/vo ?_][?:db/valid-from ?e?_,] (not [? :0000001634824450b ?_?])[?:nae ?,] :where  (not [? :b ?_A7])(not [ ?:b ?_?])[?:nae ?,] :where [?:nad ?,] (not [? :0z00000valid-nnnnnnjjjjjjjjjjjjjjjjjjjjjdb/vqlid-f ?_][?:db/valid-from ?e?_][?:db/va8706112b ?_8_8])(notno2 [?])])

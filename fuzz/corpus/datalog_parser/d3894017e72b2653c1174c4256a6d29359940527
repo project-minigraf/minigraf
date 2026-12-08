@@ -1,0 +1,2 @@
+(query [:with ?:where [?	 :NXme ?n](ACd ?re 3e):find  ?e ?:where (not-join[](qr)[?e:dblid (query [:?rue])])
+:find (count  ?e) :where [?e:oae ?n]])

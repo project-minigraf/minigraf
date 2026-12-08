@@ -1,0 +1,3 @@
+(query [:with ? ?:where [?	 :N ?n](not-join[?ejj100jjyqjjjjjkjjjzjj ?d][?jj od ?e])
+,])
+,,

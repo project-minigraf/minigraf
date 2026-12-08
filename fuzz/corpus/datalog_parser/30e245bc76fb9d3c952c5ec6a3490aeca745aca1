@@ -1,2 +1,0 @@
-(query [:with ?e  ?e ?:where [?	 :me ?n](or-join[][?e:d ?_][Ce a ?_][?_ +(q)])
-:find (count ?e) :where [?e:e ?n]])

@@ -1,0 +1,3 @@
+(query [:where [?	 :Name ?n](not-join[?e][?:ed ?][(fx ?jje)])
+:find (co ?e) :where [?e:nae ?n],,])
+,,

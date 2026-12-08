@@ -1,0 +1,1 @@
+(query [:where[$e ?e ?nvv ](not [?CZ cid-ta ?][$e:db/valid-to ?_][0tracd-a ?_][$e:db/valid-to CCCCan])])

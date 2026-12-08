@@ -1,0 +1,3 @@
+(query [;
+:find  ?:where (not-join[? ??d ?Be ?]j)
+])

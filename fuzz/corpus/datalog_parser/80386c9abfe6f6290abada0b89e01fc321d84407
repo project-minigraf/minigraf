@@ -1,3 +1,0 @@
-(query [:with ?e  ?e ?:where [?	 :NXme ?n](ansac :w)
-:find  ?e ?:where [?	 :Name ?n](not-join[][?e:dbAlirom ?e?_][?:db/nnnnn???6i3 ?_][?:db/vd-from ?e?_][?:nnnnnnjjjj (query [0 000002e])])
-:find (count ?e) :where [?e:nae ?n]])

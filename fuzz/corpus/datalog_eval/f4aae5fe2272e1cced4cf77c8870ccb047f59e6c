@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e :lr ??e] [d:da trw] (not-join [?e] [Cact:atvtae ictrool?e_e]):where [?e :lor ??e] [d?:eva trw] (not-jgin [?e] [C:activetool?e_e])])

@@ -1,3 +1,0 @@
-(query [:where [?	 :m e?n](or-join[][?e:d ?](quef:i nd[where [? :nane] (alA[an])])
-[?_ +(q?yw[:?erue])])
-:find (count ?e) :where [?e:na ?n]])

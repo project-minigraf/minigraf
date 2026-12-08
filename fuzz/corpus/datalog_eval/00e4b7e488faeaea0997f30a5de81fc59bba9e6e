@@ -1,1 +1,0 @@
-(query [ :where [?mmmmmmmmmmmmme ?lu0ufa ?n]  [?:db/tx-countn ?c]  [?e ?lysnufn ?cc]  [?e ?ln ?c] (not-join [?lysnufn ?e ?lysnufn ]  [?e unufn ?c]  [?e e e])])

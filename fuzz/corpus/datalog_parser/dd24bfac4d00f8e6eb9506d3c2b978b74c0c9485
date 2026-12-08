@@ -1,1 +1,0 @@
-(query [:where [?e ?:nm ] (not[?e :n:E/e]):where [?d :?n:n] (not [?d ?e :where])])

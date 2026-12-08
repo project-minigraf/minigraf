@@ -1,0 +1,1 @@
+(query[ :where [?e 0n ] (A ?y)[(x ?y) ](e AA*)])

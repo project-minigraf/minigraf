@@ -1,1 +1,0 @@
-(query [:find ?e :where [e aMe ?n] (not [_ :ba trrue])[e a ?n] (not [_ :ba true]):where [?e :namg ?n] (not [:?e :bad ?_8eؑ߉])])

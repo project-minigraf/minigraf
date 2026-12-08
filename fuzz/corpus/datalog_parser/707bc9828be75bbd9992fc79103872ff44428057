@@ -1,0 +1,1 @@
+(query [:where  (or(no ?nTT ?te=?TT ?TTTT ?pr)(e>?) )[2t ?]])

@@ -1,0 +1,5 @@
+(query [:with ?  ?e ?:where [?	 :Name ?n](not-join[?e][?e:db/nalid (uer:y[? rue])])(count ?e) ;w
+:find  ?e ?:where [?	 :Name ?n](not-join[? ?e ][?llljJjj ??e/d ?e])
+:find  ?e ?:where [?	 :Name ?n](nottnt ?e) ;wrtr
+:find (count ?e) :where [?e:nae ?n],,])
+,,

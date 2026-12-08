@@ -1,1 +1,0 @@
-(query [:find ?e :where(r>nil>?e ?e66)(que>nil>>86)(e>nil> [fi])])

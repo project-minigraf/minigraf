@@ -1,1 +1,0 @@
-(query [:find ?e:where [e :Nae ?n] (not [eg ? "ee"][d ?"@ee"][gggg ? "e"][?0 ?e ue])])

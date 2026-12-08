@@ -1,0 +1,2 @@
+(query [:find ?e :where[?e :aealid-fnea ?_][?:db/vodil-ra  ?][?:db/vodil-ra ?_][?://en
+t ]])

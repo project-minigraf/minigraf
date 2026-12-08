@@ -1,1 +1,0 @@
-(query [:find ?e :where [? ?lynuFFFF ?c]  [?e ?F ?C] (not-join [?e] [?e :boiar ?c])])

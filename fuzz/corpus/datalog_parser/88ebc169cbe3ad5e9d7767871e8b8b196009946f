@@ -1,1 +1,0 @@
-(query[ :where [?e 1?n ] (ne ?y:T)[(/0 ?y)  ?] (d tAAI)[(/:nale1 ?y)  ?n] (nd X)])

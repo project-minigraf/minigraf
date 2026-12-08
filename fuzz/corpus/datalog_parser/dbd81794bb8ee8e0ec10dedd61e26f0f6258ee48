@@ -1,1 +1,0 @@
-(query [:where [?:nad :z,] (not [? :b ?_A5])(not [ ? ? ?])(nmt [ 0040870?_8_8])(qot [??_?])[?:nau ?,] :where [? ?:adn,] (noo [? :00])(no2 [?])])

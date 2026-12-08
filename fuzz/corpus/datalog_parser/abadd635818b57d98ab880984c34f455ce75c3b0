@@ -1,2 +1,0 @@
-(query [:with ?? :where  [?	 :Name n](not-join[]
-[jjjjjj / ?nw] (or(?Hn) )) he:n?[er e ]?n])

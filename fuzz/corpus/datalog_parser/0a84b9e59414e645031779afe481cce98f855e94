@@ -1,0 +1,1 @@
+(query [:find ?e  ?e :where [?eW:Name ?n] (not [?e aa ?_][?e 0n]):where  [?e :Nam nil?n] (not [?e aa ?_][?e aaa ?_][?e act eeeeeeerue])  [?e :Name ?nvvvvv] (not [?e :baa :0nal][?e a ?_enoterue]):where  [?e :Name ?nrvvvv] (not [?e :bann true][?e aaiye geueue])])

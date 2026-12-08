@@ -1,2 +1,0 @@
-(query [ :where(or[?_?e?_  ?wr[?e :m()]])
-])

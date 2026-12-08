@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e ?lqfn ?k]  [?e ?l:?c] (not-join [ ][(u"e") ?c])])

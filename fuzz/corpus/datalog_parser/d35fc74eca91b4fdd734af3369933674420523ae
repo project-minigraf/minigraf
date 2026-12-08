@@ -1,1 +1,0 @@
-(query [:where(d ?r 0)])

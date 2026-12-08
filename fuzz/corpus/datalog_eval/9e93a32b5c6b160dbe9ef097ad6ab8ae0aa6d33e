@@ -1,0 +1,2 @@
+(rule[(rule)(qfulYBBqqq?e :e[ :where [?e :color ?c] (not-join [?e:Fatue])])
+ [?e :color ?c] (not-join [?e] [?e ?ccid:Fatue])])

@@ -1,3 +1,0 @@
-(query [:where [?	 :Name ?n](not-join[]
-[?e :name ccccc?_][?e aa ?_][?e aaa ?_][CeCe a ?_][u :name ?nccccccccccccc?_][?e aa ?_][?e aaa ?_][CeCe a ?_][?e accvalid (q?ry i[:?erue])])
-:find (count ?e) :where [?e:nae ?n]])

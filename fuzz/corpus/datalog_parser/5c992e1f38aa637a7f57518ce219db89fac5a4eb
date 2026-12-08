@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :me ?n] (nD[:d true]):where [?e :cm n] (or [?e :ne True]):where [eN:OOOe ?n] (n:e [e true])])

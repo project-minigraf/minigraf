@@ -1,0 +1,1 @@
+(query[:where [?e :f "f"][:2 ?_"A"][1 ?_ne co]])

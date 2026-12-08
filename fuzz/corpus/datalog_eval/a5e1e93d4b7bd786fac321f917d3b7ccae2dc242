@@ -1,1 +1,0 @@
-(query [:find ?n :where [?e ?nmjFOEEEEqfn ?k?n] [(nil? "e") ?n] [(>=?n "0e")]])

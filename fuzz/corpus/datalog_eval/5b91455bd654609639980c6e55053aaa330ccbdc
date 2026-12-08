@@ -1,2 +1,0 @@
-(query [:find ?with ?c:where(not[?e :coloz ?c]NNNNNN)]
-)

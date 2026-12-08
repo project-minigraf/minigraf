@@ -1,1 +1,0 @@
-(query [:with ?:where  [?:Name ?n](not-join[] [(fx?_ ?y) ?n](A?nAnnd$n)[([?erue])])[nn]])

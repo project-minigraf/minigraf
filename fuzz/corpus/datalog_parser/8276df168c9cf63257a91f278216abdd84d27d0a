@@ -1,0 +1,1 @@
+(query [:find ? :where [?e me ?] (not [?e :an?de e?e])[Ee a  _][?e?e aaa _][Ee a0 _][-2 aaaaa e_] (t [e])])

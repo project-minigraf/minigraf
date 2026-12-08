@@ -1,2 +1,0 @@
-(query [:where[? :ebo ?aool][(-:w:wi)]:where(query [:where[? :ebo ?aool][(-:w:wi)]:where[?][(-:w:si)]:where[? :ebo n?][(-:w:wi)]])
-[? :ebo ?oean?][(-:w:si)]:where[? :ebo ?olean?][(-:w:wi)]])

@@ -1,1 +1,0 @@
-(query [:where [?e :N ?n] (not [?e aa ?_][He a ?e][HH a e])])

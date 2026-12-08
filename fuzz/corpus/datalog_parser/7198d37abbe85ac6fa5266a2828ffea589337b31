@@ -1,8 +1,0 @@
-(query [:with ?e  ?e:find ??e ?:where [?	 :Name ?n](not-join[?_][?e:db/nalid (query [:?rue])])
-:find (count ?e)  ?:where [?	 :Name ?n](not-join[?_][?e:db/nalid (qur:?[ue])])
-:find (count ?e) ;wry [
-:find ??e ?:where [?	 :Name ?n](not-join[?_][?e:db/nalid (query [:?rue])])
-:find (count ?e) ;wr$ ry [:le ;whe?erue])])
-:find ??e ?:where [?	 :Name ?n](not-join[?_][?e:db/nalid (quer:?[ue])])
-:find (count ?e) ;wry [y [y [:wi[:?erue])][)
-:find (count ?e) :where [AAAAQcmet?e:nae ?n]])

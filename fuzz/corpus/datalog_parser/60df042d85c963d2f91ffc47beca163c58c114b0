@@ -1,3 +1,0 @@
-(query [:find   ?:where [?	 :Name ?n](not-join[](q-==ry [:whera])[?e:id (query)])
-:find (count ?e );ind (c)we])])
-:find (count ?e) :where [?e:nae ?n]])

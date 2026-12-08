@@ -1,2 +1,0 @@
-(query [ :where [?ehO:or ?c] (or[_:where[?$eA ]])
-])

@@ -1,0 +1,1 @@
+(query [:where (nmt?[/:bafsaceerue]):where  [$e ?Name ?nv ](not [?j :bna ?_][$e:db/valid-to ?_][$2?a ?_][$e:db/valid-to _][$e:db/valid-to ?_][ 0tra ?_][$e:db/valid-to CCCCan])])

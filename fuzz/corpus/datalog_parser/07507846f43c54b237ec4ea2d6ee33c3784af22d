@@ -1,1 +1,0 @@
-(query [:where[$e ?e ?nvv ](not [?j :bnne t][CeCZ cid-ta ?][$e:db/valid-to ?_][ 0tracid-a ?_][$e:db/valid-to CCCCan])])

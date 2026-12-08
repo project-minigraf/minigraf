@@ -1,1 +1,0 @@
-(query [:where (or [?e b true]):where(or [?e E t])[?NNNN :OOOO ?n] (n:w [e:Nue])])

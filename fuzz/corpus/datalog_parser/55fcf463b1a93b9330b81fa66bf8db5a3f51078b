@@ -1,0 +1,5 @@
+(query [:with ?e  ?e ?:where [?	?iName ?n](tran[][?b])
+:find (count ?)
+:find (count ?e) ;
+:find (count ?e)
+:find (count ?) :where [?e:nAq ?n]])

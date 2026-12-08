@@ -1,2 +1,0 @@
-(query [:with ?e  ?e ?:where [?:Name ?n](or-join[][?e:b/alid (m-qu)])
-:find(count ?e) :where [?e:ne ?n]])

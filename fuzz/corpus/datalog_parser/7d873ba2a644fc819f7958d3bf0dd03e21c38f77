@@ -1,0 +1,1 @@
+(query [:where(AC :a߉)(qA ?y:e)[(fx ?y) ?n][(Hx ?y) ?nn][(x ?y) ?n] ])

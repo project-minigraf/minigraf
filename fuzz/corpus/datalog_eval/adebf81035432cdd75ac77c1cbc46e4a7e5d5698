@@ -1,1 +1,0 @@
-(query [:find ?n :where [?e ?n150e ?n] [(<? "e")]  [?e?e Fynn59754951e ?n] [(<?s "e")]   [(<?s "e")]  [?n]])

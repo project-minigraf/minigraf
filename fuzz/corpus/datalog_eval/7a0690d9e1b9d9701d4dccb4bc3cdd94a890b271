@@ -1,0 +1,1 @@
+(query [:with ?n :where [?e ?nmjFqfn ?c]:find ?n :where [?e ?nmjFqfn ?c]:find ?n ?n :where [?e ?n c]:find ?n :where [?e ?nmjFqFFFEEEEEn334e ?n] ])

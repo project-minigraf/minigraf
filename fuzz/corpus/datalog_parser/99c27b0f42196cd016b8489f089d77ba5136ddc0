@@ -1,0 +1,2 @@
+(query [:where[?	 :me n](not-join
+[] (3?e)t ?)0 ])

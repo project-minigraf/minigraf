@@ -1,0 +1,1 @@
+(query [ :where [?e 	?dl"m"][:/4:db/valid-at"e"][4 ?en ?y]])

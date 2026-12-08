@@ -1,0 +1,1 @@
+(query[:where [?:J? m](not [?efalse:b hba])])

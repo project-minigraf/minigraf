@@ -1,1 +1,0 @@
-(query [:where [? :n ?] (or(e:e)(A:w)(n:/) )])
