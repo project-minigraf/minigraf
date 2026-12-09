@@ -388,13 +388,10 @@ impl DatalogExecutor {
             )?;
         }
         check_clauses(&query, &functions)?;
-        let snapshot = self.read_snapshot()?.with_work(work)?;
-        let stream = crate::query::engine::open(
-            snapshot.clone(),
-            plan,
-            functions,
-            self.memory_limit(&query)?,
-        )?;
+        let mut snapshot = self.read_snapshot()?;
+        snapshot.set_work(work)?;
+        let stream =
+            crate::query::engine::open(snapshot, plan, functions, self.memory_limit(&query)?)?;
         #[cfg(test)]
         crate::query::engine::RUNS.with(|r| r.set(r.get() + 1));
         Ok(Answer::Stream(Box::new(stream)))
@@ -446,7 +443,8 @@ impl DatalogExecutor {
             max_derived_facts: self.derived_limit(query)?,
             query_memory: self.memory_limit(query)?,
         };
-        let snapshot = self.read_snapshot()?.with_work(work)?;
+        let mut snapshot = self.read_snapshot()?;
+        snapshot.set_work(work)?;
         // The keywords the query's rule calls name as entities (#721).
         let keywords: Vec<String> = query
             .where_clauses
@@ -465,7 +463,7 @@ impl DatalogExecutor {
         names.extend(plan.predicates.iter().cloned());
         let open = |plan| -> Result<crate::query::engine::Stream> {
             let stream = crate::query::engine::open_rules(
-                snapshot.clone(),
+                snapshot,
                 plan,
                 &seeds,
                 &keywords,

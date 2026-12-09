@@ -850,7 +850,7 @@ pub struct DatalogUpdate {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum DatalogCommand {
-    Update(DatalogUpdate),
+    Update(Box<DatalogUpdate>),
     /// Execute a query
     Query(DatalogQuery),
     /// Define a rule

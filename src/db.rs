@@ -2099,7 +2099,7 @@ impl TxState {
         let cmd = parse_datalog_command(input)?;
 
         match cmd {
-            DatalogCommand::Update(update) => self.execute_update(ctx, inner, update, None),
+            DatalogCommand::Update(update) => self.execute_update(ctx, inner, *update, None),
             DatalogCommand::Transact(_) | DatalogCommand::Retract(_) => {
                 Err(err_coded!(ErrorCode::Api002))
             }
@@ -2130,7 +2130,7 @@ impl TxState {
         use crate::query::datalog::prepared::{substitute, validate_no_attribute_slots};
         match parse_datalog_command(input)? {
             DatalogCommand::Update(update) => {
-                self.execute_update(ctx, inner, update, Some(bindings))
+                self.execute_update(ctx, inner, *update, Some(bindings))
             }
             DatalogCommand::Query(query) => {
                 check_overrides(&query, &inner.options.allow_overrides)?;

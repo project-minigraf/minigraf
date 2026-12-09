@@ -357,6 +357,7 @@ impl Join {
         ctx: &mut Ctx<'_>,
     ) -> Result<bool> {
         let skip = (!by_value).then_some(probed);
+        let ref_only = matches!(self.kind, JoinKind::ProbeValue { ref_only: true, .. });
         while out.len < BATCH_ROWS {
             if let Some(o) = p.rows.get(p.at) {
                 let matched = p
@@ -387,7 +388,7 @@ impl Join {
                 } else if by_value {
                     match self.keys.get(probed).and_then(|k| o.get(k.outer)) {
                         Some(cell) => {
-                            if !self.inner.probe_value(cell, ctx)? {
+                            if !self.inner.probe_value(cell, ref_only, ctx)? {
                                 self.fallback = Some(p.rows.split_off(p.at));
                                 return Ok(true);
                             }
@@ -578,14 +579,21 @@ impl Operator for Join {
 
 /// The rows of `batch`.
 fn rows(batch: &Batch, ctx: &Ctx<'_>) -> Result<Vec<Row>> {
-    (0..batch.len)
-        .map(|i| {
-            ctx.examine("examined_join_input")?;
-            Ok(batch
-                .cols
-                .iter()
-                .filter_map(|c| c.get(i).cloned())
-                .collect())
-        })
-        .collect()
+    let row = |i| {
+        batch
+            .cols
+            .iter()
+            .filter_map(|c| c.get(i).cloned())
+            .collect()
+    };
+    if ctx.snapshot.work.is_none() {
+        Ok((0..batch.len).map(row).collect())
+    } else {
+        (0..batch.len)
+            .map(|i| {
+                ctx.examine("examined_join_input")?;
+                Ok(row(i))
+            })
+            .collect()
+    }
 }

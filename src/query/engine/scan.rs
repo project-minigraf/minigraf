@@ -205,7 +205,12 @@ impl Scan {
     /// hold every match. `false`, and nothing to read, when the scan cannot
     /// find them: `cell` is an entity no keyword the query met names, and
     /// the attribute has committed keyword values, any of which may name it.
-    pub(crate) fn probe_value(&mut self, cell: &Cell, ctx: &mut Ctx<'_>) -> Result<bool> {
+    pub(crate) fn probe_value(
+        &mut self,
+        cell: &Cell,
+        ref_only: bool,
+        ctx: &mut Ctx<'_>,
+    ) -> Result<bool> {
         self.probe = None;
         self.value_key = None;
         self.state = State::Done;
@@ -228,7 +233,23 @@ impl Scan {
             _ => None,
         };
         let pending_keywords = self.values.as_ref().is_some_and(|v| v.keywords);
-        let Some(candidates) = candidates(cell, a, pending_keywords, ctx)? else {
+        let candidates = if ref_only {
+            let entity = match cell {
+                Cell::Eid(e) => Some(*e),
+                Cell::Iid(i) => Some(ctx.ids.keyword_eid(ctx.keys, *i)?),
+                _ => None,
+            };
+            Some(
+                entity
+                    .map(|e| ctx.ids.uuid(ctx.keys, e).map(Value::Ref))
+                    .transpose()?
+                    .into_iter()
+                    .collect(),
+            )
+        } else {
+            candidates(cell, a, pending_keywords, ctx)?
+        };
+        let Some(candidates) = candidates else {
             return Ok(false);
         };
         let mut ranges = Vec::new();

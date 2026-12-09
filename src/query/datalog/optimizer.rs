@@ -313,21 +313,17 @@ fn type_predicate_vars(expr: &Expr) -> Vec<String> {
     }
 }
 
-pub(crate) fn representative_vars(clauses: &[WhereClause]) -> std::collections::HashSet<String> {
-    clauses
-        .iter()
-        .flat_map(|clause| match clause {
-            WhereClause::Expr { expr, .. } => type_predicate_vars(expr),
-            WhereClause::Not(body) | WhereClause::NotJoin { clauses: body, .. } => {
-                representative_vars(body).into_iter().collect()
-            }
-            WhereClause::Or(branches) | WhereClause::OrJoin { branches, .. } => branches
-                .iter()
-                .flat_map(|b| representative_vars(b))
-                .collect(),
-            _ => Vec::new(),
-        })
-        .collect()
+pub(crate) fn observes_types(clauses: &[WhereClause], variable: &impl Fn(&str) -> bool) -> bool {
+    clauses.iter().any(|clause| match clause {
+        WhereClause::Expr { expr, .. } => type_predicate_vars(expr).iter().any(|v| variable(v)),
+        WhereClause::Not(body) | WhereClause::NotJoin { clauses: body, .. } => {
+            observes_types(body, variable)
+        }
+        WhereClause::Or(branches) | WhereClause::OrJoin { branches, .. } => {
+            branches.iter().any(|b| observes_types(b, variable))
+        }
+        _ => false,
+    })
 }
 
 fn plan_ordered(

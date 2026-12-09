@@ -1157,7 +1157,7 @@ mod update_tests {
     fn update(sections: &str) -> DatalogUpdate {
         let input = format!("(update [:where [?e :a ?v] :assert [[?e :b ?v]] {sections}])");
         match parse_datalog_command(&input).unwrap() {
-            DatalogCommand::Update(update) => update,
+            DatalogCommand::Update(update) => *update,
             _ => panic!("expected update"),
         }
     }

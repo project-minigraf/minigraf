@@ -1,6 +1,8 @@
 use super::*;
 use crate::storage::fault::{self, Fault};
 
+mod cascade;
+
 const ALL: &str = "(query [:find ?e ?a ?v :where [?e ?a ?v] :any-valid-time])";
 const UPDATE: &str = "(update [:where [?e :a ?v] :retract [[?e :a ?v]] :assert [[?e :b ?v] [?e :link #uuid \"00000000-0000-0000-0000-000000000007\"]] :max-work 1000 :max-writes 5])";
 
@@ -426,27 +428,24 @@ fn update_setup_probes_are_bounded() {
     let long = "long".repeat(32);
     db.execute(&format!("(transact [[:e :a \"{long}\"]])"))
         .unwrap();
-    let snapshot = db
-        .snapshot()
-        .unwrap()
-        .with_work(Some(Arc::new(crate::query::work::Work::new(0))))
+    let mut snapshot = db.snapshot().unwrap();
+    snapshot
+        .set_work(Some(Arc::new(crate::query::work::Work::new(0))))
         .unwrap();
     assert!(snapshot.pending_attribute_count(":a", None, 1).is_err());
     db.checkpoint().unwrap();
-    let snapshot = db
-        .snapshot()
-        .unwrap()
-        .with_work(Some(Arc::new(crate::query::work::Work::new(0))))
+    let mut snapshot = db.snapshot().unwrap();
+    snapshot
+        .set_work(Some(Arc::new(crate::query::work::Work::new(0))))
         .unwrap();
     let keys = snapshot.committed.as_ref().unwrap().key_source().unwrap();
     assert!(
         keys.any_key(crate::storage::keys::Index::Eavt, &[])
             .is_err()
     );
-    let snapshot = db
-        .snapshot()
-        .unwrap()
-        .with_work(Some(Arc::new(crate::query::work::Work::new(0))))
+    let mut snapshot = db.snapshot().unwrap();
+    snapshot
+        .set_work(Some(Arc::new(crate::query::work::Work::new(0))))
         .unwrap();
     let keys = snapshot.committed.as_ref().unwrap().key_source().unwrap();
     assert!(keys.long_value_ref(&long).is_err());

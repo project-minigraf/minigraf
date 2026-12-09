@@ -43,7 +43,7 @@ pub(super) fn parse_update(elements: &[EdnValue]) -> Result<DatalogCommand> {
         &mut update.query,
         update.assertions.iter().chain(&update.retractions),
     )?;
-    Ok(DatalogCommand::Update(update))
+    Ok(DatalogCommand::Update(Box::new(update)))
 }
 
 fn read_section(

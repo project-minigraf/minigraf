@@ -661,6 +661,7 @@ fn value_probe_runtime_fallback_preserves_order_only_when_it_streams_the_outer()
             })
             .expect("value probe");
         join.kind = JoinKind::ProbeValue {
+            ref_only: false,
             key: match join.kind {
                 JoinKind::ProbeValue { key, .. } => key,
                 _ => panic!("probe"),

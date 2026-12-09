@@ -10,7 +10,7 @@ use crate::storage::index::{Indexes, encode_value};
 use crate::storage::pins::{GenerationPin, Pins};
 use anyhow::Result;
 pub(crate) use staged::{StagedIndexes, StagedStore};
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::collections::HashSet;
 use std::sync::Arc;
 // Only this bounded unit-test build uses a controlled scheduler (#760).
@@ -289,20 +289,26 @@ impl<'a> PendingView<'a> {
         from: std::ops::Bound<&crate::storage::index::EavtKey>,
         scan: crate::storage::Scan<'b>,
     ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::EavtKey>, usize)>> + 'b {
-        let range = (from, std::ops::Bound::Unbounded);
         let staged = self.staged.map(|s| s.eavt(from, scan, self.work));
-        let pending = self
-            .p
+        merged(self.len, self.pending_eavt(from, scan), staged, self.work)
+    }
+
+    #[inline]
+    fn pending_eavt<'b>(
+        &'b self,
+        from: std::ops::Bound<&crate::storage::index::EavtKey>,
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = (&'b crate::storage::index::EavtKey, &'b usize)> + use<'a, 'b> {
+        self.p
             .indexes
             .eavt
-            .range(range)
+            .range((from, std::ops::Bound::Unbounded))
             .take_while(move |(k, _)| match scan {
                 crate::storage::Scan::All => true,
                 crate::storage::Scan::Entity(e) => k.entity == *e,
                 crate::storage::Scan::EntityAttribute(e, a) => k.entity == *e && k.attribute == a,
                 crate::storage::Scan::Attribute(a) => k.attribute == a,
-            });
-        merged(self.len, pending, staged, self.work)
+            })
     }
 
     /// [`Self::eavt`] for AEVT.
@@ -311,19 +317,43 @@ impl<'a> PendingView<'a> {
         from: std::ops::Bound<&crate::storage::index::AevtKey>,
         scan: crate::storage::Scan<'b>,
     ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::AevtKey>, usize)>> + 'b {
-        let range = (from, std::ops::Bound::Unbounded);
         let staged = self.staged.map(|s| s.aevt(from, scan, self.work));
-        let pending = self
-            .p
+        merged(self.len, self.pending_aevt(from, scan), staged, self.work)
+    }
+
+    #[inline]
+    fn pending_aevt<'b>(
+        &'b self,
+        from: std::ops::Bound<&crate::storage::index::AevtKey>,
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = (&'b crate::storage::index::AevtKey, &'b usize)> + use<'a, 'b> {
+        self.p
             .indexes
             .aevt
-            .range(range)
+            .range((from, std::ops::Bound::Unbounded))
             .take_while(move |(k, _)| match scan {
                 crate::storage::Scan::Attribute(a) => k.attribute == a,
                 _ => true,
-            });
-        merged(self.len, pending, staged, self.work)
+            })
     }
+}
+
+fn pending_entries<'a, const COUNTED: bool, K: 'a>(
+    len: usize,
+    pending: impl Iterator<Item = (&'a K, &'a usize)>,
+    work: Option<&'a crate::query::work::Work>,
+) -> impl Iterator<Item = Result<(&'a K, usize)>> {
+    pending
+        .map(move |(k, &pos)| {
+            #[cfg(any(test, feature = "test-hooks"))]
+            crate::incoming::enumerated_many(1);
+            if COUNTED {
+                crate::query::work::charge(work)?;
+                crate::query::engine::work_event(work, "examined_pending_index");
+            }
+            Ok((k, pos))
+        })
+        .filter(move |r| r.as_ref().map_or(true, |(_, pos)| *pos < len))
 }
 
 /// Merge one index of the pending store (positions below `len` only) and of
@@ -334,15 +364,8 @@ fn merged<'a, K: Ord + Clone + 'a>(
     staged: Option<impl Iterator<Item = Result<(K, usize)>>>,
     work: Option<&'a crate::query::work::Work>,
 ) -> impl Iterator<Item = Result<(Cow<'a, K>, usize)>> {
-    #[cfg(any(test, feature = "test-hooks"))]
-    let pending = pending.inspect(|_| crate::incoming::enumerated_many(1));
-    let mut a = pending
-        .map(move |(k, &pos)| {
-            crate::query::work::charge(work)?;
-            crate::query::engine::work_event(work, "examined_pending_index");
-            Ok((Cow::Borrowed(k), pos))
-        })
-        .filter(move |r| r.as_ref().map_or(true, |(_, pos)| *pos < len))
+    let mut a = pending_entries::<true, _>(len, pending, work)
+        .map(|entry| entry.map(|(k, pos)| (Cow::Borrowed(k), pos)))
         .peekable();
     let mut b = staged
         .into_iter()
@@ -377,12 +400,14 @@ impl std::fmt::Debug for Snapshot {
 }
 
 impl Snapshot {
-    pub(crate) fn with_work(mut self, work: Option<Arc<crate::query::work::Work>>) -> Result<Self> {
-        if let (Some(reader), Some(work)) = (&self.committed, &work) {
+    pub(crate) fn set_work(&mut self, work: Option<Arc<crate::query::work::Work>>) -> Result<()> {
+        if let Some(work) = &work
+            && let Some(reader) = &self.committed
+        {
             self.committed = Some(reader.with_work(work.clone())?);
         }
         self.work = work;
-        Ok(self)
+        Ok(())
     }
 
     /// The number of pending facts in the snapshot, staged ones included.
@@ -639,6 +664,9 @@ impl Snapshot {
         scan: crate::storage::Scan<'_>,
         bound: &TxBound,
     ) -> Result<Vec<Fact>> {
+        if self.pending_len() == 0 {
+            return Ok(Vec::new());
+        }
         let p = self.read_pending()?;
         let mut facts = Vec::new();
         pending_facts_of_scan(&self.view(&p), scan, bound, &mut facts)?;
@@ -665,6 +693,10 @@ impl Snapshot {
         use crate::storage::Scan;
         use crate::storage::index::{AevtKey, EavtKey};
         use std::ops::Bound::{Excluded, Included};
+        if self.pending_len() == 0 {
+            *resume = None;
+            return Ok(false);
+        }
         let p = self.read_pending()?;
         let view = self.view(&p);
         let walk = RunWalk {
@@ -678,13 +710,15 @@ impl Snapshot {
                     Some(PendingResume::Aevt(k)) => Excluded(k),
                     _ => Included(AevtKey::attribute_start(attribute)),
                 };
-                walk.run(
-                    view.aevt(from.as_ref(), scan),
-                    |k| k.attribute == attribute,
-                    |k| (&k.entity, k.attribute.as_str()),
-                    out,
-                )?
-                .map(PendingResume::Aevt)
+                fn run_of(k: &AevtKey) -> (&EntityId, &str) {
+                    (&k.entity, k.attribute.as_str())
+                }
+                let stopped = if view.staged.is_none() {
+                    walk.pending(view.pending_aevt(from.as_ref(), scan), run_of, out)?
+                } else {
+                    walk.run::<true, _, _>(view.aevt(from.as_ref(), scan), run_of, out)?
+                };
+                stopped.map(PendingResume::Aevt)
             }
             Scan::All | Scan::Entity(_) | Scan::EntityAttribute(..) => {
                 let start = match scan {
@@ -696,17 +730,15 @@ impl Snapshot {
                     Some(PendingResume::Eavt(k)) => Excluded(k),
                     _ => Included(start),
                 };
-                walk.run(
-                    view.eavt(from.as_ref(), scan),
-                    |k| match scan {
-                        Scan::Entity(e) => k.entity == *e,
-                        Scan::EntityAttribute(e, a) => k.entity == *e && k.attribute == a,
-                        _ => true,
-                    },
-                    |k| (&k.entity, k.attribute.as_str()),
-                    out,
-                )?
-                .map(PendingResume::Eavt)
+                fn run_of(k: &EavtKey) -> (&EntityId, &str) {
+                    (&k.entity, k.attribute.as_str())
+                }
+                let stopped = if view.staged.is_none() {
+                    walk.pending(view.pending_eavt(from.as_ref(), scan), run_of, out)?
+                } else {
+                    walk.run::<true, _, _>(view.eavt(from.as_ref(), scan), run_of, out)?
+                };
+                stopped.map(PendingResume::Eavt)
             }
         };
         let more = stopped.is_some();
@@ -723,40 +755,65 @@ struct RunWalk<'a> {
 }
 
 impl<'a> RunWalk<'a> {
-    /// Walk `entries` while `in_range`, deciding each `(entity, attribute)` run
-    /// (`run_of`) with [`net_asserted_facts`]. Returns the last key of the
-    /// last run when it stopped early, `None` when the range is done.
-    fn run<K: Clone + 'a>(
+    fn pending<K: Clone + 'a>(
         &self,
-        entries: impl Iterator<Item = Result<(Cow<'a, K>, usize)>>,
-        in_range: impl Fn(&K) -> bool,
+        entries: impl Iterator<Item = (&'a K, &'a usize)>,
         run_of: impl Fn(&K) -> (&EntityId, &str),
         out: &mut Vec<Fact>,
     ) -> Result<Option<K>> {
+        if self.view.work.is_some() {
+            self.run::<true, _, _>(
+                pending_entries::<true, _>(self.view.len, entries, self.view.work),
+                run_of,
+                out,
+            )
+        } else {
+            self.run::<false, _, _>(
+                pending_entries::<false, _>(self.view.len, entries, None),
+                run_of,
+                out,
+            )
+        }
+    }
+
+    /// Walk the range's `entries`, deciding each `(entity, attribute)` run
+    /// (`run_of`) with [`net_asserted_facts`]. Returns the last key of the
+    /// last run when it stopped early, `None` when the range is done.
+    #[inline(never)]
+    fn run<const COUNTED: bool, K: Clone + 'a, E: Borrow<K> + Clone>(
+        &self,
+        entries: impl Iterator<Item = Result<(E, usize)>>,
+        run_of: impl Fn(&K) -> (&EntityId, &str),
+        out: &mut Vec<Fact>,
+    ) -> Result<Option<K>> {
+        debug_assert!(COUNTED || (self.view.staged.is_none() && self.view.work.is_none()));
         let mut run: Vec<Fact> = Vec::new();
-        let mut first: Option<Cow<'a, K>> = None;
-        let mut last: Option<Cow<'a, K>> = None;
+        let mut first: Option<E> = None;
+        let mut last: Option<E> = None;
         let mut emitted = 0usize;
         for entry in entries {
             let (k, pos) = entry?;
-            if !in_range(&k) {
-                break;
-            }
             if let (Some(f), Some(l)) = (first.as_ref(), last.as_ref())
-                && run_of(f) != run_of(&k)
+                && run_of(f.borrow()) != run_of(k.borrow())
             {
                 emitted += flush_run(&mut run, out);
                 if emitted >= self.max {
-                    return Ok(Some(l.as_ref().clone()));
+                    return Ok(Some(l.borrow().clone()));
                 }
                 first = None;
             }
             first.get_or_insert_with(|| k.clone());
             last = Some(k);
-            let f = self.view.fact(pos)?;
+            let f = if COUNTED {
+                self.view.fact(pos)?
+            } else {
+                pending_fact(self.view.p, pos)?
+            };
             if self.bound.keeps_fact(&f) {
                 run.push(f);
-                crate::query::engine::temporary(self.view.work, "temporary_history", run.len());
+                if COUNTED {
+                    crate::query::engine::temporary(self.view.work, "temporary_history", run.len());
+                }
             }
         }
         flush_run(&mut run, out);
@@ -1204,6 +1261,13 @@ pub(crate) fn filter_facts_as_of(facts: Vec<Fact>, as_of: &AsOf) -> Vec<Fact> {
 /// once per window; a duplicate retraction leaves the max unchanged).
 pub(crate) fn net_asserted_facts(facts: Vec<Fact>) -> Vec<Fact> {
     use std::collections::{HashMap, HashSet};
+
+    if facts.len() <= 1 {
+        return facts
+            .into_iter()
+            .filter(|f| f.asserted && f.tx_count > 0)
+            .collect();
+    }
 
     type EavKey<'a> = (&'a EntityId, &'a str, &'a [u8]);
     type WindowKey<'a> = (&'a EntityId, &'a str, &'a [u8], i64, i64);

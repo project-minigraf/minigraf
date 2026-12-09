@@ -17,6 +17,7 @@ impl Work {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn charge(&self) -> Result<()> {
         self.check()?;
         let used = self.used.load(Ordering::Relaxed);

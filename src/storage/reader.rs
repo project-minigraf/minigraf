@@ -185,15 +185,17 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
         let mut dead = false;
         let mut skipped = 0usize;
         loop {
-            if !cursor
-                .peek_ref()?
-                .is_some_and(|(k, _)| k.starts_with(prefix))
-            {
-                group.flush(visit)?;
-                return Ok(None);
+            if let Some(work) = self.work.as_deref() {
+                if !cursor
+                    .peek_ref()?
+                    .is_some_and(|(k, _)| k.starts_with(prefix))
+                {
+                    group.flush(visit)?;
+                    return Ok(None);
+                }
+                work.charge()?;
+                crate::query::engine::work_event(Some(work), "examined_committed");
             }
-            crate::query::work::charge(self.work.as_deref())?;
-            crate::query::engine::work_event(self.work.as_deref(), "examined_committed");
             let step = match cursor.next_ref()? {
                 Some((k, _)) if k.starts_with(prefix) => {
                     crate::incoming::enumerated();
