@@ -15,7 +15,7 @@ mod filter;
 mod ids;
 mod join;
 mod limit;
-mod meter;
+pub(crate) mod meter;
 mod order;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod order_tests;
@@ -147,9 +147,6 @@ pub(crate) struct Stream {
     /// user function runs, and a function registered later is not seen.
     functions: Arc<FunctionRegistry>,
     root: Box<dyn Operator>,
-    /// The bytes the query's holders count (#549); each holder keeps its
-    /// own reference, so the stream keeps one for tests only.
-    #[cfg(any(test, feature = "test-hooks"))]
     meter: Arc<Meter>,
     /// The column of each `:find` element in the root's rows.
     find: Vec<usize>,
@@ -316,7 +313,6 @@ fn stream(
         ids,
         functions,
         root,
-        #[cfg(any(test, feature = "test-hooks"))]
         meter,
         find,
         vars,
@@ -471,7 +467,6 @@ impl Stream {
     }
 
     /// The query's meter.
-    #[cfg(test)]
     pub(crate) fn meter(&self) -> &Arc<Meter> {
         &self.meter
     }

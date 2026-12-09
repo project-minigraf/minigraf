@@ -194,6 +194,11 @@ pub(crate) enum ErrorCode {
     Qry013,
     Qry014,
     Qry015,
+    Qry016,
+    Qry017,
+    Qry018,
+    Qry019,
+    Qry020,
     Int000,
     Stg001,
     Stg002,
@@ -287,6 +292,7 @@ pub(crate) enum ErrorCode {
     Api026,
     Api027,
     Api028,
+    Api029,
     Int001,
     Int002,
     Int003,
@@ -1221,6 +1227,36 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCategory::Query,
     ),
     (
+        ErrorCode::Qry016,
+        "QRY-016",
+        "update work budget exhausted",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry017,
+        "QRY-017",
+        "update write budget exhausted",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry018,
+        "QRY-018",
+        "update asserts and retracts the same fact",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry019,
+        "QRY-019",
+        "update cannot call user-defined functions",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry020,
+        "QRY-020",
+        "invalid update template: {}",
+        ErrorCategory::Query,
+    ),
+    (
         ErrorCode::Int000,
         "INT-000",
         "unclassified internal error: {}",
@@ -1722,6 +1758,12 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCode::Api028,
         "API-028",
         "update is not supported by this execution entry point",
+        ErrorCategory::Api,
+    ),
+    (
+        ErrorCode::Api029,
+        "API-029",
+        "execute_with accepts only query or update",
         ErrorCategory::Api,
     ),
     (
@@ -2484,6 +2526,11 @@ mod tests {
                 | ErrorCode::Qry013
                 | ErrorCode::Qry014
                 | ErrorCode::Qry015
+                | ErrorCode::Qry016
+                | ErrorCode::Qry017
+                | ErrorCode::Qry018
+                | ErrorCode::Qry019
+                | ErrorCode::Qry020
                 | ErrorCode::Stg001
                 | ErrorCode::Stg002
                 | ErrorCode::Stg003
@@ -2567,6 +2614,7 @@ mod tests {
                 | ErrorCode::Api026
                 | ErrorCode::Api027
                 | ErrorCode::Api028
+                | ErrorCode::Api029
                 | ErrorCode::Int001
                 | ErrorCode::Int002
                 | ErrorCode::Int003
@@ -2772,6 +2820,11 @@ mod tests {
             ErrorCode::Qry013,
             ErrorCode::Qry014,
             ErrorCode::Qry015,
+            ErrorCode::Qry016,
+            ErrorCode::Qry017,
+            ErrorCode::Qry018,
+            ErrorCode::Qry019,
+            ErrorCode::Qry020,
             ErrorCode::Stg001,
             ErrorCode::Stg002,
             ErrorCode::Stg003,
@@ -2855,6 +2908,7 @@ mod tests {
             ErrorCode::Api026,
             ErrorCode::Api027,
             ErrorCode::Api028,
+            ErrorCode::Api029,
             ErrorCode::Int001,
             ErrorCode::Int002,
             ErrorCode::Int003,

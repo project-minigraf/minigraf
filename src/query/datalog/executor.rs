@@ -38,6 +38,55 @@ fn check_predicates<'a>(
     Ok(())
 }
 
+fn reject_update_expr(expr: &Expr, functions: &FunctionRegistry) -> Result<()> {
+    match expr {
+        Expr::UnaryOp(op, arg) => {
+            if let UnaryOp::Udf(name) = op
+                && (functions.get_predicate(name).is_some_and(|p| !p.is_builtin)
+                    || functions
+                        .get(name)
+                        .is_some_and(|a| matches!(a.impl_, super::functions::AggImpl::Udf(_))))
+            {
+                bail_coded!(ErrorCode::Qry019);
+            }
+            reject_update_expr(arg, functions)
+        }
+        Expr::BinOp(_, left, right) => {
+            reject_update_expr(left, functions)?;
+            reject_update_expr(right, functions)
+        }
+        _ => Ok(()),
+    }
+}
+
+fn reject_update_callbacks(
+    clauses: &[WhereClause],
+    functions: &FunctionRegistry,
+    rules: &RuleRegistry,
+    visited: &mut std::collections::HashSet<String>,
+) -> Result<()> {
+    for clause in clauses {
+        match clause {
+            WhereClause::Expr { expr, .. } => reject_update_expr(expr, functions)?,
+            WhereClause::Not(body) | WhereClause::NotJoin { clauses: body, .. } => {
+                reject_update_callbacks(body, functions, rules, visited)?;
+            }
+            WhereClause::Or(branches) | WhereClause::OrJoin { branches, .. } => {
+                for body in branches {
+                    reject_update_callbacks(body, functions, rules, visited)?;
+                }
+            }
+            WhereClause::RuleInvocation { predicate, .. } if visited.insert(predicate.clone()) => {
+                for rule in rules.get_rules(predicate) {
+                    reject_update_callbacks(&rule.body, functions, rules, visited)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The clause checks for a query the streaming engine runs: the executor's
 /// pseudo-attribute check, then every predicate it names (#473, #551).
 fn check_clauses(query: &DatalogQuery, registry: &FunctionRegistry) -> Result<()> {
@@ -276,7 +325,7 @@ impl DatalogExecutor {
 
     /// Execute a query: find matching facts and return specified variables
     fn execute_query(&self, query: DatalogQuery) -> Result<QueryResult> {
-        match self.open_query(query)? {
+        match self.open_query(query, false)? {
             Answer::Result(result) => Ok(result),
             Answer::Stream(stream) => stream.collect(),
         }
@@ -286,12 +335,16 @@ impl DatalogExecutor {
     /// opened, not run; anything else runs as [`Self::execute`] runs it.
     pub(crate) fn open(&self, command: DatalogCommand) -> Result<Answer> {
         match command {
-            DatalogCommand::Query(query) => self.open_query(query),
+            DatalogCommand::Query(query) => self.open_query(query, false),
             command => self.execute(command).map(Answer::Result),
         }
     }
 
-    fn open_query(&self, query: DatalogQuery) -> Result<Answer> {
+    pub(crate) fn open_update(&self, query: DatalogQuery) -> Result<Answer> {
+        self.open_query(query, true)
+    }
+
+    fn open_query(&self, query: DatalogQuery, update: bool) -> Result<Answer> {
         // The query reads every function from this one snapshot, its checks
         // included, and holds no lock while a user function runs (#180).
         let functions = self.functions.snapshot()?;
@@ -301,7 +354,7 @@ impl DatalogExecutor {
 
         // A rule query (#548).
         if query.uses_rules() {
-            return self.open_rule_query(&query, functions);
+            return self.open_rule_query(&query, functions, update);
         }
 
         // Warn about queries with no binding mechanism
@@ -318,6 +371,14 @@ impl DatalogExecutor {
                 return Err(e);
             }
         };
+        if update {
+            reject_update_callbacks(
+                &query.where_clauses,
+                &functions,
+                &RuleRegistry::new(),
+                &mut Default::default(),
+            )?;
+        }
         check_clauses(&query, &functions)?;
         let snapshot = self.read_snapshot()?;
         let stream = crate::query::engine::open(
@@ -338,12 +399,21 @@ impl DatalogExecutor {
         &self,
         query: &DatalogQuery,
         functions: Arc<FunctionRegistry>,
+        update: bool,
     ) -> Result<Answer> {
         let plan = {
             let registry = self
                 .rules
                 .read()
                 .map_err(|_| err_coded!(ErrorCode::Qry009))?;
+            if update {
+                reject_update_callbacks(
+                    &query.where_clauses,
+                    &functions,
+                    &registry,
+                    &mut Default::default(),
+                )?;
+            }
             match crate::query::datalog::magic_sets::rewrite(query, &registry) {
                 Some((rewritten, seeds)) => {
                     let attrs: Vec<&str> = seeds.iter().map(|(_, a, _)| a.as_str()).collect();

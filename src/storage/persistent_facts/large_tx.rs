@@ -228,7 +228,10 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
         &self,
         tx: &LargeTx,
     ) -> Arc<dyn crate::storage::CommittedReader> {
-        self.large_reader_at(tx, tx.incoming_base.unwrap_or(tx.work))
+        match tx.incoming_base {
+            Some(base) => self.large_reader_at(tx, base),
+            None => self.large_reader(tx),
+        }
     }
 
     fn large_reader_at(

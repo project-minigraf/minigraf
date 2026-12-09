@@ -6,6 +6,8 @@
 //! - `Minigraf::begin_write()` / `WriteTransaction` for explicit transactions
 //! - `Minigraf::checkpoint()` for manual WAL compaction
 
+mod update;
+
 use crate::graph::types::{Fact, TxId};
 
 /// Sentinel value used in `materialize_transaction` to signal "no explicit `valid_from`
@@ -2097,21 +2099,14 @@ impl TxState {
         let cmd = parse_datalog_command(input)?;
 
         match cmd {
-            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
+            DatalogCommand::Update(update) => self.execute_update(ctx, inner, update, None),
             DatalogCommand::Transact(_) | DatalogCommand::Retract(_) => {
                 Err(err_coded!(ErrorCode::Api002))
             }
             DatalogCommand::Query(ref q) => {
                 check_overrides(q, &inner.options.allow_overrides)?;
                 reject_unbound_slots(q)?;
-                let mut executor = DatalogExecutor::new_with_rules_and_functions(
-                    inner.fact_storage.clone(),
-                    inner.rules.clone(),
-                    inner.functions.clone(),
-                );
-                executor.set_limits(inner.options.limits());
-                executor.set_snapshot(self.read_snapshot(ctx, inner)?);
-                executor.execute(cmd)
+                self.executor(ctx, inner)?.execute(cmd)
             }
             DatalogCommand::Rule(rule) => {
                 let mut executor = DatalogExecutor::new_with_rules_and_functions(
@@ -2123,6 +2118,90 @@ impl TxState {
                 executor.execute(DatalogCommand::Rule(rule))
             }
         }
+    }
+
+    fn execute_with(
+        &mut self,
+        ctx: &mut WriteContext,
+        inner: &Inner,
+        input: &str,
+        bindings: &[(&str, crate::BindValue)],
+    ) -> Result<QueryResult> {
+        use crate::query::datalog::prepared::{substitute, validate_no_attribute_slots};
+        match parse_datalog_command(input)? {
+            DatalogCommand::Update(update) => {
+                self.execute_update(ctx, inner, update, Some(bindings))
+            }
+            DatalogCommand::Query(query) => {
+                check_overrides(&query, &inner.options.allow_overrides)?;
+                validate_no_attribute_slots(&query)?;
+                let bindings = bindings
+                    .iter()
+                    .map(|(name, value)| (*name, value))
+                    .collect();
+                let query = substitute(&query, &bindings)?;
+                let executor = self.executor(ctx, inner)?;
+                executor.execute(DatalogCommand::Query(query))
+            }
+            _ => bail_coded!(ErrorCode::Api029),
+        }
+    }
+
+    fn executor(&self, ctx: &WriteContext, inner: &Inner) -> Result<DatalogExecutor> {
+        let mut executor = DatalogExecutor::new_with_rules_and_functions(
+            inner.fact_storage.clone(),
+            inner.rules.clone(),
+            inner.functions.clone(),
+        );
+        executor.set_limits(inner.options.limits());
+        executor.set_snapshot(self.read_snapshot(ctx, inner)?);
+        Ok(executor)
+    }
+
+    fn execute_update(
+        &mut self,
+        ctx: &mut WriteContext,
+        inner: &Inner,
+        update: crate::query::datalog::types::DatalogUpdate,
+        bindings: Option<&[(&str, crate::BindValue)]>,
+    ) -> Result<QueryResult> {
+        check_overrides(&update.query, &inner.options.allow_overrides)?;
+        let update = if let Some(bindings) = bindings {
+            crate::query::datalog::prepared::substitute_update(&update, bindings)?
+        } else {
+            crate::query::datalog::prepared::reject_unbound_update_slots(&update)?;
+            update
+        };
+        let facts = {
+            let executor = self.executor(ctx, inner)?;
+            update::discover(&executor, update)?
+        };
+        let tx_id = self.staged.next_tx_id();
+        #[cfg(not(target_arch = "wasm32"))]
+        let tx_id = self.large.as_ref().map_or(tx_id, |tx| tx.tx_id());
+        crate::graph::storage::check_valid_windows(&facts, tx_id)?;
+        crate::graph::storage::check_one_window_per_triple(&facts)?;
+        refuse_if_failed(ctx)?;
+        if facts.is_empty() {
+            return Ok(QueryResult::Ok);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let chunk = statement::tx_chunk_facts(self.chunk_facts);
+            if self.large.is_some() {
+                let mut facts = facts;
+                self.write_statement(ctx, facts.chunks_mut(chunk).map(Ok))?;
+                return Ok(QueryResult::Ok);
+            }
+            if matches!(ctx, WriteContext::File { .. })
+                && self.staged.pending_facts.len().saturating_add(facts.len()) > chunk
+            {
+                self.become_large(ctx, Current::Small(facts))?;
+                return Ok(QueryResult::Ok);
+            }
+        }
+        self.staged.stage(facts);
+        Ok(QueryResult::Ok)
     }
 
     fn incoming_refs(
@@ -2155,8 +2234,10 @@ impl TxState {
     fn read_snapshot(&self, ctx: &WriteContext, inner: &Inner) -> Result<Snapshot> {
         let snapshot = inner.fact_storage.snapshot()?;
         #[cfg(not(target_arch = "wasm32"))]
-        if let (Some(tx), WriteContext::File { pfs, .. }) = (&self.large, ctx) {
-            return Ok(snapshot.with_committed(pfs.large_reader(tx)));
+        if let (Some(tx), WriteContext::File { pfs, .. }) = (&self.large, ctx)
+            && self.staged.pending_facts.is_empty()
+        {
+            return Ok(snapshot.with_committed(pfs.large_incoming_reader(tx)));
         }
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
@@ -2218,13 +2299,19 @@ impl TxState {
             for (pos, fact) in self.staged.pending_facts.iter().enumerate() {
                 self.staged.incoming.insert(fact, pos);
             }
+            let mut indexes = crate::graph::storage::StagedIndexes::default();
+            indexes.stage(&self.staged.pending_facts, 0);
+            self.staged.read_indexes = Arc::new(indexes);
         }
         // After a failure the transaction stays open: `commit` refuses it
         // (STG-046), and a rollback or drop discards it.
         self.large = Some(tx);
         written?;
         match current {
-            Current::Small(facts) => self.write_statement(ctx, std::iter::once(Ok(facts))),
+            Current::Small(mut facts) => {
+                let chunk = statement::tx_chunk_facts(self.chunk_facts);
+                self.write_statement(ctx, facts.chunks_mut(chunk).map(Ok))
+            }
             Current::Large(statement) => self.write_statement(ctx, statement.chunks()?),
         }
     }
@@ -2339,7 +2426,8 @@ impl TxState {
 impl<'a> WriteTransaction<'a> {
     /// Execute a Datalog command within this transaction.
     ///
-    /// - **Writes** (transact / retract): buffered in-memory; not durable until `commit()`.
+    /// - **Writes** (transact / retract / update): staged; not durable until `commit()`.
+    ///   See [`Self::execute_with`] for update semantics and budgets.
     ///   Returns `Ok(QueryResult::Ok)` immediately (not `Transacted`/`Retracted`).
     /// - **Reads** (query): see committed facts in `FactStorage` **plus** all facts
     ///   buffered in this transaction (read-your-own-writes).
@@ -2351,6 +2439,44 @@ impl<'a> WriteTransaction<'a> {
     pub fn execute(&mut self, input: &str) -> Result<QueryResult, MinigrafError> {
         self.state
             .execute(&mut self.guard.ctx, self.inner, input)
+            .map_err(MinigrafError::from)
+    }
+
+    /// Execute a query or derived `update` with typed `$slot` bindings.
+    ///
+    /// Updates require an explicit write transaction and return [`QueryResult::Ok`].
+    /// Matching uses one pre-statement view, including earlier statements. The
+    /// complete delta is validated before staging; discovery errors stage nothing.
+    /// Templates preserve stored value types. Duplicate triples collapse; a triple
+    /// both asserted and retracted is an error. Retractions withdraw whole triples;
+    /// assertion windows use `:valid-from`/`:valid-to`, defaulting to transaction
+    /// time and forever. An empty match takes no transaction counter.
+    ///
+    /// Both `:max-work` and `:max-writes` are required. `:max-writes` counts distinct
+    /// assertions plus retractions, including absent retractions. Work units are
+    /// reserved for inspected stored versions, examined intermediate candidates
+    /// and template attempts before deduplication. Work enforcement is not yet
+    /// implemented; `:max-work` is currently accepted without charging.
+    /// `:query-memory-limit` (else the database limit) estimates retained operator
+    /// state, bindings, delta and deduplication state; it is not a total memory
+    /// ceiling. Discovery temporaries are not byte-metered. Registered callbacks
+    /// are rejected, including those in called rules.
+    ///
+    /// Reads use incrementally maintained staging indexes. Bound-value probes in
+    /// pending/staged data may inspect all facts of the selected attribute (#762).
+    ///
+    /// # Errors
+    /// Binding errors retain API-022/023/024. Other commands return API-029.
+    /// Write exhaustion is QRY-017, conflicting actions QRY-018, callbacks QRY-019,
+    /// invalid templates QRY-020 and memory exhaustion QRY-012. Storage failures
+    /// during application retain the existing failed-handle semantics.
+    pub fn execute_with(
+        &mut self,
+        input: &str,
+        bindings: &[(&str, crate::BindValue)],
+    ) -> Result<QueryResult, MinigrafError> {
+        self.state
+            .execute_with(&mut self.guard.ctx, self.inner, input, bindings)
             .map_err(MinigrafError::from)
     }
 
@@ -2707,7 +2833,7 @@ impl std::fmt::Debug for OwnedWriteTransaction {
 
 impl OwnedWriteTransaction {
     /// Execute a Datalog command within this transaction, as
-    /// [`WriteTransaction::execute`] does: a `transact`/`retract` is staged
+    /// [`WriteTransaction::execute`] does: a `transact`/`retract`/`update` is staged
     /// and returns `QueryResult::Ok`, a query reads the committed state plus
     /// what is staged, and a rule is registered at once.
     ///
@@ -2730,6 +2856,28 @@ impl OwnedWriteTransaction {
         let _running = RunningHere::enter();
         self.state
             .execute(&mut slot.ctx, inner, input)
+            .map_err(MinigrafError::from)
+    }
+
+    /// Execute a query or derived update with typed bindings, with the semantics,
+    /// budgets, memory estimates and errors of [`WriteTransaction::execute_with`].
+    /// May execute on any thread; callbacks cannot reenter the database.
+    ///
+    /// # Errors
+    /// As [`WriteTransaction::execute_with`]; API-001 if the write lock is poisoned.
+    pub fn execute_with(
+        &mut self,
+        input: &str,
+        bindings: &[(&str, crate::BindValue)],
+    ) -> Result<QueryResult, MinigrafError> {
+        let inner = &self.db.inner;
+        let mut slot = inner
+            .write_lock
+            .lock()
+            .map_err(|_| MinigrafError::from(err_coded!(ErrorCode::Api001)))?;
+        let _running = RunningHere::enter();
+        self.state
+            .execute_with(&mut slot.ctx, inner, input, bindings)
             .map_err(MinigrafError::from)
     }
 
@@ -4340,3 +4488,6 @@ mod wasi_tests {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod incoming_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod update_tests;

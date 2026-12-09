@@ -263,7 +263,7 @@ pub(crate) fn prepare_query(
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
-fn validate_no_attribute_slots(query: &DatalogQuery) -> Result<()> {
+pub(crate) fn validate_no_attribute_slots(query: &DatalogQuery) -> Result<()> {
     validate_clauses_no_attr_slots(&query.where_clauses)
 }
 
@@ -301,7 +301,37 @@ fn validate_clauses_no_attr_slots(clauses: &[WhereClause]) -> Result<()> {
 /// Without this check the query would fail deep in the executor with an internal
 /// error, or quietly match nothing.
 pub(crate) fn reject_unbound_slots(query: &DatalogQuery) -> Result<()> {
-    let names = collect_slot_names(query);
+    reject_slots(collect_slot_names(query))
+}
+
+pub(crate) fn reject_unbound_update_slots(update: &DatalogUpdate) -> Result<()> {
+    let mut names = collect_slot_names(&update.query);
+    for count in [&update.max_work, &update.max_writes] {
+        if let Count::Slot(name) = count {
+            names.push(name.clone());
+        }
+    }
+    for time in [&update.valid_from, &update.valid_to] {
+        if let Some(UpdateTime::Slot(name)) = time {
+            names.push(name.clone());
+        }
+    }
+    for term in update
+        .assertions
+        .iter()
+        .chain(&update.retractions)
+        .flatten()
+    {
+        if let EdnValue::BindSlot(name) = term {
+            names.push(name.clone());
+        }
+    }
+    names.sort_unstable();
+    names.dedup();
+    reject_slots(names)
+}
+
+fn reject_slots(names: Vec<String>) -> Result<()> {
     if !names.is_empty() {
         let list = names
             .iter()
@@ -395,7 +425,7 @@ fn collect_slots_from_expr(expr: &Expr, names: &mut HashSet<String>) {
 
 // ─── Substitution ─────────────────────────────────────────────────────────────
 
-fn substitute(
+pub(crate) fn substitute(
     template: &DatalogQuery,
     bindings: &HashMap<&str, &BindValue>,
 ) -> Result<DatalogQuery> {
@@ -437,13 +467,6 @@ fn substitute(
     Ok(query)
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Transaction binding entry points arrive in phase 3 of #944"
-    )
-)]
 pub(crate) fn substitute_update(
     template: &DatalogUpdate,
     bindings: &[(&str, BindValue)],

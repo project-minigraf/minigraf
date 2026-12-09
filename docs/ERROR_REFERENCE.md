@@ -165,6 +165,11 @@ with no `CodedError` anywhere in its chain.
 | QRY-013 | Rule head entity is not an entity | Query Execution |
 | QRY-014 | User function failed | Query Execution |
 | QRY-015 | collect-set found a set value | Query Execution |
+| QRY-016 | update work budget exhausted | Query Execution |
+| QRY-017 | update write budget exhausted | Query Execution |
+| QRY-018 | update asserts and retracts the same fact | Query Execution |
+| QRY-019 | update cannot call user-defined functions | Query Execution |
+| QRY-020 | invalid update template | Query Execution |
 | STG-001 | Invalid header: too short | Storage |
 | STG-002 | Invalid magic number: not a .graph file | Storage |
 | STG-003 | Invalid v4/v5/v6 header too short (deprecated) | Storage |
@@ -248,6 +253,7 @@ with no `CodedError` anywhere in its chain.
 | API-026 | OPFS mode is not available here | Database API |
 | API-027 | Database is busy | Database API |
 | API-028 | Update execution unavailable | Database API |
+| API-029 | execute_with accepts only query or update | Database API |
 | INT-000 | Unclassified internal error | Internal |
 | INT-001 | Write transaction already in progress on this thread | Internal |
 | INT-002 | Invalid entity (API layer) | Internal |
@@ -2540,7 +2546,7 @@ The text after the colon takes one of two forms:
 - `{op} needs {n} more bytes and the query already holds {used} of its {limit}-byte limit`
 - `the allocator refused {n} bytes for {op}`
 
-**Cause**: A query held more state than `OpenOptions::query_memory_limit` allows, or the allocator refused memory one of its operators asked for. `{op}` names the operator that would have held the bytes: `HashJoin`, `AntiJoin`, `Union`, `Distinct`, `Aggregate`, `Window`, `Relations` or `Recursive` (a rule query's derived facts), or `IdSpace` (the query's entity and ident ids). Each operator counts an estimate of what it holds, per entry, so the count is the same on every platform. The limit is off by default (`usize::MAX`), so the first form only comes when a limit is set. The second form can come without one: it replaces the abort the process would otherwise suffer. A query inside a write transaction that has staged writes is not counted yet.
+**Cause**: A query held more state than `OpenOptions::query_memory_limit` allows, or the allocator refused memory one of its operators asked for. `{op}` names the operator that would have held the bytes: `HashJoin`, `AntiJoin`, `Union`, `Distinct`, `Aggregate`, `Window`, `Relations` or `Recursive` (a rule query's derived facts), or `IdSpace` (the query's entity and ident ids). Each operator counts an estimate of what it holds, per entry, so the count is the same on every platform. The limit is off by default (`usize::MAX`), so the first form only comes when a limit is set. The second form can come without one: it replaces the abort the process would otherwise suffer. Updates also charge retained bindings, the instantiated delta and deduplication/conflict state through this meter. Already-resident transaction storage is excluded. This is an estimate of retained state, not a total statement-memory ceiling; discovery temporaries are not byte-metered.
 
 After the error the query's state is freed. The database, other queries and other cursors are unaffected. Through a cursor, the rows already returned stay returned and the error comes on the next call. A rule query can fail when it is opened, while its rules are evaluated.
 
@@ -2610,6 +2616,39 @@ db.execute("(query [:find ?e :where [?e :mail ?m] [(email? ?m)]])")?;
 (transact [[:alice :user/scopes #{:scope/read}]])
 (query [:find ?s :where [?e :user/scopes _] [(collect-set ?e :user/scopes) ?s]])
 ```
+
+---
+
+### QRY-016 update work budget exhausted
+
+**Error text**: `update work budget exhausted`
+
+**Cause and resolution**: Reserved for exhaustion of `:max-work`, measured in inspected stored versions, examined intermediate candidates and template attempts before deduplication. Work charging is not yet implemented. The required cap is currently accepted without enforcement; discovery temporaries consequently have no work-based cardinality bound yet.
+
+### QRY-017 update write budget exhausted
+
+**Error text**: `update write budget exhausted`
+
+**Cause and resolution**: The deduplicated assertions and retractions exceed `:max-writes`. Retractions of absent facts count. Nothing is staged.
+
+### QRY-018 update asserts and retracts the same fact
+
+**Error text**: `update asserts and retracts the same fact`
+
+**Cause and resolution**: One exact stored triple occurs in both the assertion and retraction templates after instantiation. Remove the overlap; nothing is staged.
+
+### QRY-019 update cannot call user-defined functions
+
+**Error text**: `update cannot call user-defined functions`
+
+**Cause and resolution**: The match or a rule it calls uses a registered callback. Use built-in expressions; callbacks cannot run in an update.
+
+### QRY-020 invalid update template
+
+**Error text**: `invalid update template: {}`
+
+**Cause and resolution**: A template entity is neither a Ref nor a keyword, its attribute is not a real keyword, or its value cannot be stored. Correct the template or its bindings; nothing is staged.
+
 
 ---
 
@@ -3781,7 +3820,13 @@ ValueSet::new(vec![inner]) // API-021
 
 **Error text**: `update is not supported by this execution entry point`
 
-**Resolution**: This entry point cannot execute derived writes. During the parser-only implementation phase, all entry points reject `update`.
+**Resolution**: Execute derived writes through `WriteTransaction::execute` / `execute_with` or their `OwnedWriteTransaction` counterparts. Autocommit, prepared-query and browser entry points cannot execute updates.
+
+### API-029 execute_with accepts only query or update
+
+**Error text**: `execute_with accepts only query or update`
+
+**Cause and resolution**: Use `execute_with` for queries and updates with typed bindings. Use `execute` for literal writes and rule registration.
 
 ---
 
