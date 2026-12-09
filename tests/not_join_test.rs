@@ -702,3 +702,67 @@ fn test_recursion_through_or_rule() {
         .unwrap();
     assert_eq!(result_count(&r), 15, "every pair along the chain a..h");
 }
+
+/// A nested group's deny on a folder competes with Alice's allows above,
+/// at, and below it. Both sides of each anti-join must see the full closures.
+#[test]
+fn recursive_acl_precedence() {
+    let db = in_memory_db();
+    db.execute(
+        r#"(transact [[:alice :user/name "Alice"]
+                      [:alice :in-group :team] [:team :in-group :staff]
+                      [:root :node/name "root"]
+                      [:folder :node/name "folder"] [:folder :parent :root]
+                      [:subfolder :node/name "subfolder"] [:subfolder :parent :folder]
+                      [:file :node/name "file"] [:file :parent :subfolder]
+                      [:exception :node/name "exception"] [:exception :parent :subfolder]
+                      [:outside :node/name "outside"]
+                      [:root-allow :principal :alice] [:root-allow :resource :root]
+                      [:root-allow :permission "read"] [:root-allow :effect "allow"]
+                      [:folder-deny :principal :staff] [:folder-deny :resource :folder]
+                      [:folder-deny :permission "read"] [:folder-deny :effect "deny"]
+                      [:folder-allow :principal :alice] [:folder-allow :resource :folder]
+                      [:folder-allow :permission "read"] [:folder-allow :effect "allow"]
+                      [:file-allow :principal :alice] [:file-allow :resource :exception]
+                      [:file-allow :permission "read"] [:file-allow :effect "allow"]])"#,
+    )
+    .unwrap();
+    for rule in [
+        "(rule [(within ?r ?r) [?r :node/name _]])",
+        "(rule [(within ?r ?a) [?r :parent ?p] (within ?p ?a)])",
+        "(rule [(member ?u ?g) [?u :in-group ?g]])",
+        "(rule [(member ?u ?g) [?u :in-group ?p] (member ?p ?g)])",
+        "(rule [(principal ?u ?u) [?u :user/name _]])",
+        "(rule [(principal ?u ?p) (member ?u ?p)])",
+    ] {
+        db.execute(rule).unwrap();
+    }
+
+    for (join_vars, deny_match, expected) in [
+        ("?u ?r", "(within ?r ?d)", vec!["root"]),
+        (
+            "?u ?r ?a",
+            "(within ?r ?d) (within ?d ?a)",
+            vec!["exception", "root"],
+        ),
+    ] {
+        let query = format!(
+            r#"(query [:find ?name :where [?u :user/name "Alice"] [?r :node/name ?name]
+                   (within ?r ?a) (principal ?u ?p)
+                   [?allow :resource ?a] [?allow :principal ?p]
+                   [?allow :permission "read"] [?allow :effect "allow"]
+                   (not-join [{join_vars}] {deny_match} (principal ?u ?other)
+                     [?deny :resource ?d] [?deny :principal ?other]
+                     [?deny :permission "read"] [?deny :effect "deny"])
+                   :order-by [?name]])"#
+        );
+        let QueryResult::QueryResults { results, .. } = db.execute(&query).unwrap() else {
+            panic!("expected query results");
+        };
+        let expected: Vec<_> = expected
+            .into_iter()
+            .map(|name| vec![minigraf::Value::String(name.into())])
+            .collect();
+        assert_eq!(results, expected, "{query}");
+    }
+}
