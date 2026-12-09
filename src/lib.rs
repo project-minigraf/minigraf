@@ -209,7 +209,7 @@ pub fn __subplans(mode: Subplans) -> SubplansGuard {
     query::datalog::optimizer::set_subplans(mode)
 }
 
-/// Take and reset incoming-lookup enumeration counts (records, prefix-end probes).
+/// Take and reset discovery enumeration counts (record accesses/copies, prefix-end probes).
 #[cfg(feature = "test-hooks")]
 pub fn __incoming_enumeration() -> (usize, usize) {
     incoming::enumeration()

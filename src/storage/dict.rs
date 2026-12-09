@@ -295,7 +295,10 @@ impl<'a> DictReader<'a> {
             return Ok(None);
         }
         let prefix = keys::dict_long_value_prefix(keys::hash64(bytes));
-        for (k, _) in btree::prefix_scan(self.root, &prefix, self.backend, self.cache)? {
+        let bucket = btree::prefix_scan(self.root, &prefix, self.backend, self.cache)?;
+        #[cfg(any(test, feature = "test-hooks"))]
+        crate::incoming::enumerated_many(bucket.len());
+        for (k, _) in bucket {
             let vref = keys::dict_long_value_ref(&k)?;
             if self.long_bytes(vref)? == bytes {
                 return Ok(Some(vref));

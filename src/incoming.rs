@@ -75,7 +75,7 @@ pub enum IncomingRefs {
 
 /// Positions only: no cloned facts, attributes or values. Empty for scalar
 /// properties, keywords and sets; populated at write time, never at lookup.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct RefPositions(HashMap<EntityId, Vec<usize>>);
 
 impl RefPositions {

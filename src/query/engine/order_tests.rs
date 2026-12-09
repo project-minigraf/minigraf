@@ -229,7 +229,9 @@ fn snapshot_pending_existence_uses_the_captured_prefix_and_staged_view() {
     let mut retract =
         Fact::with_valid_time(other, ":new".into(), Value::Integer(2), 20, 2, 0, i64::MAX);
     retract.asserted = false;
-    let staged = snapshot.with_staged(vec![retract]);
+    let mut buffer = crate::db::Staged::new(2);
+    buffer.stage(vec![retract]);
+    let staged = snapshot.with_staged(buffer.read_view());
     assert!(
         staged.has_pending(":new", None).unwrap(),
         "staged retractions also disqualify"

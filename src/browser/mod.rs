@@ -1237,8 +1237,11 @@ fn tx_execute(
 
 /// Validate staged facts before applying them. With no facts, return empty
 /// flush work so the caller can still wait for earlier IndexedDB writes.
-fn tx_commit(inner: &mut BrowserDbInner, staged: crate::db::Staged) -> Result<FlushWork, JsValue> {
-    let facts = staged.pending_facts;
+fn tx_commit(
+    inner: &mut BrowserDbInner,
+    mut staged: crate::db::Staged,
+) -> Result<FlushWork, JsValue> {
+    let facts = staged.take_facts();
     if facts.is_empty() {
         return Ok(FlushWork(Ok(Flush::default())));
     }

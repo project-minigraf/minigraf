@@ -437,6 +437,13 @@ fn clauses(
         // patterns by now (`calls_as_patterns`).
         return Err(invariant("a rule invocation reached the planner"));
     }
+    // Exact type checks observe textual representatives, including union and imported cells.
+    if !optimizer::representative_vars(clauses).is_empty() {
+        for clause in clauses {
+            b.clause(clause.clone())?;
+        }
+        return Ok(());
+    }
     // With `first`, the rest are ordered after it, its variables bound, each
     // joining on a variable bound before it where one can (#694).
     let at = first.filter(|_| optimizer::reorder()).and_then(|p| {
@@ -1450,7 +1457,8 @@ impl Builder {
             })
             .and_then(|p| p.entity.as_variable())
             .is_some_and(|e| seeded.contains(e));
-        let hashable = closed(body, &seeded);
+        let hashable =
+            closed(body, &seeded) && optimizer::representative_vars(body).is_disjoint(&seeded);
         let hash = match optimizer::subplans() {
             optimizer::Subplans::Choose => hashable && !probe,
             optimizer::Subplans::Hash => hashable,

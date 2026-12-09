@@ -313,26 +313,28 @@ fn type_predicate_vars(expr: &Expr) -> Vec<String> {
     }
 }
 
+pub(crate) fn representative_vars(clauses: &[WhereClause]) -> std::collections::HashSet<String> {
+    clauses
+        .iter()
+        .flat_map(|clause| match clause {
+            WhereClause::Expr { expr, .. } => type_predicate_vars(expr),
+            WhereClause::Not(body) | WhereClause::NotJoin { clauses: body, .. } => {
+                representative_vars(body).into_iter().collect()
+            }
+            WhereClause::Or(branches) | WhereClause::OrJoin { branches, .. } => branches
+                .iter()
+                .flat_map(|b| representative_vars(b))
+                .collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 fn plan_ordered(
     clauses: Vec<WhereClause>,
     seeded: &std::collections::HashSet<String>,
     connected: bool,
 ) -> (Vec<(WhereClause, Option<IndexHint>)>, Vec<WhereClause>) {
-    let type_binders: std::collections::HashMap<_, _> = clauses
-        .iter()
-        .flat_map(|clause| match clause {
-            WhereClause::Expr { expr, .. } => type_predicate_vars(expr),
-            _ => Vec::new(),
-        })
-        .filter_map(|var| {
-            clauses.iter().find_map(|clause| match clause {
-                WhereClause::Pattern(p) if pattern_bound_vars(p).contains(&var) => {
-                    Some((var.clone(), p.clone()))
-                }
-                _ => None,
-            })
-        })
-        .collect();
     // Separate into patterns (with hints), exprs, and not/not-join clauses.
     let mut patterns: Vec<(WhereClause, IndexHint)> = Vec::new();
     let mut pseudos: Vec<WhereClause> = Vec::new();
@@ -461,18 +463,6 @@ fn plan_ordered(
             }
         }
 
-        // Type predicates need the representative from query text, not an earlier probe.
-        if let WhereClause::Expr { expr, .. } = &expr_clause {
-            for var in type_predicate_vars(expr) {
-                if let Some(binder) = type_binders.get(&var)
-                    && let Some(pos) = result.iter().position(
-                        |(clause, _)| matches!(clause, WhereClause::Pattern(p) if p == binder),
-                    )
-                {
-                    insert_pos = insert_pos.max(pos + 1);
-                }
-            }
-        }
         result.insert(insert_pos, (expr_clause, None));
     }
 

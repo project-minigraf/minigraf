@@ -305,7 +305,7 @@ async fn refused_commit_finishes_and_discards() {
     tx.execute(r#"(transact [[:dave :person/name "Dave"]])"#)
         .unwrap();
     let soon = crate::graph::types::tx_id_now().saturating_add(20);
-    for f in &mut tx.staged.borrow_mut().as_mut().unwrap().pending_facts {
+    for f in std::sync::Arc::make_mut(&mut tx.staged.borrow_mut().as_mut().unwrap().pending_facts) {
         f.valid_to = soon.cast_signed();
     }
     while crate::graph::types::tx_id_now() <= soon {}

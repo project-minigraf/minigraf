@@ -183,6 +183,7 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
         loop {
             let step = match cursor.next_ref()? {
                 Some((k, _)) if k.starts_with(prefix) => {
+                    crate::incoming::enumerated();
                     if dead && k.starts_with(&triple) {
                         Step::Pass(Seek::Triple)
                     } else {

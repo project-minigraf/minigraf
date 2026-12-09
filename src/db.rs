@@ -2198,18 +2198,20 @@ impl TxState {
         // Reduce before stamping: the newest statements must still win when
         // all retained records receive the same tx_count.
         let mut keep = keep.into_iter();
-        self.staged
-            .pending_facts
-            .retain(|_| keep.next() == Some(true));
+        Arc::make_mut(&mut self.staged.pending_facts).retain(|_| keep.next() == Some(true));
         drop(keep);
         let written = if self.staged.pending_facts.is_empty() {
             Ok(())
         } else {
-            pfs.write_staged_chunk(&mut tx, &mut self.staged.pending_facts)
+            pfs.write_staged_chunk(
+                &mut tx,
+                Arc::make_mut(&mut self.staged.pending_facts).as_mut_slice(),
+            )
         };
         self.staged.incoming = crate::incoming::RefPositions::default();
         if written.is_ok() {
-            self.staged.pending_facts = Vec::new();
+            self.staged.pending_facts = Arc::new(Vec::new());
+            self.staged.read_indexes = Arc::new(crate::graph::storage::StagedIndexes::default());
         } else {
             // Filtering and the writer may change positions; rebuild only
             // after failure, for reads of the completed staged statements.
@@ -2288,7 +2290,7 @@ impl TxState {
             }
             return Ok(());
         }
-        let facts_to_commit = std::mem::take(&mut self.staged.pending_facts);
+        let facts_to_commit = self.staged.take_facts();
 
         if !facts_to_commit.is_empty() {
             let (facts_to_commit, tx_id) = Staged::checked_for_commit(facts_to_commit)?;
@@ -2330,7 +2332,7 @@ impl TxState {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
-        self.staged.pending_facts.clear();
+        Arc::make_mut(&mut self.staged.pending_facts).clear();
     }
 }
 
@@ -2471,8 +2473,9 @@ impl<'a> WriteTransaction<'a> {
 /// commit alike.
 pub(crate) struct Staged {
     /// Facts buffered in this transaction (not yet committed to FactStorage).
-    pub(crate) pending_facts: Vec<Fact>,
+    pub(crate) pending_facts: Arc<Vec<Fact>>,
     incoming: crate::incoming::RefPositions,
+    read_indexes: Arc<crate::graph::storage::StagedIndexes>,
     /// Synthetic tx_count assigned to the next staged write batch.
     next_pending_tx_count: u64,
     /// Synthetic tx_id seed used to keep staged writes monotonic.
@@ -2516,8 +2519,9 @@ impl Staged {
     /// Nothing staged, on a store whose last `tx_count` is `current_tx_count`.
     pub(crate) fn new(current_tx_count: u64) -> Self {
         Staged {
-            pending_facts: Vec::new(),
+            pending_facts: Arc::new(Vec::new()),
             incoming: crate::incoming::RefPositions::default(),
+            read_indexes: Arc::new(crate::graph::storage::StagedIndexes::default()),
             next_pending_tx_count: current_tx_count.saturating_add(1),
             next_pending_tx_id: crate::graph::types::tx_id_now(),
         }
@@ -2529,38 +2533,43 @@ impl Staged {
     }
 
     /// Stage buffered facts with stable synthetic read metadata.
-    pub(crate) fn stage(&mut self, facts: Vec<Fact>) {
+    pub(crate) fn stage(&mut self, mut facts: Vec<Fact>) {
         let staged_tx_id = self.next_tx_id();
         let staged_tx_count = self.next_pending_tx_count;
 
-        self.pending_facts.reserve(facts.len());
-        for mut fact in facts {
+        let read_indexes = Arc::make_mut(&mut self.read_indexes);
+        #[cfg(any(test, feature = "test-hooks"))]
+        if Arc::strong_count(&self.pending_facts) != 1 {
+            crate::incoming::enumerated_many(self.pending_facts.len());
+        }
+        let pending = Arc::make_mut(&mut self.pending_facts);
+        let base = pending.len();
+        for (i, fact) in facts.iter_mut().enumerate() {
             fact.tx_id = staged_tx_id;
             fact.tx_count = staged_tx_count;
-            self.incoming.insert(&fact, self.pending_facts.len());
-            self.pending_facts.push(fact);
+            self.incoming.insert(fact, base + i);
         }
-
+        if pending.is_empty() {
+            *pending = facts;
+        } else {
+            pending.extend(facts);
+        }
+        read_indexes.stage(pending, base);
         self.next_pending_tx_id = staged_tx_id.saturating_add(1);
         self.next_pending_tx_count = self.next_pending_tx_count.saturating_add(1);
     }
 
-    /// The staged facts as a query inside the transaction reads them: a
-    /// default `valid_from` stays the sentinel until the commit stamps it;
-    /// reads see it as the fact's own staged tx_id.
-    pub(crate) fn read_view(&self) -> Vec<Fact> {
-        #[cfg(any(test, feature = "test-hooks"))]
-        crate::incoming::enumerated_many(self.pending_facts.len());
-        self.pending_facts
-            .iter()
-            .cloned()
-            .map(|mut f| {
-                if f.asserted && f.valid_from == VALID_FROM_USE_TX_TIME {
-                    f.valid_from = f.tx_id.cast_signed();
-                }
-                f
-            })
-            .collect()
+    pub(crate) fn read_view(&self) -> crate::graph::storage::StagedStore {
+        crate::graph::storage::StagedStore::new(
+            self.pending_facts.clone(),
+            self.read_indexes.clone(),
+        )
+    }
+
+    pub(crate) fn take_facts(&mut self) -> Vec<Fact> {
+        self.read_indexes = Arc::default();
+        self.incoming = crate::incoming::RefPositions::default();
+        Arc::unwrap_or_clone(std::mem::take(&mut self.pending_facts))
     }
 
     /// The staged `facts` a commit writes, and its `tx_id`, or the error that
@@ -2827,6 +2836,162 @@ impl Drop for OwnedWriteTransaction {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    #[test]
+    fn staged_snapshot_keeps_its_prefix_and_defaults() {
+        let storage = FactStorage::new();
+        let mut staged = Staged::new(0);
+        let fact = Fact::with_valid_time(
+            uuid::Uuid::from_u128(1),
+            ":a".into(),
+            Value::Integer(1),
+            0,
+            0,
+            VALID_FROM_USE_TX_TIME,
+            i64::MAX,
+        );
+        staged.stage(vec![fact.clone(), fact]);
+        let before = storage.snapshot().unwrap().with_staged(staged.read_view());
+        staged.stage(vec![Fact::retract(
+            uuid::Uuid::from_u128(1),
+            ":a".into(),
+            Value::Integer(1),
+            0,
+        )]);
+        let after = storage.snapshot().unwrap().with_staged(staged.read_view());
+        let old = before.pending_range(0, usize::MAX).unwrap();
+        let new = after.pending_range(0, usize::MAX).unwrap();
+        assert_eq!(old.len(), 1);
+        assert_eq!(new.len(), 2);
+        assert!(old[0].asserted);
+        assert!(!new[1].asserted);
+        assert_eq!(old[0].valid_from, old[0].tx_id.cast_signed());
+        assert_eq!(staged.pending_facts[0].valid_from, VALID_FROM_USE_TX_TIME);
+        assert_eq!(before.pending_len(), 1);
+        assert_eq!(after.pending_len(), 2);
+    }
+
+    #[test]
+    fn staged_index_batches_resume_in_both_orders() {
+        use std::fmt::Write;
+        let db = Minigraf::in_memory().unwrap();
+        let mut tx = db.begin_write().unwrap();
+        for batch in 0..3 {
+            let mut statement = String::from("(transact [");
+            for i in (batch * 500..(batch + 1) * 500).rev() {
+                write!(statement, "[:e{i} :a {i}][:e{i} :b {i}][:e{i} :a {i}]").unwrap();
+            }
+            statement.push_str("])");
+            tx.execute(&statement).unwrap();
+        }
+        tx.execute("(retract [[:e0 :a 0][:e1499 :a 1499]])")
+            .unwrap();
+        let expected: Vec<_> = (1..1499).map(|i| vec![Value::Integer(i)]).collect();
+        for _ in 0..2 {
+            let result = tx
+                .execute("(query [:find ?v :where [?e :a ?v] :order-by [?v :asc]])")
+                .unwrap();
+            assert!(
+                matches!(result, QueryResult::QueryResults { results, .. } if results == expected)
+            );
+            let result = tx
+                .execute("(query [:find ?v :where [?e ?a ?v] :order-by [?v :asc]])")
+                .unwrap();
+            let expected: Vec<_> = (0..1500)
+                .flat_map(|i| {
+                    std::iter::repeat_n(
+                        vec![Value::Integer(i)],
+                        if i == 0 || i == 1499 { 1 } else { 2 },
+                    )
+                })
+                .collect();
+            assert!(
+                matches!(result, QueryResult::QueryResults { results, .. } if results == expected)
+            );
+        }
+        tx.commit().unwrap();
+    }
+
+    #[test]
+    fn staged_reads_incremental() {
+        use std::fmt::Write;
+        for (file, owned) in [(false, false), (false, true), (true, false), (true, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = if file {
+                Minigraf::open_with_options(
+                    dir.path().join("staged.graph"),
+                    OpenOptions::default().transaction_chunk_facts(1_000_000),
+                )
+                .unwrap()
+            } else {
+                Minigraf::in_memory().unwrap()
+            };
+            db.execute("(transact [[:target :wanted 1]])").unwrap();
+            let mut unrelated = String::from("(transact [");
+            for i in 0..100_000 {
+                write!(unrelated, "[:other{i} :unrelated {i}]").unwrap();
+            }
+            unrelated.push_str("])");
+            let query = "(query [:find ?v :where [:target :wanted ?v]])";
+            let queries = [
+                query,
+                "(query [:find ?v :where [:target ?a ?v]])",
+                "(query [:find ?v :where [?e :wanted ?v]])",
+            ];
+            let baseline = {
+                let mut tx = db.begin_write().unwrap();
+                tx.execute("(retract [[:target :wanted 1]])").unwrap();
+                tx.execute("(transact [[:target :wanted 2]])").unwrap();
+                let baseline: Vec<_> = queries.iter().map(|query| {
+                    crate::incoming::enumeration();
+                    let before = tx.execute(query).unwrap();
+                    let work = crate::incoming::enumeration();
+                    assert!(matches!(before, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(2)]]));
+                    work
+                }).collect();
+                tx.rollback();
+                baseline
+            };
+            let check = |execute: &mut dyn FnMut(&str) -> QueryResult| {
+                execute("(retract [[:target :wanted 1]])");
+                execute("(transact [[:target :wanted 2]])");
+                execute(&unrelated);
+                for _ in 0..2 {
+                    for (query, baseline) in queries.iter().zip(&baseline) {
+                        crate::incoming::enumeration();
+                        let after = execute(query);
+                        let work = crate::incoming::enumeration();
+                        assert!(
+                            matches!(after, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(2)]])
+                        );
+                        assert!(
+                            work.0 <= baseline.0 + 2,
+                            "unrelated staged records must not be enumerated per read: {} vs {}",
+                            work.0,
+                            baseline.0
+                        );
+                    }
+                }
+                execute("(retract [[:target :wanted 2]])");
+                execute("(transact [[:target :wanted 3]])");
+                assert!(
+                    matches!(execute(query), QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(3)]])
+                );
+            };
+            if owned {
+                let mut tx = db.begin_write_owned().unwrap();
+                check(&mut |q| tx.execute(q).unwrap());
+                tx.commit().unwrap();
+            } else {
+                let mut tx = db.begin_write().unwrap();
+                check(&mut |q| tx.execute(q).unwrap());
+                tx.commit().unwrap();
+            }
+            assert!(
+                matches!(db.execute("(query [:find ?v :where [:target :wanted ?v]])").unwrap(), QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(3)]])
+            );
+        }
+    }
+
     use super::*;
     use crate::graph::types::VALID_TIME_FOREVER;
 
@@ -2965,7 +3130,7 @@ mod tests {
         tx.execute(r#"(transact [[:alice :person/age 30]])"#)
             .unwrap();
         let soon = crate::graph::types::tx_id_now().saturating_add(20);
-        for f in &mut tx.state.staged.pending_facts {
+        for f in Arc::make_mut(&mut tx.state.staged.pending_facts) {
             f.valid_to = soon.cast_signed();
         }
         while crate::graph::types::tx_id_now() <= soon {
@@ -2985,7 +3150,7 @@ mod tests {
         tx.execute(r#"(transact [[:alice :person/age 30]])"#)
             .unwrap();
         let soon = crate::graph::types::tx_id_now().saturating_add(20);
-        for f in &mut tx.state.staged.pending_facts {
+        for f in Arc::make_mut(&mut tx.state.staged.pending_facts) {
             f.valid_to = soon.cast_signed();
         }
         while crate::graph::types::tx_id_now() <= soon {

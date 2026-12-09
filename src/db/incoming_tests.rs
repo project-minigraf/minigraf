@@ -363,10 +363,7 @@ fn incoming_refs_setup_work_is_counted() {
     tx.execute("(transact [[:staged :n 2]])").unwrap();
     crate::incoming::enumeration();
     let staged = tx.state.staged.read_view();
-    assert!(
-        crate::incoming::enumeration().0 >= staged.len(),
-        "staged cloning must be counted"
-    );
+    assert_eq!(crate::incoming::enumeration(), (0, 0));
     crate::incoming::enumeration();
     let snapshot = db
         .inner
@@ -374,10 +371,7 @@ fn incoming_refs_setup_work_is_counted() {
         .snapshot()
         .unwrap()
         .with_staged(staged);
-    assert!(
-        crate::incoming::enumeration().0 >= 2,
-        "staged reindexing must be counted"
-    );
+    assert_eq!(crate::incoming::enumeration(), (0, 0));
     crate::incoming::enumeration();
     let all = snapshot.pending_range(0, usize::MAX).unwrap();
     assert!(
