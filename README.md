@@ -176,6 +176,15 @@ Add the bare `:distinct` flag to remove repeated
 output tuples: `(query [:find ?name :where [?e :person/name ?name] :distinct])`.
 It runs after aggregates and windows, before ordering and pagination (#493).
 
+### Derived writes (unreleased, planned for v3.1.0)
+
+Native Rust write transactions accept `(update [...])`: match one pre-statement
+view, derive `:assert`/`:retract` templates and stage the complete delta atomically.
+Both `:max-work` and `:max-writes` are required. Use `tx.execute_with(text, bindings)`
+for typed `$slot` parameters in updates or transaction-local queries.
+`ref?` and `keyword?` distinguish stored types without changing query equality.
+See [budget units and memory guarantees](docs/CONFIGURATION.md#derived-write-budgets).
+
 ## Demo
 
 See a working implementation of **temporal reasoning** with Minigraf at [github.com/project-minigraf/temporal_reasoning](https://github.com/project-minigraf/temporal_reasoning) — an AI agent that uses Minigraf's bi-temporal model to store, correct, and audit beliefs.

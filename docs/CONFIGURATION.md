@@ -218,3 +218,23 @@ probes may inspect all pending/staged facts of the selected attribute
 ([#762](https://github.com/project-minigraf/minigraf/issues/762)); unrelated
 attributes do not require rebuilding those structures. Ordinary queries have no
 work counter.
+
+The work/write caps take `BindValue::Val(Value::Integer(n))`, `n >= 0`;
+a negative literal or bound value is PRS-115, a wrong bind type API-024,
+and a missing binding API-022. Values saturate to `usize::MAX` on 32-bit
+systems. They are required statement budgets, not overrides of database
+settings. `:max-derived-facts` and `:max-iterations` retain their query
+meaning and `allow_overrides` gate; `:max-results` is not accepted in updates.
+`:valid-from`/`:valid-to` slots take only `BindValue::Timestamp`.
+
+Durable and large working-tree bound-value probes remain target-local under
+same-attribute growth. Discovery/validation errors leave earlier statements
+readable and the transaction usable. Storage failures while applying,
+promoting or finalizing the accepted delta retain failed-handle semantics:
+commit is refused, earlier completed statements remain readable and rollback
+is available. No part of the failed statement is committed.
+
+Maintaining staged read indexes moves work to statement acceptance. The
+10,000 one-fact statement fixture measured 38.0–42.3% higher staging medians
+than `de068550d`; this is a known cost for many small statements, not a claim
+about every workload. See the [measurements](testing/944-derived-writes.md#staging-cost).

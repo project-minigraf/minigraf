@@ -236,7 +236,9 @@ pub enum UnaryOp {
     FloatQ,
     BooleanQ,
     NilQ,
+    /// `ref?`: true for the representative binding's scalar Ref value.
     RefQ,
+    /// `keyword?`: true for the representative binding's Keyword value.
     KeywordQ,
     /// A UDF predicate name not in the built-in whitelist — resolved against
     /// `FunctionRegistry` at query execution time.
@@ -833,6 +835,12 @@ pub(crate) enum UpdateTime {
     Slot(String),
 }
 
+/// A parsed bounded write derived from the transaction's pre-statement query view.
+///
+/// Execute through [`crate::WriteTransaction`] or [`crate::OwnedWriteTransaction`].
+/// Their `execute_with` methods supply typed bindings; the required work and write
+/// budgets, memory estimate, atomicity and pending/staged lookup limits are
+/// documented on [`crate::WriteTransaction::execute_with`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct DatalogUpdate {
     pub(crate) query: DatalogQuery,
@@ -850,6 +858,7 @@ pub struct DatalogUpdate {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum DatalogCommand {
+    /// Derive and stage an atomic delta inside an explicit native write transaction.
     Update(Box<DatalogUpdate>),
     /// Execute a query
     Query(DatalogQuery),

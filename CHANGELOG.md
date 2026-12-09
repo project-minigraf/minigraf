@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Enforce statement-wide `update` work budgets across storage reads, intermediate candidates and template attempts (#944). Rejected and repeated candidates count; exhaustion stages nothing. Discovery temporaries are bounded in entries by charged work, while the memory limit remains an estimate of retained state.
+### Added
+
+- Bounded `(update [...])` statements derive assertions and retractions from one transaction-local query view (#944), an additive 3.x feature planned for v3.1.0. `WriteTransaction::execute_with` and `OwnedWriteTransaction::execute_with` accept typed bindings for updates and queries. Updates require explicit native Rust write transactions, reject callbacks, preserve stored value types, deduplicate triples and reject assert/retract conflicts before staging. Required `:max-work` and `:max-writes` budgets bound discovery and distinct writes; exhaustion stages nothing. The memory limit estimates retained state, while discovery temporaries are bounded in entries by charged work, not total bytes. File/WAL formats and ordinary query matching are unchanged; language bindings follow separately.
+- General `ref?` and `keyword?` predicates distinguish the representative value's stored type without changing Keyword/Ref join equality. Guard an edge's own value variable before comparing it to another entity.
+- Incrementally maintained staged EAVT/AEVT indexes avoid rebuilding all earlier writes for every transaction read. Pending/staged value probes still inspect the selected attribute's facts ([#762](https://github.com/project-minigraf/minigraf/issues/762)). See [configuration and budget units](docs/CONFIGURATION.md#derived-write-budgets).
+
+### Performance
+
+- Many one-fact statements pay for maintaining staged read indexes (#944). Against `de068550d`, the 10,000-statement fixture measured 38.0–42.3% higher staging medians across memory/file and scalar/Ref cases; commit medians ranged from −2.6% to +1.7%. This exceeds the 5% staging target; see the [measurement and limitations](docs/testing/944-derived-writes.md#staging-cost).
 
 ## v3.0.0-alpha — 2026-12-08
 

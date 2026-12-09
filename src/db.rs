@@ -2450,7 +2450,10 @@ impl<'a> WriteTransaction<'a> {
     /// Templates preserve stored value types. Duplicate triples collapse; a triple
     /// both asserted and retracted is an error. Retractions withdraw whole triples;
     /// assertion windows use `:valid-from`/`:valid-to`, defaulting to transaction
-    /// time and forever. An empty match takes no transaction counter.
+    /// time and forever. A transaction containing only empty matches takes no
+    /// transaction counter. Query matching is unchanged: a keyword can join a Ref
+    /// naming the same entity. To select stored Ref edges, bind the edge's value
+    /// to its own variable and guard it with `ref?` before comparing to the target.
     ///
     /// Both `:max-work` and `:max-writes` are required. `:max-writes` counts distinct
     /// assertions plus retractions, including absent retractions. `:max-work`
@@ -2462,15 +2465,36 @@ impl<'a> WriteTransaction<'a> {
     /// subplan and recursive round. Exhaustion stops discovery before staging;
     /// applying the accepted delta and promotion are outside the work budget.
     /// `:query-memory-limit` (else the database limit) estimates retained operator
-    /// state, bindings, delta and deduplication state; it is not a total memory
-    /// ceiling. Discovery temporaries charge records before retention, bounding
+    /// state, bindings, delta and deduplication state in bytes; it is not a total
+    /// memory ceiling. Discovery temporaries charge records before retention, bounding
     /// their entry counts by charged work. Their bytes also depend on payload size,
     /// simultaneous representations, container overhead and fixed-batch exclusions.
     /// Already-resident staging indexes and working trees are not query memory.
     /// Registered callbacks are rejected, including those in called rules.
     ///
     /// Reads use incrementally maintained staging indexes. Bound-value probes in
-    /// pending/staged data may inspect all facts of the selected attribute (#762).
+    /// pending/staged data may inspect all facts of the selected attribute
+    /// ([#762](https://github.com/project-minigraf/minigraf/issues/762)); durable
+    /// and large working-tree value probes remain target-local. The optional
+    /// `:query-memory-limit`, `:max-derived-facts` and `:max-iterations` keywords
+    /// obey [`OpenOptions::allow_overrides`]. Memory is unlimited by default.
+    /// Queries through this method return their ordinary [`QueryResult::QueryResults`].
+    ///
+    /// ```
+    /// use minigraf::{BindValue, Minigraf, QueryResult, Value};
+    /// let db = Minigraf::in_memory()?;
+    /// let mut tx = db.begin_write()?;
+    /// tx.execute("(transact [[:task :status :draft]])")?;
+    /// let result = tx.execute_with(
+    ///     "(update [:where [?e :status :draft]
+    ///               :retract [[?e :status :draft]] :assert [[?e :status $next]]
+    ///               :max-work 100 :max-writes 2])",
+    ///     &[("next", BindValue::Val(Value::Keyword(":ready".into())))],
+    /// )?;
+    /// assert!(matches!(result, QueryResult::Ok));
+    /// tx.commit()?;
+    /// # Ok::<(), minigraf::MinigrafError>(())
+    /// ```
     ///
     /// # Errors
     /// Binding errors retain API-022/023/024. Other commands return API-029.

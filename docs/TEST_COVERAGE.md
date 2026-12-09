@@ -2,6 +2,18 @@
 
 ## Coverage Summary
 
+**#944 bounded derived writes (2026-12-09): 2,273 native default tests**, with
+**2,250 passed, 0 failed, 23 ignored** on Rust 1.100.1 (unit, integration,
+example and doc tests). This includes the executable transaction `execute_with`
+rustdoc example. Native build, strict all-target Clippy, formatting and rustdoc
+checks pass. The distribution binary is **1,283,376 bytes**, **3,376 above**
+the unchanged gate; many-small-statement staging also exceeds the 5% target.
+See the [full acceptance mapping, commands, measurements and remaining gaps](testing/944-derived-writes.md).
+The versioned site build/link check passes for 16 versions and 454 pages;
+its 33 unit tests pass. Browser/WASI runtime tests were not rerun for these
+documentation-only changes. Earlier inventories below are tied to their
+named issues and revisions.
+
 **#925 browser incoming references** adds eight `wasm_bindgen_test` cases:
 six in `src/browser/incoming_tests.rs` (generated-JS budget/type boundaries,
 in-memory lifecycle, IndexedDB/OPFS reopen and lifecycle, failed-flush reads,
@@ -922,9 +934,9 @@ python3 scripts/coverage_gates.py coverage-thresholds.toml coverage.json
 
 ### Derived-write work accounting (#944)
 
-Native default `cargo test` on Rust 1.89 passes 2,243 tests with 23 ignored
-(2,266 total). The plan-parity test also passes with `test-hooks`; native build,
-strict all-target Clippy with and without `test-hooks`, and formatting pass.
+Native default `cargo test` on Rust 1.100.1 passes 2,250 tests with 23 ignored
+(2,273 total), including the new API rustdoc example. See the current commands
+and feature-gated checks in the [verification report](testing/944-derived-writes.md).
 
 - `src/db/update_tests.rs`: `update_work_budget_paths` checks committed, pending,
   WAL-recovered, staged and working-tree discovery with independent examination
