@@ -134,6 +134,8 @@ impl FunctionRegistry {
             "float?",
             "boolean?",
             "nil?",
+            "ref?",
+            "keyword?",
             "starts-with?",
             "ends-with?",
             "contains?",

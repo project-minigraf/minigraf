@@ -146,6 +146,10 @@ with no `CodedError` anywhere in its chain.
 | PRS-123 | collect-set operand is not a variable and an attribute | Parser |
 | PRS-124 | Malformed `:rows` frame | Parser |
 | PRS-125 | Position function with an explicit `:rows` frame | Parser |
+| PRS-126 | Invalid update syntax | Parser |
+| PRS-127 | Missing or repeated update section | Parser |
+| PRS-128 | Invalid update template | Parser |
+| PRS-129 | Unbound update template variable | Parser |
 | QRY-001 | Invalid entity | Query Execution |
 | QRY-002 | Attribute must be a keyword | Query Execution |
 | QRY-003 | Cannot transact a pseudo-attribute | Query Execution |
@@ -243,6 +247,7 @@ with no `CodedError` anywhere in its chain.
 | API-025 | Query option override not allowed | Database API |
 | API-026 | OPFS mode is not available here | Database API |
 | API-027 | Database is busy | Database API |
+| API-028 | Update execution unavailable | Database API |
 | INT-000 | Unclassified internal error | Internal |
 | INT-001 | Write transaction already in progress on this thread | Internal |
 | INT-002 | Invalid entity (API layer) | Internal |
@@ -2333,6 +2338,30 @@ with `PRS-047`.
 **Resolution**:
 - Remove `:rows` from these functions' `:over` list. Use `:rows` with `sum`, `count`, `min`, `max`, `avg`, or a registered aggregate.
 
+### PRS-126 Invalid update syntax
+
+**Error text**: `update requires one vector of supported sections and correctly typed values`
+
+**Resolution**: Use `(update [...])` with only supported sections and their expected value types.
+
+### PRS-127 Missing or repeated update section
+
+**Error text**: `invalid update sections: {}`
+
+**Resolution**: Supply `:where`, `:max-work`, `:max-writes`, and at least one assert or retract template. Each section may appear only once.
+
+### PRS-128 Invalid update template
+
+**Error text**: `update templates must be vectors of exactly [E A V], without valid-time maps`
+
+**Resolution**: Use three-element templates; put assertion windows in statement-level `:valid-from` and `:valid-to` sections.
+
+### PRS-129 Unbound update template variable
+
+**Error text**: `update template variable {} is not bound by :where`
+
+**Resolution**: Bind every template variable in the outer `:where` scope.
+
 ---
 
 ## QRY — Query Execution Errors
@@ -3747,6 +3776,12 @@ ValueSet::new(vec![inner]) // API-021
 - Call `close()` after the current operation returns, rather than inside its UDF.
 
 **Scenario**: A worker calls `query()` while `importGraph()` is awaiting staging I/O.
+
+### API-028 Update execution unavailable
+
+**Error text**: `update is not supported by this execution entry point`
+
+**Resolution**: This entry point cannot execute derived writes. During the parser-only implementation phase, all entry points reject `update`.
 
 ---
 

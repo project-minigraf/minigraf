@@ -1,0 +1,1 @@
+(update [:max-work $work :max-writes $writes :valid-from $from :valid-to $to :valid-at $at :query-memory-limit $mem :max-derived-facts $facts :max-iterations $rounds :where [$e :a ?v] :assert [[$e $a ?v]]])

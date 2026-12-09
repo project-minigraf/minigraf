@@ -192,6 +192,7 @@ impl DatalogExecutor {
     /// Execute a Datalog command
     pub fn execute(&self, command: DatalogCommand) -> Result<QueryResult> {
         match command {
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
             DatalogCommand::Transact(tx) => self.execute_transact(tx),
             DatalogCommand::Retract(tx) => self.execute_retract(tx),
             DatalogCommand::Query(query) => self.execute_query(query),
@@ -883,6 +884,8 @@ pub(crate) fn eval_expr(
                 UnaryOp::IntegerQ => Ok(Value::Boolean(matches!(v, Value::Integer(_)))),
                 UnaryOp::FloatQ => Ok(Value::Boolean(matches!(v, Value::Float(_)))),
                 UnaryOp::BooleanQ => Ok(Value::Boolean(matches!(v, Value::Boolean(_)))),
+                UnaryOp::RefQ => Ok(Value::Boolean(matches!(v, Value::Ref(_)))),
+                UnaryOp::KeywordQ => Ok(Value::Boolean(matches!(v, Value::Keyword(_)))),
                 UnaryOp::NilQ => Ok(Value::Boolean(matches!(v, Value::Null))),
                 UnaryOp::Udf(name) => {
                     let desc = registry

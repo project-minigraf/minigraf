@@ -559,3 +559,22 @@ async fn transaction_callback_close_is_busy_and_js_free_discards() {
     drop(db.begin_write().unwrap());
     db.close().unwrap();
 }
+
+#[wasm_bindgen_test]
+async fn update_entry_points_reject() {
+    let db = setup().await;
+    let input = "(update [:where [?e :person/name ?n] :retract [[?e :person/name ?n]] :max-work 10 :max-writes 10])";
+    assert_eq!(
+        code_of(&db.execute(input.to_string()).await.unwrap_err()),
+        "API-028"
+    );
+    assert_eq!(code_of(&db.prepare(input).err().unwrap()), "API-028");
+    assert_eq!(code_of(&db.query(input).err().unwrap()), "API-012");
+    let tx = db.begin_write().unwrap();
+    assert_eq!(code_of(&tx.execute(input).unwrap_err()), "API-028");
+    assert_eq!(
+        sorted_rows(&tx.execute(NAMES).unwrap()),
+        vec![r#"["Alice"]"#, r#"["Bob"]"#, r#"["Carol"]"#]
+    );
+    tx.rollback().unwrap();
+}

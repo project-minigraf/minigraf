@@ -236,6 +236,8 @@ pub enum UnaryOp {
     FloatQ,
     BooleanQ,
     NilQ,
+    RefQ,
+    KeywordQ,
     /// A UDF predicate name not in the built-in whitelist — resolved against
     /// `FunctionRegistry` at query execution time.
     Udf(String),
@@ -825,12 +827,30 @@ pub enum ValidAt {
     Slot(String),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum UpdateTime {
+    Timestamp(i64),
+    Slot(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DatalogUpdate {
+    pub(crate) query: DatalogQuery,
+    pub(crate) assertions: Vec<[EdnValue; 3]>,
+    pub(crate) retractions: Vec<[EdnValue; 3]>,
+    pub(crate) max_work: Count,
+    pub(crate) max_writes: Count,
+    pub(crate) valid_from: Option<UpdateTime>,
+    pub(crate) valid_to: Option<UpdateTime>,
+}
+
 /// A Datalog command (top-level form)
 // A command is parsed once and moved into the executor, never stored in
 // bulk, so boxing the query would only add an allocation (#870).
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum DatalogCommand {
+    Update(DatalogUpdate),
     /// Execute a query
     Query(DatalogQuery),
     /// Define a rule

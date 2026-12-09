@@ -12,6 +12,10 @@ word_cont = _{ ALPHABETIC | NUMBER | "?" | "_" | "-" | "/" }
 // Literal keywords: atomic, so that no whitespace is skipped before the
 // boundary check (":find?x" is one keyword, as the parser reads it).
 kw_find                = @{ ":find" ~ !word_cont }
+kw_assert              = @{ ":assert" ~ !word_cont }
+kw_retract             = @{ ":retract" ~ !word_cont }
+kw_max_work            = @{ ":max-work" ~ !word_cont }
+kw_max_writes          = @{ ":max-writes" ~ !word_cont }
 kw_where               = @{ ":where" ~ !word_cont }
 kw_with                = @{ ":with" ~ !word_cont }
 kw_as_of               = @{ ":as-of" ~ !word_cont }
@@ -102,7 +106,7 @@ edn_map    = { "{" ~ (edn_value ~ edn_value)* ~ "}" }
 edn_value_only = { SOI ~ edn_value ~ EOI }
 
 // ── TOP-LEVEL COMMAND ─────────────────────────────────────────────────────
-command = { SOI ~ (transact_cmd | retract_cmd | query_cmd | rule_cmd) ~ EOI }
+command = { SOI ~ (transact_cmd | retract_cmd | query_cmd | rule_cmd | update_cmd) ~ EOI }
 
 // ── TRANSACT ──────────────────────────────────────────────────────────────
 // (transact [facts...]) or (transact {:valid-from "ts"} [facts...])
@@ -138,6 +142,21 @@ query_section = {
     query_memory_limit_section | max_iterations_section | limit_section |
     offset_section | order_by_section | distinct_section
 }
+
+// Required sections, uniqueness and nonempty templates are semantic checks.
+update_cmd = { "(" ~ "update" ~ "[" ~ update_section* ~ "]" ~ ")" }
+update_section = {
+    where_section | assert_section | retract_section | max_work_section |
+    max_writes_section | valid_at_section | any_valid_time_section |
+    update_valid_from_section | update_valid_to_section |
+    query_memory_limit_section | max_derived_facts_section | max_iterations_section
+}
+assert_section = { kw_assert ~ "[" ~ retract_fact* ~ "]" }
+retract_section = { kw_retract ~ "[" ~ retract_fact* ~ "]" }
+max_work_section = { kw_max_work ~ (integer_lit | bind_slot) }
+max_writes_section = { kw_max_writes ~ (integer_lit | bind_slot) }
+update_valid_from_section = { kw_valid_from ~ (string_lit | bind_slot) }
+update_valid_to_section = { kw_valid_to ~ (string_lit | bind_slot) }
 
 // ── FIND SECTION ──────────────────────────────────────────────────────────
 // :find accepts variables, aggregates, and window functions
@@ -200,7 +219,7 @@ unary_form  = { !collect_set_head ~ (unary_op | op_sym | plain_sym) ~ expr_arg }
 binary_form = { binary_op ~ expr_arg ~ expr_arg }
 collect_set      = { "(" ~ collect_set_head ~ variable ~ keyword ~ ")" }
 collect_set_head = @{ "collect-set" ~ !word_cont }
-unary_op    = @{ "string?" | "integer?" | "float?" | "boolean?" | "nil?" }
+unary_op    = @{ "string?" | "integer?" | "float?" | "boolean?" | "nil?" | "ref?" | "keyword?" }
 binary_op   = @{
     "<=" | ">=" | "!=" | "starts-with?" | "ends-with?" | "contains?" | "matches?" |
     "not-in?" | "any-in?" | "all-in?" | "none-in?" | "in?" |

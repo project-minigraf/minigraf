@@ -1000,6 +1000,10 @@ impl Minigraf {
         }
         let cmd = parse_datalog_command(input)?;
         match cmd {
+            DatalogCommand::Update(_) => {
+                self.reject_if_read_only("update")?;
+                bail_coded!(ErrorCode::Api028);
+            }
             DatalogCommand::Query(ref q) => {
                 check_overrides(q, &self.inner.options.allow_overrides)?;
                 reject_unbound_slots(q)?;
@@ -1209,6 +1213,7 @@ impl Minigraf {
                 check_overrides(q, &self.inner.options.allow_overrides)?;
                 reject_unbound_slots(q)?
             }
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api012, "update"),
             DatalogCommand::Transact(_) => bail_coded!(ErrorCode::Api012, "transact"),
             DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api012, "retract"),
             DatalogCommand::Rule(_) => bail_coded!(ErrorCode::Api012, "rule"),
@@ -1662,6 +1667,7 @@ impl Minigraf {
         let cmd = parse_datalog_command(query_str)?;
 
         let query = match cmd {
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
             DatalogCommand::Query(q) => q,
             DatalogCommand::Transact(_) => {
                 bail_coded!(ErrorCode::Api005);
@@ -2091,6 +2097,7 @@ impl TxState {
         let cmd = parse_datalog_command(input)?;
 
         match cmd {
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
             DatalogCommand::Transact(_) | DatalogCommand::Retract(_) => {
                 Err(err_coded!(ErrorCode::Api002))
             }

@@ -1,0 +1,1 @@
+(update [:where [?e :a ?v] [(ref? ?v)] :assert [[?e :copy ?v]] :retract [[?e :a ?v]] :max-work 100 :max-writes 10])

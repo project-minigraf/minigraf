@@ -9,7 +9,7 @@
 //! engine's `HashJoin` build side. Tests turn it off per thread to check that
 //! no answer depends on the plan (#596).
 
-use crate::query::datalog::types::{AttributeSpec, EdnValue, Expr, Pattern, WhereClause};
+use crate::query::datalog::types::{AttributeSpec, EdnValue, Expr, Pattern, UnaryOp, WhereClause};
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
@@ -300,11 +300,39 @@ pub(crate) fn plan_after(
     plan_ordered(clauses, seeded, true)
 }
 
+fn type_predicate_vars(expr: &Expr) -> Vec<String> {
+    match expr {
+        Expr::UnaryOp(UnaryOp::RefQ | UnaryOp::KeywordQ, arg) => expr_vars(arg),
+        Expr::UnaryOp(_, arg) => type_predicate_vars(arg),
+        Expr::BinOp(_, left, right) => {
+            let mut vars = type_predicate_vars(left);
+            vars.extend(type_predicate_vars(right));
+            vars
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn plan_ordered(
     clauses: Vec<WhereClause>,
     seeded: &std::collections::HashSet<String>,
     connected: bool,
 ) -> (Vec<(WhereClause, Option<IndexHint>)>, Vec<WhereClause>) {
+    let type_binders: std::collections::HashMap<_, _> = clauses
+        .iter()
+        .flat_map(|clause| match clause {
+            WhereClause::Expr { expr, .. } => type_predicate_vars(expr),
+            _ => Vec::new(),
+        })
+        .filter_map(|var| {
+            clauses.iter().find_map(|clause| match clause {
+                WhereClause::Pattern(p) if pattern_bound_vars(p).contains(&var) => {
+                    Some((var.clone(), p.clone()))
+                }
+                _ => None,
+            })
+        })
+        .collect();
     // Separate into patterns (with hints), exprs, and not/not-join clauses.
     let mut patterns: Vec<(WhereClause, IndexHint)> = Vec::new();
     let mut pseudos: Vec<WhereClause> = Vec::new();
@@ -433,6 +461,18 @@ fn plan_ordered(
             }
         }
 
+        // Type predicates need the representative from query text, not an earlier probe.
+        if let WhereClause::Expr { expr, .. } = &expr_clause {
+            for var in type_predicate_vars(expr) {
+                if let Some(binder) = type_binders.get(&var)
+                    && let Some(pos) = result.iter().position(
+                        |(clause, _)| matches!(clause, WhereClause::Pattern(p) if p == binder),
+                    )
+                {
+                    insert_pos = insert_pos.max(pos + 1);
+                }
+            }
+        }
         result.insert(insert_pos, (expr_clause, None));
     }
 

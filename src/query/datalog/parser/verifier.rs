@@ -66,13 +66,21 @@ fn alphabet() -> Vec<char> {
     a
 }
 
-const TOKENS: [&str; 42] = [
+const TOKENS: [&str; 50] = [
     "(",
     ")",
     "[",
     "]",
     "{",
     "}",
+    "update",
+    ":assert",
+    ":retract",
+    ":max-work",
+    ":max-writes",
+    ":valid-to",
+    "ref?",
+    "keyword?",
     "query",
     "transact",
     "rule",
@@ -118,7 +126,24 @@ fn bracket(t: u8) -> Option<(u8, bool)> {
 
 /// `(prefix, suffix)`: the hole sits between them. Each puts the hole where a short
 /// filler can complete a clause.
-const TEMPLATES: [(&str, &str); 17] = [
+const TEMPLATES: [(&str, &str); 22] = [
+    ("(update [", "])"),
+    (
+        "(update [:where [?x :a ?y] :assert [[?x :b ?y]] :max-work 1 :max-writes 1 ",
+        "])",
+    ),
+    (
+        "(update [:where [?x :a ?y] :assert [",
+        "] :max-work 1 :max-writes 1])",
+    ),
+    (
+        "(update [:where [?x :a ?y] :assert [[?x :b ?y]] :max-work ",
+        " :max-writes 1])",
+    ),
+    (
+        "(update [:where [?x :a ?y] :assert [[?x :b ?y]] :max-work 1 :max-writes 1 :valid-from ",
+        "])",
+    ),
     ("(query [", "])"),
     ("(query [:find", ":where [?x :a ?y]])"),
     ("(query [:find ?x :where [?x :a ?y]", "])"),
@@ -198,6 +223,16 @@ struct Semantic {
 }
 
 const SEMANTIC: &[Semantic] = &[
+    // update_section* permits missing required sections and repeated sections.
+    Semantic {
+        code: "PRS-127",
+        witness: "(update [:where [?x :a ?y] :assert [[?x :a ?y]] :max-work 1])",
+    },
+    // Template variables must be bound in the outer :where scope.
+    Semantic {
+        code: "PRS-129",
+        witness: "(update [:where [?x :a ?y] :assert [[?x :a ?z]] :max-work 1 :max-writes 1])",
+    },
     // parse_query: `:with` without an aggregate in `:find` (the reference's Semantic
     // Constraints).
     Semantic {
@@ -552,11 +587,9 @@ fn filler_counts_match_the_spec() {
         }
         n
     };
-    // 42 tokens: the #643 spec's 32, `#{` (#316), `:limit`, `:offset`,
-    // `:asc`, `:desc` (#306), `:distinct` (#493), `:rows`, `preceding` (#183),
-    // `:query-memory-limit` (#870) and `:max-iterations` (#861).
-    assert_eq!(count(3), 48_316);
-    assert_eq!(count(4), 1_751_278);
+    // 44 non-bracket tokens and three bracket kinds.
+    assert_eq!(count(3), 87_564);
+    assert_eq!(count(4), 3_870_526);
 }
 
 #[test]

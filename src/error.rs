@@ -175,6 +175,10 @@ pub(crate) enum ErrorCode {
     Prs123,
     Prs124,
     Prs125,
+    Prs126,
+    Prs127,
+    Prs128,
+    Prs129,
     Qry001,
     Qry002,
     Qry003,
@@ -282,6 +286,7 @@ pub(crate) enum ErrorCode {
     Api025,
     Api026,
     Api027,
+    Api028,
     Int001,
     Int002,
     Int003,
@@ -1102,6 +1107,30 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCategory::Parser,
     ),
     (
+        ErrorCode::Prs126,
+        "PRS-126",
+        "update requires one vector of supported sections and correctly typed values",
+        ErrorCategory::Parser,
+    ),
+    (
+        ErrorCode::Prs127,
+        "PRS-127",
+        "invalid update sections: {}",
+        ErrorCategory::Parser,
+    ),
+    (
+        ErrorCode::Prs128,
+        "PRS-128",
+        "update templates must be vectors of exactly [E A V], without valid-time maps",
+        ErrorCategory::Parser,
+    ),
+    (
+        ErrorCode::Prs129,
+        "PRS-129",
+        "update template variable {} is not bound by :where",
+        ErrorCategory::Parser,
+    ),
+    (
         ErrorCode::Qry001,
         "QRY-001",
         "Invalid entity: {}",
@@ -1687,6 +1716,12 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCode::Api027,
         "API-027",
         "the database is busy: {}",
+        ErrorCategory::Api,
+    ),
+    (
+        ErrorCode::Api028,
+        "API-028",
+        "update is not supported by this execution entry point",
         ErrorCategory::Api,
     ),
     (
@@ -2430,6 +2465,10 @@ mod tests {
                 | ErrorCode::Prs123
                 | ErrorCode::Prs124
                 | ErrorCode::Prs125
+                | ErrorCode::Prs126
+                | ErrorCode::Prs127
+                | ErrorCode::Prs128
+                | ErrorCode::Prs129
                 | ErrorCode::Qry001
                 | ErrorCode::Qry002
                 | ErrorCode::Qry003
@@ -2527,6 +2566,7 @@ mod tests {
                 | ErrorCode::Api025
                 | ErrorCode::Api026
                 | ErrorCode::Api027
+                | ErrorCode::Api028
                 | ErrorCode::Int001
                 | ErrorCode::Int002
                 | ErrorCode::Int003
@@ -2713,6 +2753,10 @@ mod tests {
             ErrorCode::Prs123,
             ErrorCode::Prs124,
             ErrorCode::Prs125,
+            ErrorCode::Prs126,
+            ErrorCode::Prs127,
+            ErrorCode::Prs128,
+            ErrorCode::Prs129,
             ErrorCode::Qry001,
             ErrorCode::Qry002,
             ErrorCode::Qry003,
@@ -2810,6 +2854,7 @@ mod tests {
             ErrorCode::Api025,
             ErrorCode::Api026,
             ErrorCode::Api027,
+            ErrorCode::Api028,
             ErrorCode::Int001,
             ErrorCode::Int002,
             ErrorCode::Int003,
