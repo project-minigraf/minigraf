@@ -6,13 +6,12 @@ use crate::query::engine::meter::{HASH_ENTRY_OVERHEAD, Held, value_bytes};
 use std::collections::HashMap;
 
 pub(super) fn discover(executor: &DatalogExecutor, update: DatalogUpdate) -> Result<Vec<Fact>> {
-    let mut work = Work {
-        limit: update.max_work.literal(":max-work")?,
-        used: 0,
-    };
-    work.charge(0)?;
+    let work = Arc::new(crate::query::work::Work::new(
+        update.max_work.literal(":max-work")?,
+    ));
     let max_writes = update.max_writes.literal(":max-writes")?;
-    let Answer::Stream(mut stream) = executor.open_update(update.query.clone())? else {
+    let Answer::Stream(mut stream) = executor.open_update(update.query.clone(), work.clone())?
+    else {
         unreachable!("updates use the query engine");
     };
     let mut held = Held::new(stream.meter(), "Update delta");
@@ -31,6 +30,8 @@ pub(super) fn discover(executor: &DatalogExecutor, update: DatalogUpdate) -> Res
             for (templates, asserted) in [(&update.assertions, true), (&update.retractions, false)]
             {
                 for template in templates {
+                    work.charge()?;
+                    crate::query::engine::path_event("examined_template");
                     let fact = instantiate(template, &row, &update, asserted)?;
                     let key = (
                         fact.entity,
@@ -38,6 +39,7 @@ pub(super) fn discover(executor: &DatalogExecutor, update: DatalogUpdate) -> Res
                         crate::storage::index::encode_value(&fact.value),
                     );
                     if let Some(previous) = seen.get(&key) {
+                        crate::query::engine::path_event("duplicate_template");
                         if *previous != asserted {
                             bail_coded!(ErrorCode::Qry018);
                         }
@@ -116,48 +118,5 @@ fn instantiate(
         ))
     } else {
         Ok(Fact::retract(entity, attribute, value, 0))
-    }
-}
-
-struct Work {
-    limit: usize,
-    used: usize,
-}
-
-impl Work {
-    fn charge(&mut self, amount: usize) -> Result<()> {
-        self.used = self
-            .used
-            .checked_add(amount)
-            .filter(|n| *n <= self.limit)
-            .ok_or_else(|| err_coded!(ErrorCode::Qry016))?;
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn work_counter_boundaries() {
-        let mut work = Work { limit: 0, used: 0 };
-        work.charge(0).unwrap();
-        assert_eq!(
-            MinigrafError::from(work.charge(1).unwrap_err()).code(),
-            "QRY-016"
-        );
-        assert_eq!(work.used, 0);
-        let mut work = Work {
-            limit: usize::MAX,
-            used: usize::MAX - 1,
-        };
-        work.charge(1).unwrap();
-        assert_eq!(work.used, usize::MAX);
-        assert_eq!(
-            MinigrafError::from(work.charge(1).unwrap_err()).code(),
-            "QRY-016"
-        );
-        assert_eq!(work.used, usize::MAX);
     }
 }

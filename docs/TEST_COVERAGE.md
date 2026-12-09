@@ -919,3 +919,31 @@ python3 scripts/coverage_gates.py coverage-thresholds.toml coverage.json
 - `coverage-thresholds.toml` holds the whole-crate and per-file line and branch floors, and lists the paths left uncovered on purpose (#396).
 - The floors are measured with the nightly and cargo-llvm-cov version pinned in `.github/workflows/coverage-gates.yml`, the only coverage workflow; it also uploads the report to Codecov.
 - Delete `target/llvm-cov-target` after changing the toolchain or cargo-llvm-cov version: stale binaries from an older build are merged into the report and skew it.
+
+### Derived-write work accounting (#944)
+
+Native default `cargo test` on Rust 1.89 passes 2,243 tests with 23 ignored
+(2,266 total). The plan-parity test also passes with `test-hooks`; native build,
+strict all-target Clippy with and without `test-hooks`, and formatting pass.
+
+- `src/db/update_tests.rs`: `update_work_budget_paths` checks committed, pending,
+  WAL-recovered, staged and working-tree discovery with independent examination
+  counts. `update_rejected_candidates_and_template_attempts` covers derived-row
+  rejection, cached residual rejection and duplicate templates.
+  `update_stored_relation_candidates` checks stored-relation insertion.
+- `update_history_run_bounded`, `update_committed_history_and_live_group_bounded`
+  and `update_value_probe_setup_bounded` check temporary cardinalities and early
+  stops, including all insufficient caps on the mixed-layer value-probe fixture.
+  `update_setup_probes_are_bounded` checks cost, order and dictionary probes.
+- `update_limit_boundaries` checks B/B−1, zero and `i64::MAX`; the internal
+  `work_counter_boundaries` checks `usize::MAX` arithmetic. Existing write/memory
+  budget and atomicity tests remain applicable.
+- `src/graph/storage/staged.rs`: `update_staged_merge_examinations_are_bounded`
+  counts re-examinations across incremental index segments.
+- `ordinary_queries_do_not_touch_work_counter` checks that ordinary staged and
+  recursive reads perform no counter access. Their snapshots carry `None`, so
+  charging sites bypass counter allocation, atomic reads and atomic writes.
+- `tests/update_plan_test.rs` (`--features test-hooks`):
+  `update_query_parity_across_plans_and_magic_sets` covers all combinations of
+  reordering, hashed/correlated subplans and input-order proofs, with magic-set
+  recursion, and checks B−1 atomicity on each fixture.

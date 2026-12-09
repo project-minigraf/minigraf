@@ -98,6 +98,9 @@ impl Body {
                 }
                 root.rewind(seed);
                 let hit = root.next_batch(ctx)?.is_some();
+                if hit {
+                    ctx.examine("examined_anti_exists")?;
+                }
                 root.close();
                 Ok(hit)
             }
@@ -154,9 +157,11 @@ fn collect(
     while let Some(b) = root.next_batch(ctx)? {
         set.any = true;
         if keys.is_empty() {
+            ctx.examine("examined_anti_exists")?;
             break;
         }
         'row: for i in 0..b.len {
+            ctx.examine("examined_anti")?;
             let mut key = Vec::with_capacity(keys.len());
             for k in keys {
                 let Some(c) = cell(&b, k.inner, i) else {
@@ -188,6 +193,7 @@ impl Operator for AntiJoin {
             self.counters.rows_in += batch.len as u64;
             let mut keep = Vec::with_capacity(batch.len);
             for i in 0..batch.len {
+                ctx.examine("examined_anti")?;
                 keep.push(!self.body.matches(&batch, i, &mut self.held, ctx)?);
             }
             batch.retain(&keep);

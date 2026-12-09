@@ -224,6 +224,7 @@ pub(crate) struct FactStorage {
 /// Clones share the pin; the generation is released when the last one drops.
 #[derive(Clone)]
 pub(crate) struct Snapshot {
+    pub(crate) work: Option<Arc<crate::query::work::Work>>,
     pub(crate) committed: Option<Arc<dyn crate::storage::CommittedReader>>,
     /// None for in-memory databases: there are no pages to hold.
     _pin: Option<Arc<GenerationPin>>,
@@ -241,6 +242,7 @@ pub(crate) struct Snapshot {
 /// The pending part of a snapshot: the first `len` facts of the pending store
 /// at positions `0..len`, then the staged facts at `len..`.
 struct PendingView<'a> {
+    work: Option<&'a crate::query::work::Work>,
     p: &'a PendingStore,
     len: usize,
     staged: Option<&'a StagedStore>,
@@ -252,6 +254,8 @@ impl<'a> PendingView<'a> {
     }
 
     fn fact(&self, pos: usize) -> Result<Fact> {
+        crate::query::work::charge(self.work)?;
+        crate::query::engine::work_event(self.work, "examined_pending");
         match pos.checked_sub(self.len) {
             None => pending_fact(self.p, pos),
             Some(i) => match self.staged {
@@ -280,23 +284,45 @@ impl<'a> PendingView<'a> {
 
     /// The EAVT entries from `from` on, of both stores in key order, with
     /// their view positions.
-    fn eavt(
-        &self,
+    fn eavt<'b>(
+        &'b self,
         from: std::ops::Bound<&crate::storage::index::EavtKey>,
-    ) -> impl Iterator<Item = (Cow<'a, crate::storage::index::EavtKey>, usize)> + use<'a> {
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::EavtKey>, usize)>> + 'b {
         let range = (from, std::ops::Bound::Unbounded);
-        let staged = self.staged.map(|s| s.eavt(from));
-        merged(self.len, self.p.indexes.eavt.range(range), staged)
+        let staged = self.staged.map(|s| s.eavt(from, scan, self.work));
+        let pending = self
+            .p
+            .indexes
+            .eavt
+            .range(range)
+            .take_while(move |(k, _)| match scan {
+                crate::storage::Scan::All => true,
+                crate::storage::Scan::Entity(e) => k.entity == *e,
+                crate::storage::Scan::EntityAttribute(e, a) => k.entity == *e && k.attribute == a,
+                crate::storage::Scan::Attribute(a) => k.attribute == a,
+            });
+        merged(self.len, pending, staged, self.work)
     }
 
     /// [`Self::eavt`] for AEVT.
-    fn aevt(
-        &self,
+    fn aevt<'b>(
+        &'b self,
         from: std::ops::Bound<&crate::storage::index::AevtKey>,
-    ) -> impl Iterator<Item = (Cow<'a, crate::storage::index::AevtKey>, usize)> + use<'a> {
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::AevtKey>, usize)>> + 'b {
         let range = (from, std::ops::Bound::Unbounded);
-        let staged = self.staged.map(|s| s.aevt(from));
-        merged(self.len, self.p.indexes.aevt.range(range), staged)
+        let staged = self.staged.map(|s| s.aevt(from, scan, self.work));
+        let pending = self
+            .p
+            .indexes
+            .aevt
+            .range(range)
+            .take_while(move |(k, _)| match scan {
+                crate::storage::Scan::Attribute(a) => k.attribute == a,
+                _ => true,
+            });
+        merged(self.len, pending, staged, self.work)
     }
 }
 
@@ -305,27 +331,39 @@ impl<'a> PendingView<'a> {
 fn merged<'a, K: Ord + Clone + 'a>(
     len: usize,
     pending: impl Iterator<Item = (&'a K, &'a usize)>,
-    staged: Option<impl Iterator<Item = (K, usize)>>,
-) -> impl Iterator<Item = (Cow<'a, K>, usize)> {
+    staged: Option<impl Iterator<Item = Result<(K, usize)>>>,
+    work: Option<&'a crate::query::work::Work>,
+) -> impl Iterator<Item = Result<(Cow<'a, K>, usize)>> {
     #[cfg(any(test, feature = "test-hooks"))]
     let pending = pending.inspect(|_| crate::incoming::enumerated_many(1));
     let mut a = pending
-        .filter(move |&(_, &pos)| pos < len)
-        .map(|(k, &pos)| (Cow::Borrowed(k), pos))
+        .map(move |(k, &pos)| {
+            crate::query::work::charge(work)?;
+            crate::query::engine::work_event(work, "examined_pending_index");
+            Ok((Cow::Borrowed(k), pos))
+        })
+        .filter(move |r| r.as_ref().map_or(true, |(_, pos)| *pos < len))
         .peekable();
     let mut b = staged
         .into_iter()
         .flatten()
-        .map(move |(k, pos)| {
+        .map(move |entry| {
+            let (k, pos) = entry?;
             #[cfg(any(test, feature = "test-hooks"))]
             crate::incoming::enumerated_many(1);
-            (Cow::Owned(k), pos.saturating_add(len))
+            Ok((Cow::Owned(k), pos.saturating_add(len)))
         })
         .peekable();
-    std::iter::from_fn(move || match (a.peek(), b.peek()) {
-        (Some((ka, _)), Some((kb, _))) if kb < ka => b.next(),
-        (Some(_), _) => a.next(),
-        (None, _) => b.next(),
+    std::iter::from_fn(move || {
+        if a.peek().is_some_and(Result::is_err) {
+            return a.next();
+        }
+        match (a.peek(), b.peek()) {
+            (_, Some(Err(_))) => b.next(),
+            (Some(Ok((ka, _))), Some(Ok((kb, _)))) if kb < ka => b.next(),
+            (Some(_), _) => a.next(),
+            (None, _) => b.next(),
+        }
     })
 }
 
@@ -339,6 +377,14 @@ impl std::fmt::Debug for Snapshot {
 }
 
 impl Snapshot {
+    pub(crate) fn with_work(mut self, work: Option<Arc<crate::query::work::Work>>) -> Result<Self> {
+        if let (Some(reader), Some(work)) = (&self.committed, &work) {
+            self.committed = Some(reader.with_work(work.clone())?);
+        }
+        self.work = work;
+        Ok(self)
+    }
+
     /// The number of pending facts in the snapshot, staged ones included.
     pub(crate) fn pending_len(&self) -> usize {
         self.pending_len
@@ -369,7 +415,7 @@ impl Snapshot {
         if let Some(e) = entity {
             start.entity = *e;
         }
-        let count = |store: &PendingStore, len: usize, cap: usize| {
+        let count = |store: &PendingStore, len: usize, cap: usize| -> Result<usize> {
             store
                 .indexes
                 .aevt
@@ -381,15 +427,19 @@ impl Snapshot {
                 .take_while(|(k, _)| {
                     k.attribute == attribute && entity.is_none_or(|e| k.entity == *e)
                 })
-                .filter(|(_, pos)| **pos < len)
+                .map(|(_, pos)| {
+                    crate::query::work::charge(self.work.as_deref())?;
+                    crate::query::engine::work_event(self.work.as_deref(), "examined_pending_cost");
+                    Ok(*pos < len)
+                })
+                .filter(|r| !matches!(r, Ok(false)))
                 .take(cap)
-                .count()
+                .try_fold(0, |n, r: Result<bool>| r.map(|_| n + 1))
         };
-        let n = count(&pending, self.pending_len, cap);
-        Ok(n + self
-            .staged
-            .as_ref()
-            .map_or(0, |s| s.attribute_count(attribute, entity, cap - n)))
+        let n = count(&pending, self.pending_len, cap)?;
+        Ok(n + self.staged.as_ref().map_or(Ok(0), |s| {
+            s.attribute_count(attribute, entity, cap - n, self.work.as_deref())
+        })?)
     }
 
     /// Attach the read indexes maintained when statements are staged.
@@ -417,6 +467,7 @@ impl Snapshot {
 
     fn view<'a>(&'a self, p: &'a PendingStore) -> PendingView<'a> {
         PendingView {
+            work: self.work.as_deref(),
             p,
             len: self.pending_len.min(p.facts.len()),
             staged: self.staged.as_ref(),
@@ -628,7 +679,7 @@ impl Snapshot {
                     _ => Included(AevtKey::attribute_start(attribute)),
                 };
                 walk.run(
-                    view.aevt(from.as_ref()),
+                    view.aevt(from.as_ref(), scan),
                     |k| k.attribute == attribute,
                     |k| (&k.entity, k.attribute.as_str()),
                     out,
@@ -646,7 +697,7 @@ impl Snapshot {
                     _ => Included(start),
                 };
                 walk.run(
-                    view.eavt(from.as_ref()),
+                    view.eavt(from.as_ref(), scan),
                     |k| match scan {
                         Scan::Entity(e) => k.entity == *e,
                         Scan::EntityAttribute(e, a) => k.entity == *e && k.attribute == a,
@@ -677,7 +728,7 @@ impl<'a> RunWalk<'a> {
     /// last run when it stopped early, `None` when the range is done.
     fn run<K: Clone + 'a>(
         &self,
-        entries: impl Iterator<Item = (Cow<'a, K>, usize)>,
+        entries: impl Iterator<Item = Result<(Cow<'a, K>, usize)>>,
         in_range: impl Fn(&K) -> bool,
         run_of: impl Fn(&K) -> (&EntityId, &str),
         out: &mut Vec<Fact>,
@@ -686,7 +737,8 @@ impl<'a> RunWalk<'a> {
         let mut first: Option<Cow<'a, K>> = None;
         let mut last: Option<Cow<'a, K>> = None;
         let mut emitted = 0usize;
-        for (k, pos) in entries {
+        for entry in entries {
+            let (k, pos) = entry?;
             if !in_range(&k) {
                 break;
             }
@@ -704,6 +756,7 @@ impl<'a> RunWalk<'a> {
             let f = self.view.fact(pos)?;
             if self.bound.keeps_fact(&f) {
                 run.push(f);
+                crate::query::engine::temporary(self.view.work, "temporary_history", run.len());
             }
         }
         flush_run(&mut run, out);
@@ -1009,6 +1062,7 @@ impl FactStorage {
             (p.facts.len(), tx_id_now().cast_signed())
         };
         Ok(Snapshot {
+            work: None,
             committed: d.committed.clone(),
             _pin: d
                 .committed
@@ -1328,6 +1382,7 @@ fn pending_facts_of_scan(
         let f = view.fact(pos)?;
         if bound.keeps_fact(&f) {
             facts.push(f);
+            crate::query::engine::temporary(view.work, "temporary_records", facts.len());
         }
         Ok(())
     };
@@ -1338,7 +1393,8 @@ fn pending_facts_of_scan(
             }
         }
         Scan::Entity(entity) => {
-            for (key, pos) in view.eavt(Included(&EavtKey::entity_start(*entity))) {
+            for entry in view.eavt(Included(&EavtKey::entity_start(*entity)), scan) {
+                let (key, pos) = entry?;
                 if key.entity != *entity {
                     break;
                 }
@@ -1347,7 +1403,8 @@ fn pending_facts_of_scan(
         }
         Scan::EntityAttribute(entity, attribute) => {
             let start = EavtKey::entity_attribute_start(*entity, attribute);
-            for (key, pos) in view.eavt(Included(&start)) {
+            for entry in view.eavt(Included(&start), scan) {
+                let (key, pos) = entry?;
                 if key.entity != *entity || key.attribute != attribute {
                     break;
                 }
@@ -1355,7 +1412,8 @@ fn pending_facts_of_scan(
             }
         }
         Scan::Attribute(attribute) => {
-            for (key, pos) in view.aevt(Included(&AevtKey::attribute_start(attribute))) {
+            for entry in view.aevt(Included(&AevtKey::attribute_start(attribute)), scan) {
+                let (key, pos) = entry?;
                 if key.attribute != attribute {
                     break;
                 }

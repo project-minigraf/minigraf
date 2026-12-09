@@ -2453,21 +2453,28 @@ impl<'a> WriteTransaction<'a> {
     /// time and forever. An empty match takes no transaction counter.
     ///
     /// Both `:max-work` and `:max-writes` are required. `:max-writes` counts distinct
-    /// assertions plus retractions, including absent retractions. Work units are
-    /// reserved for inspected stored versions, examined intermediate candidates
-    /// and template attempts before deduplication. Work enforcement is not yet
-    /// implemented; `:max-work` is currently accepted without charging.
+    /// assertions plus retractions, including absent retractions. `:max-work`
+    /// charges each inspected stored version (including dead versions, lookahead,
+    /// setup and cost probes), examined intermediate candidate (including rejected
+    /// candidates and repeated probes), and template attempt before deduplication.
+    /// Dictionary enumeration counts; index routing, exact dictionary lookups and
+    /// fixed prefix-end probes do not. One counter covers every operator, rewound
+    /// subplan and recursive round. Exhaustion stops discovery before staging;
+    /// applying the accepted delta and promotion are outside the work budget.
     /// `:query-memory-limit` (else the database limit) estimates retained operator
     /// state, bindings, delta and deduplication state; it is not a total memory
-    /// ceiling. Discovery temporaries are not byte-metered. Registered callbacks
-    /// are rejected, including those in called rules.
+    /// ceiling. Discovery temporaries charge records before retention, bounding
+    /// their entry counts by charged work. Their bytes also depend on payload size,
+    /// simultaneous representations, container overhead and fixed-batch exclusions.
+    /// Already-resident staging indexes and working trees are not query memory.
+    /// Registered callbacks are rejected, including those in called rules.
     ///
     /// Reads use incrementally maintained staging indexes. Bound-value probes in
     /// pending/staged data may inspect all facts of the selected attribute (#762).
     ///
     /// # Errors
     /// Binding errors retain API-022/023/024. Other commands return API-029.
-    /// Write exhaustion is QRY-017, conflicting actions QRY-018, callbacks QRY-019,
+    /// Work exhaustion is QRY-016, write exhaustion QRY-017, conflicts QRY-018, callbacks QRY-019,
     /// invalid templates QRY-020 and memory exhaustion QRY-012. Storage failures
     /// during application retain the existing failed-handle semantics.
     pub fn execute_with(

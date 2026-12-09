@@ -68,6 +68,35 @@ pub(crate) fn path_event(name: &'static str) {
     let _ = name;
 }
 
+#[inline]
+pub(crate) fn work_event(work: Option<&crate::query::work::Work>, name: &'static str) {
+    #[cfg(any(test, feature = "test-hooks"))]
+    if work.is_some() {
+        path_event(name);
+    }
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    let _ = (work, name);
+}
+
+#[inline]
+pub(crate) fn temporary(
+    work: Option<&crate::query::work::Work>,
+    name: &'static str,
+    entries: usize,
+) {
+    #[cfg(any(test, feature = "test-hooks"))]
+    PATH_EVENTS.with(|m| {
+        if work.is_none() {
+            return;
+        }
+        let mut m = m.borrow_mut();
+        let peak = m.entry(name).or_default();
+        *peak = (*peak).max(entries as u64);
+    });
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    let _ = (work, name, entries);
+}
+
 /// Return and reset this thread's event counts (#863).
 #[cfg(any(test, feature = "test-hooks"))]
 pub(crate) fn take_path_events() -> std::collections::BTreeMap<&'static str, u64> {
@@ -96,6 +125,15 @@ pub(crate) struct Ctx<'a> {
     derived: Option<&'a relation::Relations>,
     /// The versions the query's `:as-of` keeps (#551).
     bound: &'a TxBound,
+}
+
+impl Ctx<'_> {
+    #[inline]
+    fn examine(&self, kind: &'static str) -> Result<()> {
+        crate::query::work::charge(self.snapshot.work.as_deref())?;
+        work_event(self.snapshot.work.as_deref(), kind);
+        Ok(())
+    }
 }
 
 /// What one operator has done (spec §6.3): rows it read or received, rows
@@ -201,6 +239,9 @@ pub(crate) fn open(
     let meter = Meter::new(memory_limit);
     let bound = resolve(&snapshot, plan.as_of, &meter)?;
     order::resolve(&snapshot, keys, &functions, &mut plan);
+    if let Some(work) = &snapshot.work {
+        work.check()?;
+    }
     let ids = IdSpace::new(keys, &meter);
     Ok(stream(snapshot, ids, plan, functions, None, meter, bound))
 }
@@ -258,6 +299,8 @@ pub(crate) fn open_rules(
         }
         let mut rels = relation::Relations::new(iids, &meter);
         for (e, a, v) in seeds {
+            crate::query::work::charge(snapshot.work.as_deref())?;
+            work_event(snapshot.work.as_deref(), "examined_magic_seed");
             if let Some(&rel) = plan.evaluated.by_attr.get(a) {
                 let row = [
                     cell::Cell::Eid(ids.eid(keys, e)?),

@@ -4,6 +4,81 @@ use crate::storage::fault::{self, Fault};
 const ALL: &str = "(query [:find ?e ?a ?v :where [?e ?a ?v] :any-valid-time])";
 const UPDATE: &str = "(update [:where [?e :a ?v] :retract [[?e :a ?v]] :assert [[?e :b ?v] [?e :link #uuid \"00000000-0000-0000-0000-000000000007\"]] :max-work 1000 :max-writes 5])";
 
+#[test]
+fn update_work_budget_paths() {
+    for source in ["committed", "pending", "wal", "staged", "working"] {
+        let dir = tempfile::tempdir_in(".").unwrap();
+        let path = dir.path().join("work.graph");
+        let options = OpenOptions::new().wal_checkpoint_threshold(usize::MAX);
+        let mut db = Minigraf::open_with_options(&path, options.clone()).unwrap();
+        if !matches!(source, "staged" | "working") {
+            db.execute("(transact [[:e :a 1] [:e :a 2]])").unwrap();
+        }
+        if source == "committed" {
+            db.checkpoint().unwrap();
+        } else if source == "wal" {
+            db.kill();
+            db = Minigraf::open_with_options(&path, options).unwrap();
+        }
+        let chunk = if source == "working" { 1 } else { 100 };
+        let mut tx = db
+            .begin_write_with(TxOptions::new().chunk_facts(chunk))
+            .unwrap();
+        if matches!(source, "staged" | "working") {
+            tx.execute("(transact [[:e :a 1] [:e :a 2]])").unwrap();
+        }
+        let before = rows(tx.execute(ALL).unwrap());
+        work_events();
+        let result = tx.execute(
+            "(update [:where [?e :a ?v] :assert [[?e :b ?v]] :max-work 0 :max-writes 10])",
+        );
+        assert_eq!(assert_work(&work_events()), 0);
+        assert!(result.is_err(), "zero work must stop {source} discovery");
+        assert_eq!(result.unwrap_err().code(), "QRY-016");
+        assert_eq!(rows(tx.execute(ALL).unwrap()), before);
+        work_events();
+        tx.execute(
+            "(update [:where [?e :a ?v] :assert [[?e :b ?v]] :max-work 1000 :max-writes 2])",
+        )
+        .unwrap();
+        let events = work_events();
+        assert_work(&events);
+        assert_eq!(events.get("examined_template"), Some(&2));
+        assert_temporaries(&events);
+        assert_eq!(
+            rows(tx.execute("(query [:find ?v :where [?e :b ?v]])").unwrap()),
+            vec![vec![Value::Integer(1)], vec![Value::Integer(2)]]
+        );
+        tx.execute("(transact [[:later :ok true]])").unwrap();
+        tx.commit().unwrap();
+    }
+}
+
+#[test]
+fn update_history_run_bounded() {
+    let db = Minigraf::in_memory().unwrap();
+    for _ in 0..40 {
+        db.execute("(transact [[:e :a 1]])").unwrap();
+        db.execute("(retract [[:e :a 1]])").unwrap();
+    }
+    let mut tx = db.begin_write().unwrap();
+    work_events();
+    let result = tx
+        .execute("(update [:where [?e :a ?v] :assert [[?e :b ?v]] :max-work 7 :max-writes 10000])");
+    let events = work_events();
+    assert_eq!(assert_work(&events), 7);
+    assert!(events.get("temporary_history").copied().unwrap_or(0) > 0);
+    assert!(events.get("temporary_history").copied().unwrap_or(0) <= 7);
+    assert!(
+        result.is_err(),
+        "empty live result must still pay for history"
+    );
+    assert_eq!(result.unwrap_err().code(), "QRY-016");
+    assert_eq!(rows(tx.execute(ALL).unwrap()), Vec::<Vec<Value>>::new());
+    tx.execute("(transact [[:later :ok true]])").unwrap();
+    tx.commit().unwrap();
+}
+
 fn rows(result: QueryResult) -> Vec<Vec<Value>> {
     let QueryResult::QueryResults { mut results, .. } = result else {
         panic!("expected rows");
@@ -174,6 +249,335 @@ fn update_releases_statement_snapshot_before_staging() {
     assert_eq!(
         rows(tx.execute("(query [:find ?v :where [:e :b ?v]])").unwrap()),
         vec![vec![Value::Integer(1)]]
+    );
+    tx.rollback();
+}
+
+fn work_events() -> std::collections::BTreeMap<&'static str, u64> {
+    crate::query::engine::take_path_events()
+}
+
+fn assert_work(events: &std::collections::BTreeMap<&str, u64>) -> u64 {
+    let charged = events.get("work_charged").copied().unwrap_or(0);
+    let examined: u64 = events
+        .iter()
+        .filter(|(k, _)| k.starts_with("examined_"))
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(
+        charged, examined,
+        "every examination and attempt needs a charge"
+    );
+    charged
+}
+
+#[test]
+fn update_limit_boundaries() {
+    let db = Minigraf::in_memory().unwrap();
+    db.execute("(transact [[:e :a 1] [:e :a 2]])").unwrap();
+    let statement = |cap| {
+        format!("(update [:where [?e :a ?v] :assert [[?e :b ?v]] :max-work {cap} :max-writes 2])")
+    };
+    let mut tx = db.begin_write().unwrap();
+    work_events();
+    tx.execute(&statement(i64::MAX)).unwrap();
+    let events = work_events();
+    let b = assert_work(&events);
+    assert_eq!(events.get("examined_template"), Some(&2));
+    tx.rollback();
+    for cap in [b, b - 1, 0] {
+        let mut tx = db.begin_write().unwrap();
+        work_events();
+        let result = tx.execute(&statement(cap as i64));
+        let events = work_events();
+        assert_eq!(assert_work(&events), cap);
+        if cap == b {
+            result.unwrap();
+        } else {
+            assert_eq!(result.unwrap_err().code(), "QRY-016");
+            assert_eq!(
+                rows(tx.execute("(query [:find ?v :where [?e :b ?v]])").unwrap()),
+                Vec::<Vec<Value>>::new()
+            );
+        }
+        tx.rollback();
+    }
+    let mut tx = db.begin_write().unwrap();
+    tx.execute_with(
+        "(update [:where [?e :a ?v] :assert [[?e :b ?v]] :max-work $cap :max-writes $cap])",
+        &[("cap", crate::BindValue::Val(Value::Integer(i64::MAX)))],
+    )
+    .unwrap();
+    tx.rollback();
+    let mut tx = db.begin_write().unwrap();
+    tx.execute("(update [:where [?e :absent ?v] :assert [[?e :b ?v]] :max-work 0 :max-writes 0])")
+        .unwrap();
+    tx.execute(
+        "(update [:where [?e :a ?v] [(< ?v 0)] :assert [[?e :b ?v]] :max-work 1000 :max-writes 0])",
+    )
+    .unwrap();
+    assert_eq!(
+        tx.execute(
+            "(update [:where [?e :a ?v] [(< ?v 0)] :assert [[?e :b ?v]] :max-work 0 :max-writes 0])"
+        )
+        .unwrap_err()
+        .code(),
+        "QRY-016"
+    );
+    tx.rollback();
+}
+
+#[test]
+fn update_rejected_candidates_and_template_attempts() {
+    let db = Minigraf::in_memory().unwrap();
+    let facts: String = (0..64).map(|i| format!("[:e :a {i}] ")).collect();
+    db.execute(&format!("(transact [{facts} [:e :b -1]])"))
+        .unwrap();
+    db.execute("(rule [(r ?e ?v) [?e :a ?v]])").unwrap();
+    let _order = crate::query::datalog::optimizer::set_reorder(false);
+    for (clauses, event, minimum, templates) in [
+        ("(r :e -1)", "examined_derived", 64, "[:target :out true]"),
+        (
+            "(r ?e ?v) [?e :b ?v]",
+            "examined_probe",
+            64,
+            "[:target :out true]",
+        ),
+        (
+            "[?e :a ?v]",
+            "examined_template",
+            128,
+            "[:target :out true] [:target :out true]",
+        ),
+    ] {
+        let statement = |cap| {
+            format!(
+                "(update [:where {clauses} :assert [{templates}] :max-work {cap} :max-writes 1])"
+            )
+        };
+        let mut tx = db.begin_write().unwrap();
+        work_events();
+        tx.execute(&statement(1_000_000)).unwrap();
+        let events = work_events();
+        let b = assert_work(&events);
+        assert!(
+            events.get(event).copied().unwrap_or(0) >= minimum,
+            "fixture must exercise {event}"
+        );
+        match event {
+            "examined_derived" => {
+                assert_eq!(events.get("rejected_derived"), Some(&64));
+                assert_eq!(events.get("examined_recursive_insert"), Some(&64));
+            }
+            "examined_probe" => {
+                assert_eq!(events.get("rejected_probe"), Some(&64));
+                assert_eq!(events.get("cached_probe_hit"), Some(&63));
+            }
+            "examined_template" => assert_eq!(events.get("duplicate_template"), Some(&127)),
+            _ => unreachable!(),
+        }
+        tx.rollback();
+        let mut tx = db.begin_write().unwrap();
+        work_events();
+        let result = tx.execute(&statement(b - 1));
+        let events = work_events();
+        assert_eq!(result.unwrap_err().code(), "QRY-016");
+        assert_eq!(assert_work(&events), b - 1);
+        assert_eq!(
+            rows(
+                tx.execute("(query [:find ?v :where [:target :out ?v]])")
+                    .unwrap()
+            ),
+            Vec::<Vec<Value>>::new()
+        );
+        tx.rollback();
+    }
+}
+
+#[test]
+fn ordinary_queries_do_not_touch_work_counter() {
+    let db = Minigraf::in_memory().unwrap();
+    db.execute("(transact [[:e :a 1] [:e :a 2]])").unwrap();
+    db.execute("(rule [(r ?e ?v) [?e :a ?v]])").unwrap();
+    let mut tx = db.begin_write().unwrap();
+    tx.execute("(transact [[:f :a 3]])").unwrap();
+    work_events();
+    assert_eq!(
+        rows(
+            tx.execute("(query [:find ?v :where (r ?e ?v) (not [?e :blocked true])])")
+                .unwrap()
+        ),
+        vec![
+            vec![Value::Integer(1)],
+            vec![Value::Integer(2)],
+            vec![Value::Integer(3)]
+        ]
+    );
+    let events = work_events();
+    assert_eq!(events.get("work_charged"), None);
+    assert_eq!(events.get("work_touched"), None);
+    tx.rollback();
+}
+
+#[test]
+fn update_setup_probes_are_bounded() {
+    let dir = tempfile::tempdir_in(".").unwrap();
+    let db = Minigraf::open(dir.path().join("setup.graph")).unwrap();
+    let long = "long".repeat(32);
+    db.execute(&format!("(transact [[:e :a \"{long}\"]])"))
+        .unwrap();
+    let snapshot = db
+        .snapshot()
+        .unwrap()
+        .with_work(Some(Arc::new(crate::query::work::Work::new(0))))
+        .unwrap();
+    assert!(snapshot.pending_attribute_count(":a", None, 1).is_err());
+    db.checkpoint().unwrap();
+    let snapshot = db
+        .snapshot()
+        .unwrap()
+        .with_work(Some(Arc::new(crate::query::work::Work::new(0))))
+        .unwrap();
+    let keys = snapshot.committed.as_ref().unwrap().key_source().unwrap();
+    assert!(
+        keys.any_key(crate::storage::keys::Index::Eavt, &[])
+            .is_err()
+    );
+    let snapshot = db
+        .snapshot()
+        .unwrap()
+        .with_work(Some(Arc::new(crate::query::work::Work::new(0))))
+        .unwrap();
+    let keys = snapshot.committed.as_ref().unwrap().key_source().unwrap();
+    assert!(keys.long_value_ref(&long).is_err());
+}
+
+fn assert_temporaries(events: &std::collections::BTreeMap<&str, u64>) {
+    let charged = events.get("work_charged").copied().unwrap_or(0);
+    for (kind, &peak) in events {
+        if kind.starts_with("temporary_") {
+            assert!(peak <= charged, "{kind}: {peak} entries, {charged} charged");
+        }
+    }
+}
+
+#[test]
+fn update_committed_history_and_live_group_bounded() {
+    for windows in [false, true] {
+        let dir = tempfile::tempdir_in(".").unwrap();
+        let db = Minigraf::open(dir.path().join("history.graph")).unwrap();
+        if windows {
+            let entity = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, b":e");
+            let mut facts: Vec<_> = (0..80)
+                .map(|i| {
+                    Fact::with_valid_time(entity, ":a".into(), Value::Integer(1), 1, 1, i, i + 1)
+                })
+                .collect();
+            let mut retract = Fact::retract(entity, ":a".into(), Value::Integer(1), 1);
+            retract.tx_count = 1;
+            facts.push(retract);
+            db.inner.fact_storage.load_facts(facts).unwrap();
+            db.inner.fact_storage.restore_tx_counter().unwrap();
+            let mut ctx = db.inner.lock_write().unwrap();
+            if let WriteContext::File { pfs, .. } = &mut ctx.ctx {
+                pfs.mark_dirty();
+            }
+        } else {
+            for _ in 0..40 {
+                db.execute("(transact [[:e :a 1]])").unwrap();
+                db.execute("(retract [[:e :a 1]])").unwrap();
+            }
+        }
+        db.checkpoint().unwrap();
+        let mut tx = db.begin_write().unwrap();
+        assert_eq!(rows(tx.execute(ALL).unwrap()), Vec::<Vec<Value>>::new());
+        work_events();
+        let result = tx.execute("(update [:where [?e :a ?v] :any-valid-time :assert [[?e :out ?v]] :max-work 7 :max-writes 1000])");
+        let events = work_events();
+        assert_eq!(result.unwrap_err().code(), "QRY-016");
+        assert_eq!(assert_work(&events), 7);
+        assert_eq!(events.get("examined_committed"), Some(&7));
+        if windows {
+            assert_eq!(events.get("temporary_live_group"), Some(&6));
+        }
+        assert_temporaries(&events);
+        assert_eq!(rows(tx.execute(ALL).unwrap()), Vec::<Vec<Value>>::new());
+        tx.execute("(transact [[:later :ok true]])").unwrap();
+        tx.commit().unwrap();
+    }
+}
+
+#[test]
+fn update_value_probe_setup_bounded() {
+    let dir = tempfile::tempdir_in(".").unwrap();
+    let db = Minigraf::open(dir.path().join("probes.graph")).unwrap();
+    let named = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, b":named");
+    db.execute(&format!(
+        "(transact [[:needle :target #uuid \"{named}\"] [:e :a :named] [:old :a 0]])"
+    ))
+    .unwrap();
+    db.checkpoint().unwrap();
+    db.execute("(transact [[:old :a 1] [:pending :a 2]])")
+        .unwrap();
+    let mut tx = db.begin_write().unwrap();
+    tx.execute("(transact [[:staged :a 3]])").unwrap();
+    let _order = crate::query::datalog::optimizer::set_reorder(false);
+    work_events();
+    tx.execute("(update [:where [:needle :target ?v] [?e :a ?v] :assert [[?e :out true]] :max-work 10000 :max-writes 3])").unwrap();
+    let events = work_events();
+    let b = assert_work(&events);
+    assert_temporaries(&events);
+    assert_eq!(events.get("keyword_probe"), Some(&1));
+    assert_eq!(events.get("temporary_value_map"), Some(&3));
+    assert_eq!(events.get("temporary_shadow"), Some(&1));
+    assert_eq!(
+        rows(
+            tx.execute("(query [:find ?v :where [?e :out ?v]])")
+                .unwrap()
+        ),
+        vec![vec![Value::Boolean(true)]]
+    );
+    tx.rollback();
+    for cap in 0..b {
+        let mut tx = db.begin_write().unwrap();
+        tx.execute("(transact [[:staged :a 3]])").unwrap();
+        work_events();
+        let result = tx.execute(&format!("(update [:where [:needle :target ?v] [?e :a ?v] :assert [[?e :out true]] :max-work {cap} :max-writes 3])"));
+        let events = work_events();
+        assert_eq!(result.unwrap_err().code(), "QRY-016");
+        assert_eq!(assert_work(&events), cap);
+        assert_temporaries(&events);
+        assert_eq!(
+            rows(
+                tx.execute("(query [:find ?v :where [?e :out ?v]])")
+                    .unwrap()
+            ),
+            Vec::<Vec<Value>>::new()
+        );
+        tx.rollback();
+    }
+}
+
+#[test]
+fn update_stored_relation_candidates() {
+    let db = Minigraf::in_memory().unwrap();
+    db.execute("(transact [[:e :r 1] [:e :a 2]])").unwrap();
+    db.execute("(rule [(r ?e ?v) [?e :a ?v]])").unwrap();
+    let mut tx = db.begin_write().unwrap();
+    work_events();
+    tx.execute(
+        "(update [:where (r ?e ?v) :assert [[:target :out ?v]] :max-work 1000 :max-writes 2])",
+    )
+    .unwrap();
+    let events = work_events();
+    assert_work(&events);
+    assert_eq!(events.get("examined_stored_relation_insert"), Some(&1));
+    assert_eq!(
+        rows(
+            tx.execute("(query [:find ?v :where [:target :out ?v]])")
+                .unwrap()
+        ),
+        vec![vec![Value::Integer(1)], vec![Value::Integer(2)]]
     );
     tx.rollback();
 }

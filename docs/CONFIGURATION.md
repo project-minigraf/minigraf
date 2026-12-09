@@ -175,3 +175,46 @@ uses for `query_memory_limit`: `i64::MAX` in Python, Java, Android and Swift,
 query text. Its prepared queries' setters take a non-negative integer
 number; at or above the platform's largest `usize` (2^32 − 1) it means no
 limit, and a negative, fractional or non-finite number is `API-017`.
+
+## Derived-write budgets
+
+`update` requires `:max-work` and `:max-writes`, each a nonnegative integer literal
+or a slot bound to an integer. It runs only in an explicit native Rust write
+transaction. The limits apply to one statement; exhaustion leaves its staged
+state unchanged and the transaction usable.
+
+`:max-work` charges one unit for each:
+
+- Stored fact version inspected in committed, pending (including WAL replay),
+  staged or large-transaction working storage. Dead versions, lookahead, shadow
+  sets, value maps, keyword probes and cost/order probes count.
+- Intermediate candidate examined by an operator, including rejected derived
+  rows, residual join rejections and every repeated or cached probe examination.
+- Template instantiation attempted, before deduplication.
+
+Dictionary enumeration also counts. Index routing, exact dictionary point
+lookups and a fixed number of prefix-end probes per range do not. One counter
+covers all operators, correlated rewinds, negation/disjunction bodies and recursive
+rounds. Discovery stops when the next charge would exceed the cap (QRY-016).
+Applying an accepted delta and flushing earlier statements during promotion are
+outside discovery. Counts can differ by plan and representation.
+
+`:max-writes` limits distinct instantiated facts after deduplication, counting
+assertions plus retractions, even retractions of absent facts (QRY-017). Neither
+cap reserves storage in proportion to its value. Zero succeeds only when the
+corresponding work or write count is zero; an empty match may still require work.
+
+`:query-memory-limit`, or the database setting when omitted, estimates retained
+operator state, bindings, delta and deduplication state (QRY-012). Its existing
+override gate applies. It is **not a total statement-memory ceiling**. Discovery
+temporaries charge records or candidates before retaining them, so their entry
+counts are bounded by charged work. Their byte use also depends on entry/payload
+size, simultaneous representations, container overhead and the meter's existing
+fixed-batch exclusions. Already-resident staged indexes and working trees are
+transaction storage, not query memory.
+
+Staged reads use incrementally maintained indexes. Pending/staged bound-value
+probes may inspect all pending/staged facts of the selected attribute
+([#762](https://github.com/project-minigraf/minigraf/issues/762)); unrelated
+attributes do not require rebuilding those structures. Ordinary queries have no
+work counter.

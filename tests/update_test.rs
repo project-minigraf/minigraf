@@ -81,9 +81,10 @@ fn update_typed_bindings() {
     let bindings = [
         ("e", BindValue::Entity(entity)),
         ("n", BindValue::Val(Value::Integer(2))),
+        ("work", BindValue::Val(Value::Integer(100))),
     ];
     let query = "(query [:find ?v :where [$e :b ?v]])";
-    let update = "(update [:where [$e :a ?v] :assert [[$e :b ?v]] :max-work $n :max-writes $n])";
+    let update = "(update [:where [$e :a ?v] :assert [[$e :b ?v]] :max-work $work :max-writes $n])";
     let mut tx = db.begin_write().unwrap();
     tx.execute("(transact [[:e :a 1]])").unwrap();
     assert!(matches!(

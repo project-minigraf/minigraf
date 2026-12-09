@@ -819,6 +819,7 @@ impl<'a> LeafCursor<'a> {
 }
 
 /// Every entry whose key starts with `prefix`, in key order.
+#[cfg(test)]
 pub fn prefix_scan(
     root: u64,
     prefix: &[u8],

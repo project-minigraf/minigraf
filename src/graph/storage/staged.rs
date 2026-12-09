@@ -241,9 +241,13 @@ impl StagedStore {
     pub(super) fn eavt<'a>(
         &'a self,
         from: Bound<&EavtKey>,
-    ) -> impl Iterator<Item = (EavtKey, usize)> + use<'a> {
+        scan: crate::storage::Scan<'a>,
+        work: Option<&'a crate::query::work::Work>,
+    ) -> impl Iterator<Item = Result<(EavtKey, usize)>> + use<'a> {
         self.ordered(
             from,
+            scan,
+            work,
             |s| &s.eavt,
             |f| {
                 let mut key = EavtKey::from_fact(f);
@@ -257,9 +261,13 @@ impl StagedStore {
     pub(super) fn aevt<'a>(
         &'a self,
         from: Bound<&AevtKey>,
-    ) -> impl Iterator<Item = (AevtKey, usize)> + use<'a> {
+        scan: crate::storage::Scan<'a>,
+        work: Option<&'a crate::query::work::Work>,
+    ) -> impl Iterator<Item = Result<(AevtKey, usize)>> + use<'a> {
         self.ordered(
             from,
+            scan,
+            work,
             |s| &s.aevt,
             |f| {
                 let mut key = AevtKey::from_fact(f);
@@ -273,10 +281,18 @@ impl StagedStore {
     fn ordered<'a, K: Ord + 'a>(
         &'a self,
         from: Bound<&K>,
+        scan: crate::storage::Scan<'a>,
+        work: Option<&'a crate::query::work::Work>,
         index: fn(&Segment) -> &[usize],
         key: fn(&Fact) -> K,
         cmp: fn(&Fact, &Fact) -> Ordering,
-    ) -> impl Iterator<Item = (K, usize)> + use<'a, K> {
+    ) -> impl Iterator<Item = Result<(K, usize)>> + use<'a, K> {
+        let in_range = move |f: &Fact| match scan {
+            crate::storage::Scan::All => true,
+            crate::storage::Scan::Entity(e) => f.entity == *e,
+            crate::storage::Scan::EntityAttribute(e, a) => f.entity == *e && f.attribute == a,
+            crate::storage::Scan::Attribute(a) => f.attribute == a,
+        };
         let mut runs: Vec<_> = self
             .indexes
             .segments
@@ -287,13 +303,22 @@ impl StagedStore {
                     self.fact(pos)
                         .is_some_and(|f| before(from, |k| key(f).cmp(k)))
                 });
-                positions.iter().skip(start).copied().peekable()
+                positions
+                    .iter()
+                    .skip(start)
+                    .copied()
+                    .take_while(move |&pos| self.fact(pos).is_some_and(in_range))
+                    .peekable()
             })
             .collect();
         std::iter::from_fn(move || {
             let mut best = None;
             for (i, run) in runs.iter_mut().enumerate() {
                 if let Some(&pos) = run.peek() {
+                    if let Err(error) = crate::query::work::charge(work) {
+                        return Some(Err(error));
+                    }
+                    crate::query::engine::work_event(work, "examined_staged_merge");
                     let f = self.fact(pos)?;
                     if best.is_none_or(|(_, _, previous)| cmp(f, previous).is_lt()) {
                         best = Some((i, pos, f));
@@ -302,7 +327,7 @@ impl StagedStore {
             }
             let (i, pos, f) = best?;
             runs.get_mut(i)?.next();
-            Some((key(f), pos))
+            Some(Ok((key(f), pos)))
         })
     }
 
@@ -311,7 +336,8 @@ impl StagedStore {
         attribute: &str,
         entity: Option<&EntityId>,
         cap: usize,
-    ) -> usize {
+        work: Option<&crate::query::work::Work>,
+    ) -> Result<usize> {
         let mut count = 0;
         for segment in &self.indexes.segments {
             let start = segment.aevt.partition_point(|&pos| {
@@ -332,12 +358,16 @@ impl StagedStore {
                         f.attribute == attribute && entity.is_none_or(|e| f.entity == *e)
                     })
                 })
-                .count();
+                .try_fold(0, |n, _| -> Result<usize> {
+                    crate::query::work::charge(work)?;
+                    crate::query::engine::work_event(work, "examined_staged_cost");
+                    Ok(n + 1)
+                })?;
             if count == cap {
                 break;
             }
         }
-        count
+        Ok(count)
     }
 }
 
@@ -353,6 +383,49 @@ fn before<K>(bound: Bound<&K>, cmp: impl FnOnce(&K) -> Ordering) -> bool {
 mod tests {
     use super::*;
     use crate::Value;
+
+    #[test]
+    fn update_staged_merge_examinations_are_bounded() {
+        let mut indexes = StagedIndexes::default();
+        let mut facts = Vec::new();
+        for n in [64, 32, 16] {
+            let base = facts.len();
+            for i in base..base + n {
+                facts.push(Fact::with_valid_time(
+                    EntityId::from_u128(1),
+                    ":a".into(),
+                    Value::Integer(i as i64),
+                    1,
+                    1,
+                    0,
+                    i64::MAX,
+                ));
+            }
+            indexes.stage(&facts, base);
+        }
+        let store = StagedStore::new(Arc::new(facts), Arc::new(indexes));
+        crate::query::engine::take_path_events();
+        let work = crate::query::work::Work::new(1000);
+        let output = store
+            .aevt(Bound::Unbounded, crate::storage::Scan::All, Some(&work))
+            .collect::<Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(output.len(), 112);
+        let events = crate::query::engine::take_path_events();
+        assert_eq!(events.get("examined_staged_merge"), Some(&272));
+        let work = crate::query::work::Work::new(1);
+        let result = store
+            .aevt(Bound::Unbounded, crate::storage::Scan::All, Some(&work))
+            .next()
+            .unwrap();
+        assert_eq!(
+            crate::MinigrafError::from(result.unwrap_err()).code(),
+            "QRY-016"
+        );
+        let events = crate::query::engine::take_path_events();
+        assert_eq!(events.get("work_charged"), Some(&1));
+        assert_eq!(events.get("examined_staged_merge"), Some(&1));
+    }
 
     #[test]
     fn tiny_statements_index_maintenance_is_amortized() {
@@ -376,7 +449,21 @@ mod tests {
         let operations = MERGED_POSITIONS.with(|n| n.get());
         assert!(operations <= 64 * N, "index positions moved: {operations}");
         let store = StagedStore::new(Arc::new(facts), Arc::new(indexes));
-        assert_eq!(store.eavt(Bound::Unbounded).count(), N);
-        assert_eq!(store.aevt(Bound::Unbounded).count(), N);
+        assert_eq!(
+            store
+                .eavt(Bound::Unbounded, crate::storage::Scan::All, None)
+                .collect::<Result<Vec<_>>>()
+                .unwrap()
+                .len(),
+            N
+        );
+        assert_eq!(
+            store
+                .aevt(Bound::Unbounded, crate::storage::Scan::All, None)
+                .collect::<Result<Vec<_>>>()
+                .unwrap()
+                .len(),
+            N
+        );
     }
 }

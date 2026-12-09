@@ -139,6 +139,7 @@ impl Arm {
                 root.rewind(seed);
                 'pull: while let Some(b) = root.next_batch(ctx)? {
                     for j in 0..b.len {
+                        ctx.examine("examined_union")?;
                         buffer(
                             out,
                             new.iter()
@@ -177,6 +178,7 @@ impl Arm {
                         _ => rows.as_slice(),
                     };
                     for r in rows {
+                        ctx.examine("examined_union_bucket")?;
                         buffer(out, r.clone(), buffered)?;
                     }
                 }
@@ -221,6 +223,7 @@ fn collect(
     let mut table: HashMap<Vec<JoinKey>, Vec<Vec<Cell>>> = HashMap::new();
     while let Some(b) = root.next_batch(ctx)? {
         'row: for i in 0..b.len {
+            ctx.examine("examined_union")?;
             let mut key = Vec::with_capacity(keys.len());
             for k in keys {
                 let Some(c) = cell(&b, k.inner, i) else {
@@ -303,6 +306,7 @@ impl Operator for Union {
                 self.at = None;
                 continue;
             }
+            ctx.examine("examined_union_outer")?;
             at.row = at.next;
             at.next += 1;
             at.rows.clear();

@@ -325,7 +325,7 @@ impl DatalogExecutor {
 
     /// Execute a query: find matching facts and return specified variables
     fn execute_query(&self, query: DatalogQuery) -> Result<QueryResult> {
-        match self.open_query(query, false)? {
+        match self.open_query(query, None)? {
             Answer::Result(result) => Ok(result),
             Answer::Stream(stream) => stream.collect(),
         }
@@ -335,16 +335,24 @@ impl DatalogExecutor {
     /// opened, not run; anything else runs as [`Self::execute`] runs it.
     pub(crate) fn open(&self, command: DatalogCommand) -> Result<Answer> {
         match command {
-            DatalogCommand::Query(query) => self.open_query(query, false),
+            DatalogCommand::Query(query) => self.open_query(query, None),
             command => self.execute(command).map(Answer::Result),
         }
     }
 
-    pub(crate) fn open_update(&self, query: DatalogQuery) -> Result<Answer> {
-        self.open_query(query, true)
+    pub(crate) fn open_update(
+        &self,
+        query: DatalogQuery,
+        work: Arc<crate::query::work::Work>,
+    ) -> Result<Answer> {
+        self.open_query(query, Some(work))
     }
 
-    fn open_query(&self, query: DatalogQuery, update: bool) -> Result<Answer> {
+    fn open_query(
+        &self,
+        query: DatalogQuery,
+        work: Option<Arc<crate::query::work::Work>>,
+    ) -> Result<Answer> {
         // The query reads every function from this one snapshot, its checks
         // included, and holds no lock while a user function runs (#180).
         let functions = self.functions.snapshot()?;
@@ -354,7 +362,7 @@ impl DatalogExecutor {
 
         // A rule query (#548).
         if query.uses_rules() {
-            return self.open_rule_query(&query, functions, update);
+            return self.open_rule_query(&query, functions, work);
         }
 
         // Warn about queries with no binding mechanism
@@ -371,7 +379,7 @@ impl DatalogExecutor {
                 return Err(e);
             }
         };
-        if update {
+        if work.is_some() {
             reject_update_callbacks(
                 &query.where_clauses,
                 &functions,
@@ -380,7 +388,7 @@ impl DatalogExecutor {
             )?;
         }
         check_clauses(&query, &functions)?;
-        let snapshot = self.read_snapshot()?;
+        let snapshot = self.read_snapshot()?.with_work(work)?;
         let stream = crate::query::engine::open(
             snapshot.clone(),
             plan,
@@ -399,14 +407,14 @@ impl DatalogExecutor {
         &self,
         query: &DatalogQuery,
         functions: Arc<FunctionRegistry>,
-        update: bool,
+        work: Option<Arc<crate::query::work::Work>>,
     ) -> Result<Answer> {
         let plan = {
             let registry = self
                 .rules
                 .read()
                 .map_err(|_| err_coded!(ErrorCode::Qry009))?;
-            if update {
+            if work.is_some() {
                 reject_update_callbacks(
                     &query.where_clauses,
                     &functions,
@@ -438,7 +446,7 @@ impl DatalogExecutor {
             max_derived_facts: self.derived_limit(query)?,
             query_memory: self.memory_limit(query)?,
         };
-        let snapshot = self.read_snapshot()?;
+        let snapshot = self.read_snapshot()?.with_work(work)?;
         // The keywords the query's rule calls name as entities (#721).
         let keywords: Vec<String> = query
             .where_clauses
