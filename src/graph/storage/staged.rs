@@ -1,4 +1,4 @@
-//! Position indexes over shared staged facts, merged at statement acceptance.
+//! Position indexes over shared staged facts, merged geometrically at acceptance.
 
 use crate::error::{ErrorCode, err_coded};
 use crate::graph::types::{EntityId, Fact};
@@ -18,6 +18,11 @@ pub(crate) struct StagedStore {
 pub(crate) struct StagedIndexes {
     // Read positions omit same-statement duplicates without changing the write buffer.
     positions: Vec<usize>,
+    segments: Vec<Segment>,
+}
+
+#[derive(Clone)]
+struct Segment {
     eavt: Vec<usize>,
     aevt: Vec<usize>,
 }
@@ -51,13 +56,20 @@ fn aevt(a: &Fact, b: &Fact) -> Ordering {
         .then_with(|| suffix(a, b))
 }
 
+#[cfg(test)]
+thread_local! {
+    static MERGED_POSITIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn merge(
     old: &mut Vec<usize>,
     new: Vec<usize>,
     facts: &[Fact],
     positions: &[usize],
-    cmp: fn(&Fact, &Fact) -> Ordering,
+    cmp: impl Fn(&Fact, &Fact) -> Ordering,
 ) {
+    #[cfg(test)]
+    MERGED_POSITIONS.with(|n| n.set(n.get() + old.len() + new.len()));
     if old.is_empty() {
         *old = new;
         return;
@@ -78,8 +90,31 @@ fn merge(
     *old = merged;
 }
 
+fn insert(
+    index: &mut Vec<usize>,
+    pos: usize,
+    fact: &Fact,
+    facts: &[Fact],
+    positions: &[usize],
+    cmp: impl Fn(&Fact, &Fact) -> Ordering,
+) {
+    let at = index.partition_point(|&p| {
+        positions
+            .get(p)
+            .and_then(|&i| facts.get(i))
+            .is_some_and(|f| cmp(f, fact).is_le())
+    });
+    #[cfg(test)]
+    MERGED_POSITIONS.with(|n| n.set(n.get() + index.len() - at + 1));
+    index.insert(at, pos);
+}
+
 impl StagedIndexes {
     pub(crate) fn stage(&mut self, facts: &[Fact], base: usize) {
+        if facts.len() - base == 1 {
+            self.stage_one(facts, base);
+            return;
+        }
         let mut batch: Vec<_> = facts
             .iter()
             .enumerate()
@@ -121,8 +156,51 @@ impl StagedIndexes {
         let by_entity = index(&batch);
         batch.sort_by(|(_, a, _), (_, b, _)| a.attribute.cmp(&b.attribute));
         let by_attribute = index(&batch);
-        merge(&mut self.eavt, by_entity, facts, &self.positions, eavt);
-        merge(&mut self.aevt, by_attribute, facts, &self.positions, aevt);
+        self.add_segment(
+            Segment {
+                eavt: by_entity,
+                aevt: by_attribute,
+            },
+            facts,
+        );
+    }
+
+    fn stage_one(&mut self, facts: &[Fact], base: usize) {
+        let pos = self.positions.len();
+        self.positions.push(base);
+        let Some(fact) = facts.get(base) else {
+            return;
+        };
+        if let Some(tail) = self.segments.last_mut().filter(|s| s.eavt.len() < 32) {
+            insert(&mut tail.eavt, pos, fact, facts, &self.positions, eavt);
+            insert(&mut tail.aevt, pos, fact, facts, &self.positions, aevt);
+            if tail.eavt.len() < 32 {
+                return;
+            }
+            if let Some(tail) = self.segments.pop() {
+                self.add_segment(tail, facts);
+            }
+        } else {
+            self.segments.push(Segment {
+                eavt: vec![pos],
+                aevt: vec![pos],
+            });
+        }
+    }
+
+    fn add_segment(&mut self, mut segment: Segment, facts: &[Fact]) {
+        while self
+            .segments
+            .last()
+            .is_some_and(|s| s.eavt.len() <= segment.eavt.len())
+        {
+            if let Some(mut old) = self.segments.pop() {
+                merge(&mut old.eavt, segment.eavt, facts, &self.positions, eavt);
+                merge(&mut old.aevt, segment.aevt, facts, &self.positions, aevt);
+                segment = old;
+            }
+        }
+        self.segments.push(segment);
     }
 }
 
@@ -164,59 +242,67 @@ impl StagedStore {
         &'a self,
         from: Bound<&EavtKey>,
     ) -> impl Iterator<Item = (EavtKey, usize)> + use<'a> {
-        let start = self.indexes.eavt.partition_point(|&pos| {
-            self.fact(pos).is_some_and(|f| {
-                before(from, |k| {
-                    f.entity
-                        .cmp(&k.entity)
-                        .then_with(|| f.attribute.cmp(&k.attribute))
-                        .then_with(|| {
-                            (valid_from(f), f.valid_to, f.tx_count).cmp(&(
-                                k.valid_from,
-                                k.valid_to,
-                                k.tx_count,
-                            ))
-                        })
-                        .then_with(|| encode_value(&f.value).cmp(&k.value_bytes))
-                        .then_with(|| f.asserted.cmp(&k.asserted))
-                })
-            })
-        });
-        self.indexes.eavt.iter().skip(start).filter_map(|&pos| {
-            let f = self.fact(pos)?;
-            let mut key = EavtKey::from_fact(f);
-            key.valid_from = valid_from(f);
-            Some((key, pos))
-        })
+        self.ordered(
+            from,
+            |s| &s.eavt,
+            |f| {
+                let mut key = EavtKey::from_fact(f);
+                key.valid_from = valid_from(f);
+                key
+            },
+            eavt,
+        )
     }
 
     pub(super) fn aevt<'a>(
         &'a self,
         from: Bound<&AevtKey>,
     ) -> impl Iterator<Item = (AevtKey, usize)> + use<'a> {
-        let start = self.indexes.aevt.partition_point(|&pos| {
-            self.fact(pos).is_some_and(|f| {
-                before(from, |k| {
-                    f.attribute
-                        .cmp(&k.attribute)
-                        .then_with(|| f.entity.cmp(&k.entity))
-                        .then_with(|| {
-                            (valid_from(f), f.valid_to, f.tx_count).cmp(&(
-                                k.valid_from,
-                                k.valid_to,
-                                k.tx_count,
-                            ))
-                        })
-                        .then_with(|| encode_value(&f.value).cmp(&k.value_bytes))
-                        .then_with(|| f.asserted.cmp(&k.asserted))
-                })
+        self.ordered(
+            from,
+            |s| &s.aevt,
+            |f| {
+                let mut key = AevtKey::from_fact(f);
+                key.valid_from = valid_from(f);
+                key
+            },
+            aevt,
+        )
+    }
+
+    fn ordered<'a, K: Ord + 'a>(
+        &'a self,
+        from: Bound<&K>,
+        index: fn(&Segment) -> &[usize],
+        key: fn(&Fact) -> K,
+        cmp: fn(&Fact, &Fact) -> Ordering,
+    ) -> impl Iterator<Item = (K, usize)> + use<'a, K> {
+        let mut runs: Vec<_> = self
+            .indexes
+            .segments
+            .iter()
+            .map(|s| {
+                let positions = index(s);
+                let start = positions.partition_point(|&pos| {
+                    self.fact(pos)
+                        .is_some_and(|f| before(from, |k| key(f).cmp(k)))
+                });
+                positions.iter().skip(start).copied().peekable()
             })
-        });
-        self.indexes.aevt.iter().skip(start).filter_map(|&pos| {
-            let f = self.fact(pos)?;
-            let mut key = AevtKey::from_fact(f);
-            key.valid_from = valid_from(f);
-            Some((key, pos))
+            .collect();
+        std::iter::from_fn(move || {
+            let mut best = None;
+            for (i, run) in runs.iter_mut().enumerate() {
+                if let Some(&pos) = run.peek() {
+                    let f = self.fact(pos)?;
+                    if best.is_none_or(|(_, _, previous)| cmp(f, previous).is_lt()) {
+                        best = Some((i, pos, f));
+                    }
+                }
+            }
+            let (i, pos, f) = best?;
+            runs.get_mut(i)?.next();
+            Some((key(f), pos))
         })
     }
 
@@ -226,25 +312,32 @@ impl StagedStore {
         entity: Option<&EntityId>,
         cap: usize,
     ) -> usize {
-        let start = self.indexes.aevt.partition_point(|&pos| {
-            self.fact(pos).is_some_and(|f| {
-                f.attribute.as_str() < attribute
-                    || (f.attribute == attribute && entity.is_some_and(|e| f.entity < *e))
-            })
-        });
-        self.indexes
-            .aevt
-            .iter()
-            .skip(start)
-            .take(cap)
-            .take_while(|&&pos| {
-                #[cfg(any(test, feature = "test-hooks"))]
-                crate::incoming::enumerated_many(1);
+        let mut count = 0;
+        for segment in &self.indexes.segments {
+            let start = segment.aevt.partition_point(|&pos| {
                 self.fact(pos).is_some_and(|f| {
-                    f.attribute == attribute && entity.is_none_or(|e| f.entity == *e)
+                    f.attribute.as_str() < attribute
+                        || (f.attribute == attribute && entity.is_some_and(|e| f.entity < *e))
                 })
-            })
-            .count()
+            });
+            count += segment
+                .aevt
+                .iter()
+                .skip(start)
+                .take(cap - count)
+                .take_while(|&&pos| {
+                    #[cfg(any(test, feature = "test-hooks"))]
+                    crate::incoming::enumerated_many(1);
+                    self.fact(pos).is_some_and(|f| {
+                        f.attribute == attribute && entity.is_none_or(|e| f.entity == *e)
+                    })
+                })
+                .count();
+            if count == cap {
+                break;
+            }
+        }
+        count
     }
 }
 
@@ -253,5 +346,37 @@ fn before<K>(bound: Bound<&K>, cmp: impl FnOnce(&K) -> Ordering) -> bool {
         Bound::Included(k) => cmp(k).is_lt(),
         Bound::Excluded(k) => cmp(k).is_le(),
         Bound::Unbounded => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Value;
+
+    #[test]
+    fn tiny_statements_index_maintenance_is_amortized() {
+        let mut indexes = StagedIndexes::default();
+        let mut facts = Vec::new();
+        const N: usize = 4096;
+        MERGED_POSITIONS.with(|n| n.set(0));
+        for i in 0..N {
+            facts.push(Fact {
+                entity: EntityId::from_u128((N - i) as u128),
+                attribute: ":a".into(),
+                value: Value::Integer(1),
+                tx_id: 1,
+                tx_count: i as u64 + 1,
+                valid_from: 0,
+                valid_to: i64::MAX,
+                asserted: true,
+            });
+            indexes.stage(&facts, i);
+        }
+        let operations = MERGED_POSITIONS.with(|n| n.get());
+        assert!(operations <= 64 * N, "index positions moved: {operations}");
+        let store = StagedStore::new(Arc::new(facts), Arc::new(indexes));
+        assert_eq!(store.eavt(Bound::Unbounded).count(), N);
+        assert_eq!(store.aevt(Bound::Unbounded).count(), N);
     }
 }
