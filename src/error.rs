@@ -2207,6 +2207,12 @@ impl fmt::Debug for CodedError {
 
 impl std::error::Error for CodedError {}
 
+#[cold]
+#[inline(never)]
+pub(crate) fn coded_error(code: ErrorCode, args: &[&dyn fmt::Display]) -> anyhow::Error {
+    anyhow::Error::new(CodedError::new(code, args))
+}
+
 /// Return early with a coded, `anyhow`-compatible error.
 ///
 /// `bail_coded!(ErrorCode::Prs001)` for a static message, or
@@ -2214,13 +2220,13 @@ impl std::error::Error for CodedError {}
 /// placeholders positionally. A drop-in replacement for `anyhow::bail!`.
 macro_rules! bail_coded {
     ($code:expr $(,)?) => {
-        return Err(::anyhow::Error::new($crate::error::CodedError::new($code, &[])))
+        return Err($crate::error::coded_error($code, &[]))
     };
     ($code:expr, $($arg:expr),+ $(,)?) => {
-        return Err(::anyhow::Error::new($crate::error::CodedError::new(
+        return Err($crate::error::coded_error(
             $code,
             &[$(&$arg as &dyn ::std::fmt::Display),+],
-        )))
+        ))
     };
 }
 
@@ -2230,13 +2236,13 @@ macro_rules! bail_coded {
 /// `.ok_or_else(|| err_coded!(ErrorCode::Api009))`.
 macro_rules! err_coded {
     ($code:expr $(,)?) => {
-        ::anyhow::Error::new($crate::error::CodedError::new($code, &[]))
+        $crate::error::coded_error($code, &[])
     };
     ($code:expr, $($arg:expr),+ $(,)?) => {
-        ::anyhow::Error::new($crate::error::CodedError::new(
+        $crate::error::coded_error(
             $code,
             &[$(&$arg as &dyn ::std::fmt::Display),+],
-        ))
+        )
     };
 }
 

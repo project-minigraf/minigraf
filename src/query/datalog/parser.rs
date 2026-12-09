@@ -592,6 +592,7 @@ pub fn parse_datalog_command(input: &str) -> Result<DatalogCommand> {
 /// Parse a command read whole into one [`EdnValue`]. `transact` and `retract`
 /// go to [`statement`] instead; their whole-input parsers stay for its
 /// differential tests.
+#[inline(never)]
 fn parse_whole_command(input: &str) -> Result<DatalogCommand> {
     let edn = parse_edn(input)?;
 

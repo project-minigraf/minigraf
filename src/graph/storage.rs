@@ -716,7 +716,7 @@ impl Snapshot {
                 let stopped = if view.staged.is_none() {
                     walk.pending(view.pending_aevt(from.as_ref(), scan), run_of, out)?
                 } else {
-                    walk.run::<true, _, _>(view.aevt(from.as_ref(), scan), run_of, out)?
+                    walk.run::<true, _, _>(&mut view.aevt(from.as_ref(), scan), run_of, out)?
                 };
                 stopped.map(PendingResume::Aevt)
             }
@@ -736,7 +736,7 @@ impl Snapshot {
                 let stopped = if view.staged.is_none() {
                     walk.pending(view.pending_eavt(from.as_ref(), scan), run_of, out)?
                 } else {
-                    walk.run::<true, _, _>(view.eavt(from.as_ref(), scan), run_of, out)?
+                    walk.run::<true, _, _>(&mut view.eavt(from.as_ref(), scan), run_of, out)?
                 };
                 stopped.map(PendingResume::Eavt)
             }
@@ -763,13 +763,14 @@ impl<'a> RunWalk<'a> {
     ) -> Result<Option<K>> {
         if self.view.work.is_some() {
             self.run::<true, _, _>(
-                pending_entries::<true, _>(self.view.len, entries, self.view.work),
+                &mut pending_entries::<true, _>(self.view.len, entries, self.view.work)
+                    .map(|entry| entry.map(|(k, pos)| (Cow::Borrowed(k), pos))),
                 run_of,
                 out,
             )
         } else {
             self.run::<false, _, _>(
-                pending_entries::<false, _>(self.view.len, entries, None),
+                &mut pending_entries::<false, _>(self.view.len, entries, None),
                 run_of,
                 out,
             )
@@ -782,7 +783,7 @@ impl<'a> RunWalk<'a> {
     #[inline(never)]
     fn run<const COUNTED: bool, K: Clone + 'a, E: Borrow<K> + Clone>(
         &self,
-        entries: impl Iterator<Item = Result<(E, usize)>>,
+        entries: &mut dyn Iterator<Item = Result<(E, usize)>>,
         run_of: impl Fn(&K) -> (&EntityId, &str),
         out: &mut Vec<Fact>,
     ) -> Result<Option<K>> {

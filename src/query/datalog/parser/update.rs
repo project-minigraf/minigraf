@@ -14,22 +14,23 @@ pub(super) fn parse_update(elements: &[EdnValue]) -> Result<DatalogCommand> {
         valid_from: None,
         valid_to: None,
     };
-    let mut seen = HashSet::new();
+    let mut seen = Vec::new();
     let mut query_items = Vec::new();
     let mut rest = items.as_slice();
     while let Some((item, tail)) = rest.split_first() {
         let Some(keyword) = item.as_keyword() else {
             bail_coded!(ErrorCode::Prs126);
         };
-        if !seen.insert(keyword) {
-            bail_coded!(ErrorCode::Prs127, format!("duplicate {keyword}"));
+        if seen.contains(&keyword) {
+            bail_coded!(ErrorCode::Prs127, format_args!("duplicate {keyword}"));
         }
+        seen.push(keyword);
         rest = tail;
         read_section(&mut update, &mut query_items, keyword, &mut rest)?;
     }
     for required in [":where", ":max-work", ":max-writes"] {
-        if !seen.contains(required) {
-            bail_coded!(ErrorCode::Prs127, format!("missing {required}"));
+        if !seen.contains(&required) {
+            bail_coded!(ErrorCode::Prs127, format_args!("missing {required}"));
         }
     }
     if update.assertions.is_empty() && update.retractions.is_empty() {

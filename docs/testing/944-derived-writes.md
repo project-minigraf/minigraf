@@ -1,9 +1,9 @@
 # Bounded derived writes verification (#944)
 
-Measured on Linux x86_64, 2026-12-09. No runtime behavior changes were retained
-in this documentation/measurement update. Public rustdoc now covers both
-transaction binding methods, `DatalogUpdate`, the command variant and the two
-predicate variants. The transaction example is an executable rustdoc test.
+Measured on Linux x86_64, 2026-12-09. Shared error construction, parser code
+generation and pending/staged run walking reduce distribution size without
+changing statement semantics, budgets or public APIs. The transaction example
+remains an executable rustdoc test.
 
 ## Acceptance mapping
 
@@ -32,7 +32,7 @@ predicate variants. The transaction example is an executable rustdoc test.
 | 21 | Grammar conformance, `grammar_doc_is_current`, bounded parser verifier; `KNOWN_DRIFT` remains empty |
 | 22 | Native build/test/Clippy/fmt below; no file/WAL or API behavior changes in this update |
 | 23 | Existing error registry/reference tests; no error codes added or changed in this update |
-| 24 | Distribution measurement below: gate fails |
+| 24 | Distribution measurement below: gate passes with 7,040 bytes of headroom |
 | 25 | Core documentation and public rustdoc review; site validation below, requested destination blocked by filesystem permissions |
 
 The integration tests live in `tests/update_test.rs`, `tests/update_model_test.rs`,
@@ -59,44 +59,82 @@ stat -c %s target/dist/minigraf
 | Revision | Bytes | Headroom against 1,280,000 |
 |---|---:|---:|
 | Base `de068550d` | 1,255,120 | 24,880 |
-| Feature | 1,283,376 | −3,376 |
-| Delta | +28,256 | +27.594 KiB |
+| Feature before reduction (`f48c0187b`) | 1,283,376 | −3,376 |
+| Feature after reduction | 1,272,960 | 7,040 |
+| Final feature − base | +17,840 | +17.422 KiB |
 
-**AC24 is not met.** A temporary local shared clone and detached base worktree
-were used because the original repository's Git metadata is read-only in this
-session. Base sources and targets were under `/home/aditya/tk011`, not `/tmp`;
-they were removed after measurement. The feature target stayed in this worktree.
-Toolchain and target were the same; a local build does not reproduce every
+**AC24 passes.** The reduction is **10,416 bytes (10.172 KiB)**. The separate
+1,274,000-byte headroom check failed before the edits and passes afterward;
+the unchanged CI gate also passes. The base dist artifact was built once from a `git archive`
+of `de068550d` under `/home/aditya/tk011/944-size-base`, reused for comparisons,
+and removed afterward. The feature target stayed in this worktree. Both builds
+used the same compiler and profile; local results do not reproduce every
 library/linker detail of GitHub's Ubuntu runner.
 
-`cargo-bloat 0.12.1` was installed in the worktree and run on both revisions
-with `--profile dist -n 0 --message-format json` and separate diagnostic targets.
-Its symbol-preserving binaries are diagnostic, not gate artifacts. `.text`
-grew from 888,806 to 910,166 bytes (**+21,360**). Symbol sizes include compiler
-inlining decisions; movement between symbols is not independently additive:
+The earlier `cargo-bloat 0.12.1` comparison used symbol-preserving diagnostic
+binaries, not gate artifacts. Their `.text` grew from 888,806 to 910,166 bytes
+(+21,360). It identified parser inlining and pending/staged reader
+specializations as reduction candidates: `Minigraf::execute` grew from 9,243 to
+16,657 bytes, and six `RunWalk::run` specializations totaled 3,992 bytes.
+Inlining moves code between symbols, so those differences are not additive.
 
-| Symbol | Base bytes | Feature bytes |
+Each retained change was measured separately with the dist command above:
+
+| Change, cumulative | Dist bytes | Saving from preceding retained build |
 |---|---:|---:|
-| `Minigraf::execute` | 9,243 | 16,657 |
-| `Join::next_batch` | 9,011 | 10,309 |
-| `Snapshot::pending_attribute_count` | 338 | 1,522 |
-| `engine::plan::clauses` | 1,088 | 2,206 |
+| Shared cold `coded_error` wrapper, including `anyhow::Error::new` | 1,275,984 | 7,392 |
+| Outline `parse_whole_command` | 1,275,264 | 720 |
+| Vector for the small set of update section names | 1,274,064 | 1,200 |
+| Format section errors without an intermediate `String` | 1,274,000 | 64 |
+| Share run-walker iterator interfaces; counted pending keys use borrowed `Cow` | 1,272,960 | 1,040 |
 
-`parse_whole_command` was an 11,353-byte symbol in base and was inlined in the
-feature; `parse_query` became a separate 8,438-byte symbol. New `RunWalk::run`
-specializations total 3,992 bytes across counted/un-counted EAVT/AEVT and
-merged staged iterators. These identify parser inlining and pending/staged
-reader specialization as concrete reduction targets, not a proven saving.
+The run walker retains its counted/uncounted compile-time distinction. Counted
+pending and staged input now have the same key representation, and iterator
+types no longer specialize the walk body. The record/candidate charges and
+independent test instrumentation are unchanged. Fact-data maps retain standard
+`RandomState`; only the parser's bounded list of section names changed container.
 
-Two isolated code-generation experiments were measured and reverted:
-`#[inline(never)]` on `parse_update` produced 1,283,008 bytes (−368), and on
-`parse_whole_command` produced 1,282,624 bytes (−752). Neither passed the gate.
-Proposed next reduction: share the counted pending/staged run-walking body
-across iterator representations, retaining the specialized ordinary uncounted
-path. Recheck exact examination counts, frozen query answers and ordinary-query
-latency as well as size; dynamic dispatch may trade throughput for code size.
-This structural change was not made in a documentation-only update. Hot-path
-fact maps continue using standard `RandomState`.
+Experiments that saved no bytes or increased size were reverted: outlining the
+optional charge helper or operator examination helper (no saving), dynamic
+predicate inspection alone (+64), sharing the staged merge loop (+928),
+outlining `parse_update` (+176), outlining public error conversion (no saving),
+and allocation-free type-predicate inspection (+48). These deltas are against
+the retained build at the time, not against the initial feature binary.
+
+## Ordinary-query latency
+
+The existing four-query harness was rebuilt with Rust 1.100.1, `opt-level = 3`,
+full LTO and one codegen unit for base, the unchanged starting feature, and the
+final feature. It checks exact row counts (1/100/1/16) for a point query,
+a two-pattern join, a sum aggregate and a recursive reachability query over
+1,000 entities plus a 16-edge chain. Both in-memory pending data and checkpointed
+file data are measured. Each process warms for 200 ms; 15 process groups take
+40 interleaved samples per binary/query/storage case, alternating binary order,
+on CPU 6. A sample targets 15 ms of query execution. Compilation and tests finish
+before sampling starts.
+
+The harness is `target/944-ordinary-harness/src/main.rs`; the comparison driver
+and raw samples are `target/944-size-queries.py` and `target/944-size-queries.csv`.
+Builds use `cargo build --release --manifest-path
+target/944-ordinary-harness/Cargo.toml` with separate targets; the base harness
+points to the temporary base sources. These are application-style optimized
+builds, not release-mode tests or replacements for the dist size artifact.
+
+| Storage/query | Base (µs) | Before reduction (µs) | Final (µs) | Final vs before | Final vs base |
+|---|---:|---:|---:|---:|---:|
+| memory/point | 3.613 | 3.503 | 3.518 | +0.41% | -2.64% |
+| memory/join | 262.021 | 146.341 | 145.496 | -0.58% | -44.47% |
+| memory/aggregate | 369.316 | 271.971 | 273.559 | +0.58% | -25.93% |
+| memory/recursive | 436.236 | 442.645 | 437.715 | -1.11% | +0.34% |
+| file/point | 10.571 | 10.720 | 10.524 | -1.82% | -0.44% |
+| file/join | 790.535 | 788.965 | 784.728 | -0.54% | -0.73% |
+| file/aggregate | 174.175 | 175.944 | 173.292 | -1.51% | -0.51% |
+| file/recursive | 3014.202 | 3031.330 | 3002.200 | -0.96% | -0.40% |
+
+All eight cases pass the 2% regression limit against both comparisons. The
+largest increase is 0.58% against the starting feature and
+0.34% against base. These are local medians, not guarantees for
+other queries, CPUs or storage configurations.
 
 ## Staging cost
 
@@ -167,16 +205,31 @@ through the worktree-local `RUSTUP_HOME=target/944-rustup` and
 | `cargo clippy --all-targets -- -D warnings` | Passed |
 | `cargo fmt --check` | Passed |
 | `cargo doc --no-deps` | Passed; no rustdoc warnings |
+| `cargo build --profile dist` | Passed; 1,272,960 bytes; gate and 1,274,000-byte headroom assertion pass |
+| `python3 target/944-size-queries.py` | Passed; 14,400 samples; all eight medians within 2% of both comparisons |
+| `cargo build --target wasm32-unknown-unknown --features browser --lib` | Passed |
+| `cargo build --target wasm32-wasip1 --release --bin minigraf` | Passed |
 | `cargo test --features test-hooks --test update_plan_test --test update_model_test --test type_predicates_test` | 9 passed; plan permutations, forced-promotion model and predicate representatives |
 
 Cargo 1.100.1 prints the existing manifest warning that the bench profile's
 `panic` setting is ignored. There are no Rust compiler, Clippy or rustdoc
 warnings in the final checks. No release-mode tests were run. Browser/WASI
-builds and browser runtime tests were not rerun for documentation-only changes.
+build results are recorded above; browser runtime tests were not rerun.
 
+The existing site validation was preserved; it was not rerun for these core changes.
 The site commands were `cargo test --manifest-path target/944-docs-site/Cargo.toml`
 and `cargo run --manifest-path target/944-docs-site/Cargo.toml -- build --root
 target/944-docs-site --out target/944-site-dist --source-repo <core-worktree>`.
 Rendered heading checks additionally prove the three added sections exist in
-v3.1.0 and are absent from v3.0.0. Core local-file links and `git diff --check`
-pass. No commit, push or core branch switch was performed.
+v3.1.0 and are absent from v3.0.0. `git diff --check` passes. The earlier core
+local-file link check is unchanged. No commit, push or core branch switch was
+performed.
+
+The size work adds no behavior or tests; it uses the existing refactoring coverage
+and a failing-then-passing artifact-size assertion. During the section-container
+edit, a compile check caught the `Vec::contains` reference argument; it was fixed
+before measurement. An initial syntax-test command selected the wrong test binary
+and ran zero tests; it was replaced with `cargo test --lib update_syntax`, which
+ran both named tests successfully. Final native checks are logged in
+`target/944-size-final-{build,test,clippy,fmt,doc}.log`; targeted checks and dist
+experiments use `target/944-size-*.log`.

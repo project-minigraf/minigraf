@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Shared error construction and parser/run-walker code reduce the #944 Rust 1.100.1 distribution binary from 1,283,376 to 1,272,960 bytes (−10,416), leaving 7,040 bytes below the unchanged 1,280,000-byte gate. Base `de068550d` is 1,255,120 bytes; the final feature delta is +17,840. See the [verification report](docs/testing/944-derived-writes.md#distribution-size).
 - Many one-fact statements pay for maintaining staged read indexes (#944). Against `de068550d`, the 10,000-statement fixture measured 38.0–42.3% higher staging medians across memory/file and scalar/Ref cases; commit medians ranged from −2.6% to +1.7%. This exceeds the 5% staging target; see the [measurement and limitations](docs/testing/944-derived-writes.md#staging-cost).
 
 ## v3.0.0-alpha — 2026-12-08
