@@ -1,8 +1,9 @@
 # Bounded derived writes verification (#944)
 
-Measured on Linux x86_64, 2026-12-09. Shared error construction, parser code
-generation and pending/staged run walking reduce distribution size without
-changing statement semantics, budgets or public APIs. The transaction example
+Updated 2026-12-10. Assert/retract conflicts take precedence over write-cap
+exhaustion, with discovery still bounded by work and memory. Template attribute
+variables may hold Keywords bound from value positions. The browser UDF test
+uses `js-ref?` to avoid the reserved built-in name. The transaction example
 remains an executable rustdoc test.
 
 ## Acceptance mapping
@@ -14,12 +15,12 @@ remains an executable rustdoc test.
 | 3 | `update_rejects_udfs`, `update_rejects_nested_udfs_before_empty_discovery`, `update_rejects_aggregate_callback` |
 | 4 | `update_statement_snapshot` |
 | 5 | `update_query_parity`; `update_query_parity_across_plans_and_magic_sets` with `test-hooks` |
-| 6 | `update_template_validation`, `update_template_attribute_slot_and_exact_refs` |
-| 7 | `update_duplicates_and_conflicts` |
+| 6 | `update_template_validation`, `update_template_attribute_slot_and_exact_refs`, `update_template_attribute_from_keyword_value` |
+| 7 | `update_duplicates_and_conflicts`, `update_conflict_precedes_write_budget_in_either_binding_order` |
 | 8 | `update_valid_time`, `update_retract_history`, `update_legacy_windows` |
 | 9 | `update_empty_match` |
 | 10 | `update_work_budget_paths`, `update_rejected_candidates_and_template_attempts`, `update_stored_relation_candidates`, `update_setup_probes_are_bounded`, `update_staged_merge_examinations_are_bounded` |
-| 11 | `update_write_budget` |
+| 11 | `update_write_budget`, `update_conflict_precedes_write_budget_in_either_binding_order` |
 | 12 | `update_memory_budget`, `update_memory_budget_duplicate_bindings`, `update_history_run_bounded`, `update_committed_history_and_live_group_bounded`, `update_value_probe_setup_bounded` |
 | 13 | `update_limit_boundaries`, `work_counter_boundaries`, `update_bind_errors_and_overrides` |
 | 14 | `update_failed_statement_reusable`, `update_fault_atomicity` |
@@ -30,10 +31,10 @@ remains an executable rustdoc test.
 | 19 | `staged_reads_incremental`, `staged_snapshot_keeps_its_prefix_and_defaults`, `staged_index_batches_resume_in_both_orders`; staging deviation below |
 | 20 | `update_model`, `update_model_lifecycle` (forced promotions require `test-hooks`) |
 | 21 | Grammar conformance, `grammar_doc_is_current`, bounded parser verifier; `KNOWN_DRIFT` remains empty |
-| 22 | Native build/test/Clippy/fmt below; no file/WAL or API behavior changes in this update |
-| 23 | Existing error registry/reference tests; no error codes added or changed in this update |
+| 22 | Native build/test/Clippy/fmt below; file/WAL formats unchanged; additive transaction API |
+| 23 | Registry/reference tests cover all 11 new codes: PRS-126–129, QRY-016–020, API-028/029; no codes removed or reused |
 | 24 | Distribution measurement below: gate passes with 7,040 bytes of headroom |
-| 25 | Core documentation and public rustdoc review; site validation below, requested destination blocked by filesystem permissions |
+| 25 | Core documentation and public rustdoc; site changes applied in the docs repository worktree on `docs/944-update-statement` |
 
 The integration tests live in `tests/update_test.rs`, `tests/update_model_test.rs`,
 `tests/update_plan_test.rs` and `tests/type_predicates_test.rs`; internal discovery
@@ -48,8 +49,7 @@ and runs `cargo build --profile dist`. The release workflow runs cargo-dist
 with that profile; it inherits full LTO, `opt-level = "z"`, one codegen unit,
 `panic = "abort"` and symbol stripping. No profile or gate was changed.
 The stable distribution manifest dated 2026-11-27 resolves to **Rust 1.100.1**
-(`20ddd0171`, 2026-11-25), LLVM 23.1.5. The installed `stable` alias was stale
-(1.99.1), so both definitive builds explicitly used 1.100.1.
+(`20ddd0171`, 2026-11-25), LLVM 23.1.5. Both definitive builds explicitly use 1.100.1.
 
 ```sh
 CARGO_BUILD_JOBS=6 cargo +1.100.1 build --profile dist
@@ -60,16 +60,15 @@ stat -c %s target/dist/minigraf
 |---|---:|---:|
 | Base `de068550d` | 1,255,120 | 24,880 |
 | Feature before reduction (`f48c0187b`) | 1,283,376 | −3,376 |
-| Feature after reduction | 1,272,960 | 7,040 |
+| Current feature | 1,272,960 | 7,040 |
 | Final feature − base | +17,840 | +17.422 KiB |
 
-**AC24 passes.** The reduction is **10,416 bytes (10.172 KiB)**. The separate
-1,274,000-byte headroom check failed before the edits and passes afterward;
-the unchanged CI gate also passes. The base dist artifact was built once from a `git archive`
-of `de068550d` under `/home/aditya/tk011/944-size-base`, reused for comparisons,
-and removed afterward. The feature target stayed in this worktree. Both builds
-used the same compiler and profile; local results do not reproduce every
-library/linker detail of GitHub's Ubuntu runner.
+**AC24 passes.** The reduction is **10,416 bytes (10.172 KiB)**. The current
+conflict-precedence change leaves that size unchanged. Both base and feature
+were rebuilt on 2026-12-10 with the command above and checked against the
+unchanged CI gate. The base source was a temporary `git archive` of `de068550d`,
+removed afterward. Both builds used the same compiler and profile; local results
+do not reproduce every library/linker detail of GitHub's Ubuntu runner.
 
 The earlier `cargo-bloat 0.12.1` comparison used symbol-preserving diagnostic
 binaries, not gate artifacts. Their `.text` grew from 888,806 to 910,166 bytes
@@ -103,18 +102,20 @@ the retained build at the time, not against the initial feature binary.
 
 ## Ordinary-query latency
 
+These measurements precede the conflict-precedence change; they were not rerun.
+
 The existing four-query harness was rebuilt with Rust 1.100.1, `opt-level = 3`,
 full LTO and one codegen unit for base, the unchanged starting feature, and the
 final feature. It checks exact row counts (1/100/1/16) for a point query,
 a two-pattern join, a sum aggregate and a recursive reachability query over
 1,000 entities plus a 16-edge chain. Both in-memory pending data and checkpointed
 file data are measured. Each process warms for 200 ms; 15 process groups take
-40 interleaved samples per binary/query/storage case, alternating binary order,
-on CPU 6. A sample targets 15 ms of query execution. Compilation and tests finish
+40 interleaved samples per binary/query/storage case, alternating binary order. A sample targets 15 ms of query execution. Compilation and tests finish
 before sampling starts.
 
-The harness is `target/944-ordinary-harness/src/main.rs`; the comparison driver
-and raw samples are `target/944-size-queries.py` and `target/944-size-queries.csv`.
+The local-only harness is `target/944-ordinary-harness/src/main.rs`; the local-only
+comparison driver and raw samples are `target/944-size-queries.py` and
+`target/944-size-queries.csv`. These files are not repository artifacts.
 Builds use `cargo build --release --manifest-path
 target/944-ordinary-harness/Cargo.toml` with separate targets; the base harness
 points to the temporary base sources. These are application-style optimized
@@ -138,10 +139,12 @@ other queries, CPUs or storage configurations.
 
 ## Staging cost
 
+These measurements precede the conflict-precedence change; they were not rerun.
+
 The same optimized harness was built against base and feature with Rust 1.100.1,
 `opt-level = 3`, using one literal fact per statement, scalar/Ref values, memory
 and file databases, auto-checkpoint disabled and a 1,000,000-fact promotion
-threshold. Inputs were constructed before timing. The harness was built with `cargo +1.100.1 build --release --manifest-path
+threshold. Inputs were constructed before timing. The local-only harness was built with `cargo +1.100.1 build --release --manifest-path
 target/944-bench/Cargo.toml`, using separate base/feature `CARGO_TARGET_DIR`s.
 Staging and commit were timed
 separately with `Instant`; database close was excluded. Fifteen process pairs
@@ -165,8 +168,9 @@ per case alternated execution order. These are local medians, not CI guarantees.
 The staging deviation is reported under AC19; it exceeds 5%. It justifies the
 known-cost note in CHANGELOG and configuration docs. It does not establish
 performance for batched statements, promotion or every storage/device layout.
-Raw samples and the harness remain in `target/944-final-staging.csv`,
-`target/944-final-compare.py` and `target/944-bench/src/main.rs` in this workspace.
+Local-only raw samples and the harness remain in `target/944-final-staging.csv`,
+`target/944-final-compare.py` and `target/944-bench/src/main.rs`; they are not
+repository artifacts.
 
 ## Documentation site
 
@@ -179,57 +183,53 @@ convention and keeping the published alpha and unreleased 3.0.0 entries.
 The cookbook uses the acceptance cascade's rule/statement structure, including
 the edge-local `ref?` guards that exclude Keyword aliases at every level.
 
-The supplied site clone and its `.worktrees` are outside the writable sandbox.
-The uncommitted branch `docs/944-update-statement` therefore lives in a temporary
-local clone's worktree at `target/944-docs-site` under the core worktree, **not**
-the requested sibling-repository path. A patch is at `target/944-docs-site.patch`.
-Moving/applying it in the supplied clone remains necessary.
+The changes are applied in the docs repository's own worktree on branch
+`docs/944-update-statement`.
 
-Site `cargo test`: **33 passed**. `cargo run -- build` and its integrated link
-checks: **16 versions, 454 pages**, exit 0. A temporary empty `[workspace]` was
-needed only because this validation checkout is nested inside the core Cargo
-workspace; it was removed afterward and is excluded from the patch. Snapshot
-pages were read from existing Git refs, not uncommitted core documentation.
-Browser end-to-end tests were not run; no site runtime code changed.
+Existing site validation: `cargo test` passed **33 tests**; `cargo run -- build`
+and its integrated link checks passed for **16 versions, 454 pages**. Rendered
+heading checks confirmed the added sections appear in v3.1.0 and not v3.0.0.
+These checks were not rerun for the core changes. Site browser end-to-end tests
+were not run; no site runtime code changed.
 
 ## Commands and final checks
 
-All Cargo builds used `CARGO_BUILD_JOBS=6`. The definitive compiler was selected
-through the worktree-local `RUSTUP_HOME=target/944-rustup` and
-`RUSTUP_TOOLCHAIN=1.100.1`; the exact native commands are listed below.
+All Cargo commands used `CARGO_BUILD_JOBS=6` and Rust 1.100.1.
 
 | Command | Result |
 |---|---|
 | `cargo build` | Passed |
-| `cargo test` | 2,250 passed, 0 failed, 23 ignored; 2,273 total |
+| `cargo test` | 2,252 passed, 0 failed, 23 ignored; 2,275 total |
+| `cargo test --test update_test` | 25 passed; the new conflict test first failed with QRY-017, then passed with QRY-018 |
 | `cargo clippy --all-targets -- -D warnings` | Passed |
 | `cargo fmt --check` | Passed |
+| `cargo clippy --target wasm32-unknown-unknown --features browser -- -D warnings` | Passed |
 | `cargo doc --no-deps` | Passed; no rustdoc warnings |
-| `cargo build --profile dist` | Passed; 1,272,960 bytes; gate and 1,274,000-byte headroom assertion pass |
-| `python3 target/944-size-queries.py` | Passed; 14,400 samples; all eight medians within 2% of both comparisons |
-| `cargo build --target wasm32-unknown-unknown --features browser --lib` | Passed |
+| `cargo build --profile dist` | Passed for base and feature; feature 1,272,960 bytes, below 1,280,000 |
+| `cargo test --target wasm32-unknown-unknown --features browser --no-run` | Browser test compilation passed |
+| `RUSTFLAGS="--cfg minigraf_browser_worker" WASM_BINDGEN_TEST_TIMEOUT=180 cargo test --target wasm32-unknown-unknown --features browser --lib --no-run` | Worker test compilation passed |
 | `cargo build --target wasm32-wasip1 --release --bin minigraf` | Passed |
 | `cargo test --features test-hooks --test update_plan_test --test update_model_test --test type_predicates_test` | 9 passed; plan permutations, forced-promotion model and predicate representatives |
 
-Cargo 1.100.1 prints the existing manifest warning that the bench profile's
-`panic` setting is ignored. There are no Rust compiler, Clippy or rustdoc
-warnings in the final checks. No release-mode tests were run. Browser/WASI
-build results are recorded above; browser runtime tests were not rerun.
+`wasm-pack --version` reports command not found. `firefox --version` fails because
+the Snap launcher cannot create its required directories in the sandbox.
+Browser runtime tests therefore remain unverified. When those tools are
+available, the CI commands are:
 
-The existing site validation was preserved; it was not rerun for these core changes.
-The site commands were `cargo test --manifest-path target/944-docs-site/Cargo.toml`
-and `cargo run --manifest-path target/944-docs-site/Cargo.toml -- build --root
-target/944-docs-site --out target/944-site-dist --source-repo <core-worktree>`.
-Rendered heading checks additionally prove the three added sections exist in
-v3.1.0 and are absent from v3.0.0. `git diff --check` passes. The earlier core
-local-file link check is unchanged. No commit, push or core branch switch was
-performed.
+```sh
+CARGO_BUILD_JOBS=6 wasm-pack test --headless --firefox --features browser
+CARGO_BUILD_JOBS=6 RUSTFLAGS="--cfg minigraf_browser_worker" WASM_BINDGEN_TEST_TIMEOUT=180 wasm-pack test --headless --firefox --features browser --lib
+```
 
-The size work adds no behavior or tests; it uses the existing refactoring coverage
-and a failing-then-passing artifact-size assertion. During the section-container
-edit, a compile check caught the `Vec::contains` reference argument; it was fixed
-before measurement. An initial syntax-test command selected the wrong test binary
-and ran zero tests; it was replaced with `cargo test --lib update_syntax`, which
-ran both named tests successfully. Final native checks are logged in
-`target/944-size-final-{build,test,clippy,fmt,doc}.log`; targeted checks and dist
-experiments use `target/944-size-*.log`.
+The browser test `a_ref_reaches_javascript_as_its_uuid` still checks the Ref's
+JavaScript type and UUID representation, using `js-ref?`. The only remaining
+registrations of `ref?`/`keyword?` deliberately assert INT-040 in
+`type_predicates_ref_keyword_reserved_names` (AC16).
+
+Cargo prints the manifest warning that the bench profile's `panic` setting is
+ignored. Browser test compilation reports nine unused-import/dead-code warnings;
+the required native and browser Clippy commands pass with `-D warnings`.
+No release-mode tests or WASI runtime tests were run. The optional uncharged-read
+denial hook was not added; the existing independent work-accounting tests remain
+in place. The known staging deviation above remains open. Site and performance
+measurements were not rerun. No commit, push or branch switch was performed.

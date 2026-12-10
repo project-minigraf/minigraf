@@ -185,6 +185,39 @@ fn update_duplicates_and_conflicts() {
 }
 
 #[test]
+fn update_conflict_precedes_write_budget_in_either_binding_order() {
+    for (first, second) in [(":a", ":b"), (":b", ":a")] {
+        let db = Minigraf::in_memory().unwrap();
+        let mut tx = db.begin_write().unwrap();
+        tx.execute(&format!("(transact [[{first} :a 1] [{second} :a 2]])"))
+            .unwrap();
+        let query = "(query [:find ?e ?a ?v :where [?e ?a ?v] :order-by [?e ?a ?v]])";
+        let before = rows(tx.execute(query).unwrap());
+        assert_eq!(before.len(), 2);
+        for cap in [2, 1, 0] {
+            let error = tx
+                .execute(&format!(
+                    "(update [:where [?e :a ?v] [(+ ?v 1) ?next]
+                              :assert [[:out :b ?v]] :retract [[:out :b ?next]]
+                              :max-work 1000 :max-writes {cap}])"
+                ))
+                .unwrap_err();
+            assert_eq!(error.code(), "QRY-018");
+            assert_eq!(rows(tx.execute(query).unwrap()), before);
+        }
+        tx.execute("(transact [[:out :b 4]])").unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            rows(
+                db.execute("(query [:find ?v :where [:out :b ?v]])")
+                    .unwrap()
+            ),
+            vec![vec![Value::Integer(4)]]
+        );
+    }
+}
+
+#[test]
 fn update_template_validation() {
     let db = Minigraf::in_memory().unwrap();
     let mut tx = db.begin_write().unwrap();
@@ -219,6 +252,33 @@ fn update_template_validation() {
         )
     );
     tx.rollback();
+}
+
+#[test]
+fn update_template_attribute_from_keyword_value() {
+    let db = Minigraf::in_memory().unwrap();
+    let mut tx = db.begin_write().unwrap();
+    tx.execute("(transact [[:e :destination :copied]])")
+        .unwrap();
+    tx.execute(
+        "(update [:where [?e :destination ?attribute]
+                  :assert [[?e ?attribute 7]] :max-work 100 :max-writes 1])",
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    assert_eq!(
+        rows(
+            db.execute("(query [:find ?a ?v :where [:e ?a ?v] :order-by [?a ?v]])")
+                .unwrap()
+        ),
+        vec![
+            vec![Value::Keyword(":copied".into()), Value::Integer(7)],
+            vec![
+                Value::Keyword(":destination".into()),
+                Value::Keyword(":copied".into())
+            ]
+        ]
+    );
 }
 
 #[test]

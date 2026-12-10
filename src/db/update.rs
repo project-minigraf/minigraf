@@ -45,9 +45,6 @@ pub(super) fn discover(executor: &DatalogExecutor, update: DatalogUpdate) -> Res
                         }
                         continue;
                     }
-                    if facts.len() >= max_writes {
-                        bail_coded!(ErrorCode::Qry017);
-                    }
                     let bytes = size_of::<Fact>()
                         + fact.attribute.len()
                         + value_bytes(&fact.value)
@@ -65,6 +62,9 @@ pub(super) fn discover(executor: &DatalogExecutor, update: DatalogUpdate) -> Res
             }
         }
         bindings.release();
+    }
+    if facts.len() > max_writes {
+        bail_coded!(ErrorCode::Qry017);
     }
     Ok(facts)
 }

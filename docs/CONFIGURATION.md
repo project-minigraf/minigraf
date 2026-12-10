@@ -203,6 +203,17 @@ outside discovery. Counts can differ by plan and representation.
 assertions plus retractions, even retractions of absent facts (QRY-017). Neither
 cap reserves storage in proportion to its value. Zero succeeds only when the
 corresponding work or write count is zero; an empty match may still require work.
+The write cap is checked after discovery, so an assert/retract conflict (QRY-018)
+takes precedence regardless of binding order. Discovery continues past the write
+cap under the work counter and memory meter; work, memory or other discovery
+errors can stop it before a conflict is found.
+
+Template attributes must resolve to a Keyword other than a pseudo-attribute.
+They may be constants, `$slot` parameters or bound variables, including variables
+bound to Keyword values in a pattern's value position. For example,
+`:where [?e :destination ?attribute] :assert [[?e ?attribute 7]]` writes the
+attribute named by the stored `:destination` value. Other resolved types and
+pseudo-attributes fail with QRY-020.
 
 `:query-memory-limit`, or the database setting when omitted, estimates retained
 operator state, bindings, delta and deduplication state (QRY-012). Its existing

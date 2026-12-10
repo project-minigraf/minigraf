@@ -2447,8 +2447,11 @@ impl<'a> WriteTransaction<'a> {
     /// Updates require an explicit write transaction and return [`QueryResult::Ok`].
     /// Matching uses one pre-statement view, including earlier statements. The
     /// complete delta is validated before staging; discovery errors stage nothing.
-    /// Templates preserve stored value types. Duplicate triples collapse; a triple
-    /// both asserted and retracted is an error. Retractions withdraw whole triples;
+    /// Templates preserve stored value types. Attributes must resolve to a keyword
+    /// other than a pseudo-attribute: a constant, a `$slot`, or a bound variable,
+    /// including a variable bound to a Keyword in a value position.
+    /// Duplicate triples collapse; a triple both asserted and retracted is an error.
+    /// Retractions withdraw whole triples;
     /// assertion windows use `:valid-from`/`:valid-to`, defaulting to transaction
     /// time and forever. A transaction containing only empty matches takes no
     /// transaction counter. Query matching is unchanged: a keyword can join a Ref
@@ -2456,8 +2459,11 @@ impl<'a> WriteTransaction<'a> {
     /// to its own variable and guard it with `ref?` before comparing to the target.
     ///
     /// Both `:max-work` and `:max-writes` are required. `:max-writes` counts distinct
-    /// assertions plus retractions, including absent retractions. `:max-work`
-    /// charges each inspected stored version (including dead versions, lookahead,
+    /// assertions plus retractions, including absent retractions. It is checked
+    /// after discovery, so any discovered assert/retract conflict takes precedence
+    /// over write exhaustion. Work, memory and other discovery errors can still
+    /// stop discovery first. `:max-work` charges each inspected stored version
+    /// (including dead versions, lookahead,
     /// setup and cost probes), examined intermediate candidate (including rejected
     /// candidates and repeated probes), and template attempt before deduplication.
     /// Dictionary enumeration counts; index routing, exact dictionary lookups and
