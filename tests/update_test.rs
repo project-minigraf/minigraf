@@ -756,3 +756,19 @@ fn update_execute_rejects_unbound_slots() {
     }
     tx.rollback();
 }
+
+#[test]
+fn transaction_execute_with_example() -> Result<(), minigraf::MinigrafError> {
+    let db = Minigraf::in_memory()?;
+    let mut tx = db.begin_write()?;
+    tx.execute("(transact [[:task :status :draft]])")?;
+    let result = tx.execute_with(
+        "(update [:where [?e :status :draft]
+                  :retract [[?e :status :draft]] :assert [[?e :status $next]]
+                  :max-work 100 :max-writes 2])",
+        &[("next", BindValue::Val(Value::Keyword(":ready".into())))],
+    )?;
+    assert!(matches!(result, QueryResult::Ok));
+    tx.commit()?;
+    Ok(())
+}

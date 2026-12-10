@@ -7,6 +7,47 @@ const ALL: &str = "(query [:find ?e ?a ?v :where [?e ?a ?v] :any-valid-time])";
 const UPDATE: &str = "(update [:where [?e :a ?v] :retract [[?e :a ?v]] :assert [[?e :b ?v] [?e :link #uuid \"00000000-0000-0000-0000-000000000007\"]] :max-work 1000 :max-writes 5])";
 
 #[test]
+fn update_staged_catch_up_is_lazy_and_charged() {
+    let db = Minigraf::in_memory().unwrap();
+    let mut tx = db.begin_write().unwrap();
+    tx.execute("(transact [[:a :unrelated 1] [:b :unrelated 2] [:c :unrelated 3]])")
+        .unwrap();
+    let command =
+        "(update [:where [?e :missing ?v] :assert [[?e :out ?v]] :max-work 2 :max-writes 0])";
+    work_events();
+    let result = tx.execute(command);
+    assert_eq!(result.unwrap_err().code(), "QRY-016");
+    let events = work_events();
+    assert_eq!(assert_work(&events), 2);
+    assert_eq!(events.get("examined_staged_catch_up"), Some(&2));
+    work_events();
+    tx.execute(command).unwrap();
+    let events = work_events();
+    assert_eq!(events.get("examined_staged_catch_up"), Some(&1));
+    assert_work(&events);
+    work_events();
+    tx.execute(command).unwrap();
+    assert_eq!(work_events().get("examined_staged_catch_up"), None);
+    tx.execute("(transact [[:d :unrelated 4]])").unwrap();
+    work_events();
+    tx.execute(command).unwrap();
+    assert_eq!(work_events().get("examined_staged_catch_up"), Some(&1));
+    assert_eq!(
+        rows(
+            tx.execute("(query [:find ?v :where [?e :unrelated ?v]])")
+                .unwrap()
+        ),
+        vec![
+            vec![Value::Integer(1)],
+            vec![Value::Integer(2)],
+            vec![Value::Integer(3)],
+            vec![Value::Integer(4)]
+        ]
+    );
+    tx.commit().unwrap();
+}
+
+#[test]
 fn update_work_budget_paths() {
     for source in ["committed", "pending", "wal", "staged", "working"] {
         let dir = tempfile::tempdir_in(".").unwrap();
@@ -231,7 +272,7 @@ fn update_legacy_windows() {
 }
 
 #[test]
-fn update_releases_statement_snapshot_before_staging() {
+fn update_staging_keeps_cached_prefix() {
     let db = Minigraf::in_memory().unwrap();
     let mut tx = db.begin_write().unwrap();
     tx.execute("(transact [[:e :a 1]])").unwrap();
@@ -241,6 +282,7 @@ fn update_releases_statement_snapshot_before_staging() {
     }
     input.push_str("])");
     tx.execute(&input).unwrap();
+    tx.execute("(query [:find ?v :where [:e :a ?v]])").unwrap();
     crate::incoming::enumeration();
     tx.execute("(update [:where [?e :a ?v] :assert [[?e :b ?v]] :max-work 100 :max-writes 1])")
         .unwrap();

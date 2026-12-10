@@ -1228,7 +1228,7 @@ fn tx_execute(
             crate::overrides::check_overrides(q, crate::Overridable::DEFAULTS)?;
             crate::query::datalog::prepared::reject_unbound_slots(q)?;
             let snapshot = inner.fact_storage.snapshot()?;
-            executor.set_snapshot(snapshot.with_staged(staged.read_view()));
+            executor.set_snapshot(snapshot.with_staged(staged.read_view(None)?));
             executor.execute(cmd)
         }
         DatalogCommand::Rule(_) => executor.execute(cmd),

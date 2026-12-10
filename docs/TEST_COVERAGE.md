@@ -2,19 +2,12 @@
 
 ## Coverage Summary
 
-**#944 bounded derived writes (2026-12-10): 2,275 native default tests**, with
-**2,252 passed, 0 failed, 23 ignored** on Rust 1.100.1 (unit, integration,
-example and doc tests). This includes the executable transaction `execute_with`
-rustdoc example, binding-order-independent conflict precedence and Keyword-valued
-template attributes. Native build, strict all-target Clippy, formatting and
-rustdoc checks pass. The distribution binary is **1,272,960 bytes** against a
-**1,255,120-byte base** (**+17,840**), **7,040 below** the unchanged gate.
-Many-small-statement staging still exceeds the 5% target.
-See the [full acceptance mapping, commands, measurements and remaining gaps](testing/944-derived-writes.md).
-Existing site validation passed for 16 versions and 454 pages, with 33 unit tests.
-Browser runtime validation is unavailable: `wasm-pack` is missing and the Firefox
-launcher cannot run in the sandbox. Browser compilation and strict wasm32 Clippy
-are checked separately; WASI build results are recorded in the acceptance report.
+**#944 bounded derived writes: 2,274 native default tests** (2,251 passed,
+23 ignored, 0 failed). The undocumented preview uses lazy staged read catch-up. `transaction_execute_with_example` is an integration test; both
+transaction binding methods are hidden from rustdoc. Tests cover first-read
+catch-up, budget exhaustion and continuation, repeated reads without catch-up,
+retained concurrent snapshot prefixes, and unchanged incoming-reference reads.
+See the [acceptance mapping, commands, measurements and limitations](testing/944-derived-writes.md).
 Earlier inventories below are tied to their named issues and revisions.
 
 **#925 browser incoming references** adds eight `wasm_bindgen_test` cases:
@@ -937,9 +930,9 @@ python3 scripts/coverage_gates.py coverage-thresholds.toml coverage.json
 
 ### Derived-write work accounting (#944)
 
-Native default `cargo test` on Rust 1.100.1 passes 2,252 tests with 23 ignored
-(2,275 total), including the new API rustdoc example. See the current commands
-and feature-gated checks in the [verification report](testing/944-derived-writes.md).
+The transaction API example runs in `tests/update_test.rs`; native test counts
+and command results, including feature-gated checks, are recorded in the
+[verification report](testing/944-derived-writes.md).
 
 - `src/db/update_tests.rs`: `update_work_budget_paths` checks committed, pending,
   WAL-recovered, staged and working-tree discovery with independent examination
@@ -953,8 +946,11 @@ and feature-gated checks in the [verification report](testing/944-derived-writes
 - `update_limit_boundaries` checks B/B−1, zero and `i64::MAX`; the internal
   `work_counter_boundaries` checks `usize::MAX` arithmetic. Existing write/memory
   budget and atomicity tests remain applicable.
-- `src/graph/storage/staged.rs`: `update_staged_merge_examinations_are_bounded`
-  counts re-examinations across incremental index segments.
+- `update_staged_catch_up_is_lazy_and_charged` counts each newly indexed source
+  record, stops before exceeding the budget, resumes from its cursor, and checks
+  zero catch-up on repeats. `staged_reads_incremental` covers 100,000 unrelated
+  facts and a later two-fact suffix. `staged_snapshot_keeps_its_prefix_and_defaults`
+  includes a concurrent retained reader.
 - `ordinary_queries_do_not_touch_work_counter` checks that ordinary staged and
   recursive reads perform no counter access. Their snapshots carry `None`, so
   charging sites bypass counter allocation, atomic reads and atomic writes.

@@ -1,10 +1,10 @@
 # Bounded derived writes verification (#944)
 
-Updated 2026-12-10. Assert/retract conflicts take precedence over write-cap
-exhaustion, with discovery still bounded by work and memory. Template attribute
-variables may hold Keywords bound from value positions. The browser UDF test
-uses `js-ref?` to avoid the reserved built-in name. The transaction example
-remains an executable rustdoc test.
+Updated 2026-12-10. This is an undocumented preview. Both transaction
+`execute_with` methods are hidden from rustdoc; `transaction_execute_with_example`
+in `tests/update_test.rs` preserves the former executable example. README,
+CONFIGURATION and ROADMAP no longer advertise derived writes. Grammar and
+CHANGELOG retain the public syntax record. No documentation-site files changed.
 
 ## Acceptance mapping
 
@@ -19,7 +19,7 @@ remains an executable rustdoc test.
 | 7 | `update_duplicates_and_conflicts`, `update_conflict_precedes_write_budget_in_either_binding_order` |
 | 8 | `update_valid_time`, `update_retract_history`, `update_legacy_windows` |
 | 9 | `update_empty_match` |
-| 10 | `update_work_budget_paths`, `update_rejected_candidates_and_template_attempts`, `update_stored_relation_candidates`, `update_setup_probes_are_bounded`, `update_staged_merge_examinations_are_bounded` |
+| 10 | `update_work_budget_paths`, `update_rejected_candidates_and_template_attempts`, `update_stored_relation_candidates`, `update_setup_probes_are_bounded`, `update_staged_catch_up_is_lazy_and_charged` |
 | 11 | `update_write_budget`, `update_conflict_precedes_write_budget_in_either_binding_order` |
 | 12 | `update_memory_budget`, `update_memory_budget_duplicate_bindings`, `update_history_run_bounded`, `update_committed_history_and_live_group_bounded`, `update_value_probe_setup_bounded` |
 | 13 | `update_limit_boundaries`, `work_counter_boundaries`, `update_bind_errors_and_overrides` |
@@ -28,13 +28,13 @@ remains an executable rustdoc test.
 | 16 | `type_predicates_ref_keyword` and its representative, reserved-name, textual/expression/imported-binder cases |
 | 17 | `update_message_cascade` |
 | 18 | `update_unrelated_growth`, `update_unrelated_growth_attribute_overlay`, `ref_probe_preserves_edge_representatives` |
-| 19 | `staged_reads_incremental`, `staged_snapshot_keeps_its_prefix_and_defaults`, `staged_index_batches_resume_in_both_orders`; staging deviation below |
+| 19 | `staged_reads_incremental`, `staged_snapshot_keeps_its_prefix_and_defaults`, `staged_index_batches_resume_in_both_orders`, `update_staging_keeps_cached_prefix`; medians below |
 | 20 | `update_model`, `update_model_lifecycle` (forced promotions require `test-hooks`) |
 | 21 | Grammar conformance, `grammar_doc_is_current`, bounded parser verifier; `KNOWN_DRIFT` remains empty |
 | 22 | Native build/test/Clippy/fmt below; file/WAL formats unchanged; additive transaction API |
 | 23 | Registry/reference tests cover all 11 new codes: PRS-126–129, QRY-016–020, API-028/029; no codes removed or reused |
-| 24 | Distribution measurement below: gate passes with 7,040 bytes of headroom |
-| 25 | Core documentation and public rustdoc; site changes applied in the docs repository worktree on `docs/944-update-statement` |
+| 24 | Distribution measurement below: gate passes with 7,920 bytes of headroom |
+| 25 | Hidden API with plain maintainer comments; executable integration example; no documentation-site changes |
 
 The integration tests live in `tests/update_test.rs`, `tests/update_model_test.rs`,
 `tests/update_plan_test.rs` and `tests/type_predicates_test.rs`; internal discovery
@@ -42,194 +42,197 @@ and cascade tests are in `src/db/update_tests.rs` and its `cascade.rs` module.
 The model uses an independent fact-state model. Growth tests include 100,000
 unrelated facts and independent examination counters.
 
+## Lazy staged reads and AC18/AC19
+
+Staging uses the base `Vec<Fact>` and scalar-Ref `RefPositions` path. It performs
+no staged query-index maintenance. The first query or update lazily extends a
+separate append-only `PendingStore` cache, using its existing EAVT/AEVT indexes
+and duplicate handling. A source-position cursor advances once per staged
+record, including duplicates. Catch-up never walks already-indexed source facts.
+No geometric merge or tiny-statement index-maintenance path remains.
+
+The transaction extends the cache under its write lock before taking a snapshot.
+Snapshots share the cache and capture their own fact-prefix length. Read guards
+protect each traversal; later extensions cannot change the captured prefix.
+The original fact buffer remains owned by the transaction, so retained snapshots
+do not cause staging to clone prior facts. Promotion replaces the cache; retained
+snapshots continue to hold the old one. No unsafe code or new dependency is used.
+
+Catch-up is discovery work: an update charges one `:max-work` unit before copying
+or indexing each source record. Exhaustion stops before the next record and
+stages no delta. Successfully cached progress survives, so a later read resumes
+at the first unindexed source position. Subsequent scans charge their ordinary
+record/candidate costs separately. The cache is retained transaction storage,
+excluded from `:query-memory-limit`; its newly copied entries are bounded by
+charged catch-up work. Other discovery temporaries remain bounded in entries,
+not bytes; the memory meter estimates retained query state, not total memory.
+Ordinary queries use the same cache without a work cap. Incoming-reference
+lookup uses `RefPositions` and does not trigger query-cache catch-up.
+
+- **AC18:** `update_unrelated_growth` compares fixed-budget cascade discovery
+  after the staged prefix has been indexed once. Adding 100,000 other-attribute
+  facts changes neither the delta nor the work/enumeration counts of the update
+  or its repeats. Durable and working-tree same-attribute growth stays local.
+  Pending/staged same-attribute probes may examine that attribute's records
+  (#762), checked by `update_unrelated_growth_attribute_overlay`.
+- **AC19:** `staged_reads_incremental` checks memory/file and borrowed/owned
+  transactions with 100,000 unrelated staged facts. The first read enumerates
+  the unindexed prefix once; repeats pay no catch-up. After two new facts,
+  catch-up enumerates exactly two additional source records.
+  `update_staged_catch_up_is_lazy_and_charged` independently checks charged
+  catch-up, a partial-budget stop, continuation without rescanning, repeats,
+  and one later staged record.
+- `staged_snapshot_keeps_its_prefix_and_defaults` checks same-statement duplicate
+  reduction, synthetic default times, and a retained snapshot traversed on
+  another thread while staging and cache extension proceed. The old snapshot
+  sees only its assertion; the later snapshot also sees the retraction.
+  `update_staging_keeps_cached_prefix` checks that applying an update does not
+  copy unrelated cached facts.
+
 ## Distribution size
 
-`.github/workflows/binary-size.yml` installs `dtolnay/rust-toolchain@stable`
-and runs `cargo build --profile dist`. The release workflow runs cargo-dist
-with that profile; it inherits full LTO, `opt-level = "z"`, one codegen unit,
-`panic = "abort"` and symbol stripping. No profile or gate was changed.
-The stable distribution manifest dated 2026-11-27 resolves to **Rust 1.100.1**
-(`20ddd0171`, 2026-11-25), LLVM 23.1.5. Both definitive builds explicitly use 1.100.1.
+CI's `.github/workflows/binary-size.yml` runs `cargo build --profile dist` with
+stable Rust. Both builds here use Rust 1.100.1, the same dist profile, and the
+unchanged 1,280,000-byte gate. The profile uses size optimization, full LTO,
+one codegen unit, symbol stripping and aborting panics.
 
-```sh
-CARGO_BUILD_JOBS=6 cargo +1.100.1 build --profile dist
-stat -c %s target/dist/minigraf
-```
-
-| Revision | Bytes | Headroom against 1,280,000 |
+| Revision | Bytes | Headroom |
 |---|---:|---:|
 | Base `de068550d` | 1,255,120 | 24,880 |
-| Feature before reduction (`f48c0187b`) | 1,283,376 | −3,376 |
-| Current feature | 1,272,960 | 7,040 |
-| Final feature − base | +17,840 | +17.422 KiB |
+| Lazy staged cache | 1,272,080 | 7,920 |
+| Feature − base | +16,960 | |
 
-**AC24 passes.** The reduction is **10,416 bytes (10.172 KiB)**. The current
-conflict-precedence change leaves that size unchanged. Both base and feature
-were rebuilt on 2026-12-10 with the command above and checked against the
-unchanged CI gate. The base source was a temporary `git archive` of `de068550d`,
-removed afterward. Both builds used the same compiler and profile; local results
-do not reproduce every library/linker detail of GitHub's Ubuntu runner.
-
-The earlier `cargo-bloat 0.12.1` comparison used symbol-preserving diagnostic
-binaries, not gate artifacts. Their `.text` grew from 888,806 to 910,166 bytes
-(+21,360). It identified parser inlining and pending/staged reader
-specializations as reduction candidates: `Minigraf::execute` grew from 9,243 to
-16,657 bytes, and six `RunWalk::run` specializations totaled 3,992 bytes.
-Inlining moves code between symbols, so those differences are not additive.
-
-Each retained change was measured separately with the dist command above:
-
-| Change, cumulative | Dist bytes | Saving from preceding retained build |
-|---|---:|---:|
-| Shared cold `coded_error` wrapper, including `anyhow::Error::new` | 1,275,984 | 7,392 |
-| Outline `parse_whole_command` | 1,275,264 | 720 |
-| Vector for the small set of update section names | 1,274,064 | 1,200 |
-| Format section errors without an intermediate `String` | 1,274,000 | 64 |
-| Share run-walker iterator interfaces; counted pending keys use borrowed `Cow` | 1,272,960 | 1,040 |
-
-The run walker retains its counted/uncounted compile-time distinction. Counted
-pending and staged input now have the same key representation, and iterator
-types no longer specialize the walk body. The record/candidate charges and
-independent test instrumentation are unchanged. Fact-data maps retain standard
-`RandomState`; only the parser's bounded list of section names changed container.
-
-Experiments that saved no bytes or increased size were reverted: outlining the
-optional charge helper or operator examination helper (no saving), dynamic
-predicate inspection alone (+64), sharing the staged merge loop (+928),
-outlining `parse_update` (+176), outlining public error conversion (no saving),
-and allocation-free type-predicate inspection (+48). These deltas are against
-the retained build at the time, not against the initial feature binary.
-
-## Ordinary-query latency
-
-These measurements precede the conflict-precedence change; they were not rerun.
-
-The existing four-query harness was rebuilt with Rust 1.100.1, `opt-level = 3`,
-full LTO and one codegen unit for base, the unchanged starting feature, and the
-final feature. It checks exact row counts (1/100/1/16) for a point query,
-a two-pattern join, a sum aggregate and a recursive reachability query over
-1,000 entities plus a 16-edge chain. Both in-memory pending data and checkpointed
-file data are measured. Each process warms for 200 ms; 15 process groups take
-40 interleaved samples per binary/query/storage case, alternating binary order. A sample targets 15 ms of query execution. Compilation and tests finish
-before sampling starts.
-
-The local-only harness is `target/944-ordinary-harness/src/main.rs`; the local-only
-comparison driver and raw samples are `target/944-size-queries.py` and
-`target/944-size-queries.csv`. These files are not repository artifacts.
-Builds use `cargo build --release --manifest-path
-target/944-ordinary-harness/Cargo.toml` with separate targets; the base harness
-points to the temporary base sources. These are application-style optimized
-builds, not release-mode tests or replacements for the dist size artifact.
-
-| Storage/query | Base (µs) | Before reduction (µs) | Final (µs) | Final vs before | Final vs base |
-|---|---:|---:|---:|---:|---:|
-| memory/point | 3.613 | 3.503 | 3.518 | +0.41% | -2.64% |
-| memory/join | 262.021 | 146.341 | 145.496 | -0.58% | -44.47% |
-| memory/aggregate | 369.316 | 271.971 | 273.559 | +0.58% | -25.93% |
-| memory/recursive | 436.236 | 442.645 | 437.715 | -1.11% | +0.34% |
-| file/point | 10.571 | 10.720 | 10.524 | -1.82% | -0.44% |
-| file/join | 790.535 | 788.965 | 784.728 | -0.54% | -0.73% |
-| file/aggregate | 174.175 | 175.944 | 173.292 | -1.51% | -0.51% |
-| file/recursive | 3014.202 | 3031.330 | 3002.200 | -0.96% | -0.40% |
-
-All eight cases pass the 2% regression limit against both comparisons. The
-largest increase is 0.58% against the starting feature and
-0.34% against base. These are local medians, not guarantees for
-other queries, CPUs or storage configurations.
+The base was rebuilt from a disposable source archive; its sources and build
+artifacts were removed after measurement. These builds use the
+same compiler and profile; they do not reproduce every CI linker detail.
 
 ## Staging cost
 
-These measurements precede the conflict-precedence change; they were not rerun.
+Both earlier harnesses are rebuilt against `de068550d` and the changed code.
+Inputs are constructed before timing. Staging and commit are timed separately;
+close/checkpoint-on-drop is excluded. File databases disable auto-checkpoint,
+and the transaction promotion threshold is 1,000,000 facts. No reads occur
+between staging and commit, so the lazy query cache is never populated.
 
-The same optimized harness was built against base and feature with Rust 1.100.1,
-`opt-level = 3`, using one literal fact per statement, scalar/Ref values, memory
-and file databases, auto-checkpoint disabled and a 1,000,000-fact promotion
-threshold. Inputs were constructed before timing. The local-only harness was built with `cargo +1.100.1 build --release --manifest-path
-target/944-bench/Cargo.toml`, using separate base/feature `CARGO_TARGET_DIR`s.
-Staging and commit were timed
-separately with `Instant`; database close was excluded. Fifteen process pairs
-per case alternated execution order. These are local medians, not CI guarantees.
+Many one-fact statements use 45 alternating base/feature process pairs per
+case, scalar/Ref values, memory/file storage and `opt-level = 3`. Single large
+statements use the earlier owned-transaction harness with full LTO and one
+codegen unit, 31 alternating pairs per case and one untimed warmup transaction
+per process. Compilation and tests finish before sampling. All Cargo builds
+use Rust 1.100.1 and `CARGO_BUILD_JOBS=6`.
 
-| Statements | Storage/value | Stage base → feature (ms) | Change | Commit base → feature (ms) | Change |
+An initial 15-pair sample put the 1,000-statement memory/scalar staging case
+at +5.30%; extending every many-statement case to 45 pairs reduced that case
+to +0.82%. After the checked-access changes, both binaries were rebuilt and the
+entire matrix was sampled again. The final-code table below uses 45 fresh pairs
+for each many-statement case and 31 for each large-statement case, with no
+samples discarded. All 24 staging/commit cases meet the ≤5% regression limit:
+the largest staging increase is **+2.50%**, and the largest commit increase is
+**+4.16%**. These results apply to these fixtures, not every workload.
+
+### Many one-fact statements
+
+| Facts | Storage/value | Stage base → feature (ms) | Change | Commit base → feature (ms) | Change |
 |---:|---|---:|---:|---:|---:|
-| 1,000 | memory/scalar | 0.838 → 1.067 | +27.37% | 0.764 → 0.755 | -1.15% |
-| 1,000 | memory/ref | 1.156 → 1.396 | +20.68% | 0.919 → 0.848 | -7.67% |
-| 1,000 | file/scalar | 0.762 → 0.970 | +27.34% | 2.436 → 2.453 | +0.68% |
-| 1,000 | file/ref | 1.107 → 1.349 | +21.87% | 2.510 → 2.432 | -3.08% |
-| 10,000 | memory/scalar | 7.865 → 10.892 | +38.49% | 10.125 → 10.062 | -0.62% |
-| 10,000 | memory/ref | 10.792 → 15.357 | +42.30% | 11.671 → 11.367 | -2.60% |
-| 10,000 | file/scalar | 8.054 → 11.119 | +38.05% | 13.796 → 14.031 | +1.70% |
-| 10,000 | file/ref | 11.237 → 15.510 | +38.03% | 15.677 → 15.281 | -2.53% |
-| 50,000 | memory/scalar | 42.128 → 63.827 | +51.51% | 74.522 → 72.993 | -2.05% |
-| 50,000 | memory/ref | 61.210 → 96.623 | +57.85% | 87.720 → 89.841 | +2.42% |
-| 50,000 | file/scalar | 41.269 → 65.639 | +59.05% | 87.548 → 86.375 | -1.34% |
-| 50,000 | file/ref | 63.152 → 93.479 | +48.02% | 108.247 → 122.232 | +12.92% |
+| 1,000 | memory/scalar | 0.917 → 0.929 | +1.38% | 0.919 → 0.920 | +0.11% |
+| 1,000 | memory/ref | 1.386 → 1.391 | +0.41% | 1.078 → 1.030 | -4.44% |
+| 1,000 | file/scalar | 0.942 → 0.931 | -1.21% | 2.449 → 2.430 | -0.80% |
+| 1,000 | file/ref | 1.374 → 1.380 | +0.46% | 2.598 → 2.569 | -1.15% |
+| 10,000 | memory/scalar | 9.391 → 9.349 | -0.46% | 11.305 → 11.221 | -0.75% |
+| 10,000 | memory/ref | 12.693 → 12.817 | +0.97% | 12.116 → 12.090 | -0.21% |
+| 10,000 | file/scalar | 9.393 → 9.376 | -0.18% | 14.896 → 14.658 | -1.60% |
+| 10,000 | file/ref | 11.210 → 11.173 | -0.34% | 14.089 → 13.769 | -2.27% |
+| 50,000 | memory/scalar | 41.461 → 41.456 | -0.01% | 59.170 → 57.819 | -2.28% |
+| 50,000 | memory/ref | 56.385 → 57.722 | +2.37% | 66.614 → 67.218 | +0.91% |
+| 50,000 | file/scalar | 41.138 → 40.625 | -1.25% | 70.489 → 69.828 | -0.94% |
+| 50,000 | file/ref | 59.130 → 60.607 | +2.50% | 80.470 → 82.019 | +1.93% |
 
-The staging deviation is reported under AC19; it exceeds 5%. It justifies the
-known-cost note in CHANGELOG and configuration docs. It does not establish
-performance for batched statements, promotion or every storage/device layout.
-Local-only raw samples and the harness remain in `target/944-final-staging.csv`,
-`target/944-final-compare.py` and `target/944-bench/src/main.rs`; they are not
-repository artifacts.
+### Single large statements
 
-## Documentation site
+| Facts | Storage/value | Stage base → feature (ms) | Change | Commit base → feature (ms) | Change |
+|---:|---|---:|---:|---:|---:|
+| 1,000 | memory/scalar | 0.566 → 0.509 | -9.97% | 0.585 → 0.575 | -1.69% |
+| 1,000 | memory/ref | 0.782 → 0.738 | -5.66% | 0.632 → 0.619 | -2.02% |
+| 1,000 | file/scalar | 0.536 → 0.484 | -9.72% | 2.197 → 2.168 | -1.35% |
+| 1,000 | file/ref | 0.747 → 0.697 | -6.65% | 2.193 → 2.218 | +1.13% |
+| 10,000 | memory/scalar | 5.303 → 4.847 | -8.59% | 6.880 → 6.788 | -1.34% |
+| 10,000 | memory/ref | 8.468 → 8.103 | -4.31% | 7.957 → 7.821 | -1.71% |
+| 10,000 | file/scalar | 5.161 → 4.842 | -6.19% | 9.930 → 9.792 | -1.38% |
+| 10,000 | file/ref | 8.246 → 7.852 | -4.77% | 11.638 → 11.449 | -1.62% |
+| 100,000 | memory/scalar | 63.686 → 57.651 | -9.48% | 116.822 → 115.793 | -0.88% |
+| 100,000 | memory/ref | 95.282 → 90.846 | -4.66% | 124.713 → 122.134 | -2.07% |
+| 100,000 | file/scalar | 65.088 → 59.381 | -8.77% | 139.971 → 139.684 | -0.20% |
+| 100,000 | file/ref | 91.434 → 89.186 | -2.46% | 195.593 → 203.729 | +4.16% |
 
-The fetched site base was `a66ec3808a785b0e09061fbe12f5cdbd5aef8841`
-(`origin/main`). The changes extend `content/datalog-reference.md`,
-`content/cookbook-application-workflows.md` and `content/architecture.md`, all
-inside `@since v3.1.0` blocks. `site.toml` adds an unreleased `v3.1.0` entry
-with `git_ref = "origin/main"`, following the existing development-preview
-convention and keeping the published alpha and unreleased 3.0.0 entries.
-The cookbook uses the acceptance cascade's rule/statement structure, including
-the edge-local `ref?` guards that exclude Keyword aliases at every level.
 
-The changes are applied in the docs repository's own worktree on branch
-`docs/944-update-statement`.
+## Verification procedure
 
-Existing site validation: `cargo test` passed **33 tests**; `cargo run -- build`
-and its integrated link checks passed for **16 versions, 454 pages**. Rendered
-heading checks confirmed the added sections appear in v3.1.0 and not v3.0.0.
-These checks were not rerun for the core changes. Site browser end-to-end tests
-were not run; no site runtime code changed.
+All native and cross-target checks use Rust 1.100.1 and `CARGO_BUILD_JOBS=6`.
+Full suites use `RUST_TEST_THREADS=6`. No release-profile tests are run.
+The bound-4 structural verifier uses `CARGO_PROFILE_TEST_OPT_LEVEL=2` and
+`CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true`, with a separate test target directory.
+This preserves test-profile assertions while accelerating exhaustive enumeration.
+The ordinary suite and default-bound verifier retain the default test profile.
 
-## Commands and final checks
+The new catch-up test failed first against eager staging: a two-unit budget
+incorrectly succeeded because indexing had already happened outside discovery.
+After lazy catch-up, it verifies two charged records before failure, one on
+resumption, none on a repeat and one after another statement. Existing tests
+that explicitly constructed an uncached read view were updated to account for
+that first read; they continue to check unchanged lookup results and cached
+repeats. Two direct slices introduced during implementation were rejected by
+bounds-safety Clippy and replaced with checked accesses.
 
-All Cargo commands used `CARGO_BUILD_JOBS=6` and Rust 1.100.1.
+## Commands and results
+
+Commands below use `cargo +1.100.1`; the environment is described above.
 
 | Command | Result |
 |---|---|
 | `cargo build` | Passed |
-| `cargo test` | 2,252 passed, 0 failed, 23 ignored; 2,275 total |
-| `cargo test --test update_test` | 25 passed; the new conflict test first failed with QRY-017, then passed with QRY-018 |
+| `cargo test` | 2,251 passed, 23 ignored, 0 failed; 2,274 total |
+| `cargo test --features test-hooks` | 2,291 passed, 32 ignored, 0 failed; 2,323 total |
+| `cargo test --lib incoming` | 15 passed |
 | `cargo clippy --all-targets -- -D warnings` | Passed |
 | `cargo fmt --check` | Passed |
 | `cargo clippy --target wasm32-unknown-unknown --features browser -- -D warnings` | Passed |
-| `cargo doc --no-deps` | Passed; no rustdoc warnings |
-| `cargo build --profile dist` | Passed for base and feature; feature 1,272,960 bytes, below 1,280,000 |
-| `cargo test --target wasm32-unknown-unknown --features browser --no-run` | Browser test compilation passed |
-| `RUSTFLAGS="--cfg minigraf_browser_worker" WASM_BINDGEN_TEST_TIMEOUT=180 cargo test --target wasm32-unknown-unknown --features browser --lib --no-run` | Worker test compilation passed |
+| `cargo test --test grammar_doc` | 10 passed; generated grammar is current |
+| `cargo test --test grammar_conformance` | 3 passed |
+| `cargo test --lib verifier` | 4 passed at the default bound |
+| `MINIGRAF_GRAMMAR_BOUND=4 cargo test --lib verifier` | 4 passed with test optimization and debug assertions retained; 344.69 seconds |
+| `cargo doc --no-deps` | Passed; both binding methods absent from rendered public method lists |
 | `cargo build --target wasm32-wasip1 --release --bin minigraf` | Passed |
-| `cargo test --features test-hooks --test update_plan_test --test update_model_test --test type_predicates_test` | 9 passed; plan permutations, forced-promotion model and predicate representatives |
+| `cargo build --profile dist` | Base and feature passed; measured sizes above |
+| `cargo build --release --manifest-path <harness manifest>` | Both earlier harnesses built against base and feature |
 
-`wasm-pack --version` reports command not found. `firefox --version` fails because
-the Snap launcher cannot create its required directories in the sandbox.
-Browser runtime tests therefore remain unverified. When those tools are
-available, the CI commands are:
+`KNOWN_DRIFT` is empty. All semantic-only witnesses pass; this change adds no
+syntax or new semantic-only rejection. Parser, grammar source and generated
+grammar remain in sync. Error codes were neither added, removed nor recycled;
+QRY-016's reference now covers lazy catch-up and links to the current evidence.
 
-```sh
-CARGO_BUILD_JOBS=6 wasm-pack test --headless --firefox --features browser
-CARGO_BUILD_JOBS=6 RUSTFLAGS="--cfg minigraf_browser_worker" WASM_BINDGEN_TEST_TIMEOUT=180 wasm-pack test --headless --firefox --features browser --lib
-```
+The initial unoptimized bound-4 enumeration was stopped for runtime and replaced
+by the completed optimized test-profile run above. The only persistent Cargo
+warning is that the bench profile's `panic` setting is ignored. Browser and WASI
+runtime tests were not run; their build/lint results are listed above. Ordinary
+query latency was not remeasured. The performance claim is limited to the
+specified staging/commit fixtures without intervening reads.
 
-The browser test `a_ref_reaches_javascript_as_its_uuid` still checks the Ref's
-JavaScript type and UUID representation, using `js-ref?`. The only remaining
-registrations of `ref?`/`keyword?` deliberately assert INT-040 in
-`type_predicates_ref_keyword_reserved_names` (AC16).
+No commit, push, branch switch or documentation-site change was made.
 
-Cargo prints the manifest warning that the bench profile's `panic` setting is
-ignored. Browser test compilation reports nine unused-import/dead-code warnings;
-the required native and browser Clippy commands pass with `-D warnings`.
-No release-mode tests or WASI runtime tests were run. The optional uncharged-read
-denial hook was not added; the existing independent work-accounting tests remain
-in place. The known staging deviation above remains open. Site and performance
-measurements were not rerun. No commit, push or branch switch was performed.
+## Changed files
+
+- `src/graph/storage/staged.rs`, `src/graph/storage.rs`: lazy append-only read
+  cache, captured prefixes and locked readers; geometric merging removed.
+- `src/db.rs`, `src/db/update.rs`, `src/query/datalog/executor.rs`,
+  `src/browser/mod.rs`: base staging path, charged catch-up before snapshots,
+  callback rejection before catch-up, and hidden native binding methods.
+- `src/db/update_tests.rs`, `src/db/update_tests/cascade.rs`,
+  `src/db/incoming_tests.rs`, `src/query/engine/order_tests.rs`,
+  `tests/update_test.rs`, plus tests in `src/db.rs`: catch-up accounting,
+  retained/concurrent prefixes, growth assertions and the moved API example.
+- `CHANGELOG.md`, `CLAUDE.md`, `docs/TEST_COVERAGE.md`,
+  `docs/ERROR_REFERENCE.md`, this report and
+  `docs/superpowers/specs/2026-12-09-944-derived-writes-design.md`: current
+  behavior, acceptance criteria, accounting, counts and evidence.
+- `README.md`, `ROADMAP.md`, `docs/CONFIGURATION.md`: derived-write advertising
+  removed for the undocumented preview.

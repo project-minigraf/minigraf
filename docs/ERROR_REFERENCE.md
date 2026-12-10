@@ -2623,7 +2623,7 @@ db.execute("(query [:find ?e :where [?e :mail ?m] [(email? ?m)]])")?;
 
 **Error text**: `update work budget exhausted`
 
-**Cause and resolution**: Discovery would exceed `:max-work`. Each inspected stored version, examined intermediate candidate (including rejections and repeated probes), dictionary enumeration entry and template attempt before deduplication consumes one unit. All operators, rewound subplans and recursive rounds share the counter. No delta is staged on exhaustion. Increase the cap or narrow the match; see [derived-write budgets](CONFIGURATION.md#derived-write-budgets) for the accounting and memory guarantees.
+**Cause and resolution**: Discovery would exceed `:max-work`. Each inspected stored version, newly staged record copied/indexed during lazy read catch-up, examined intermediate candidate (including rejections and repeated probes), dictionary enumeration entry and template attempt before deduplication consumes one unit. Repeated reads do not pay catch-up for already-indexed records. All operators, rewound subplans and recursive rounds share the counter. No delta is staged on exhaustion. Increase the cap or narrow the match; see [acceptance evidence](testing/944-derived-writes.md#lazy-staged-reads-and-ac18ac19) for the accounting and memory guarantees.
 
 ### QRY-017 update write budget exhausted
 

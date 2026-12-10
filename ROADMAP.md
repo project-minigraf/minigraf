@@ -8,18 +8,6 @@ From v3.0.0-alpha, `main` implements ordinary `avg` with the same numeric inputs
 
 Completed releases and their implementation details live in the [CHANGELOG](CHANGELOG.md). This roadmap lists planned work and research.
 
-## v3.1.0 — bounded derived writes (unreleased)
-
-Implemented for the next additive 3.x minor: `(update [...])` with typed
-transaction bindings, required discovery/write budgets, `ref?`/`keyword?`
-and incremental staged reads (#944). The Rust API requires explicit write
-transactions; language bindings and value-keyed pending/staged indexes (#762)
-remain follow-up work. No file/WAL format change or v2.x backport.
-See the [design](docs/superpowers/specs/2026-12-09-944-derived-writes-design.md)
-and [verification](docs/testing/944-derived-writes.md).
-
----
-
 ## v2.0.12 — BrowserDb Flush Patch (released 2026-11-18)
 
 File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).

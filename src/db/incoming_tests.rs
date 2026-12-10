@@ -362,7 +362,9 @@ fn incoming_refs_setup_work_is_counted() {
     tx.execute(&ref_statement(true, 2, ":b")).unwrap();
     tx.execute("(transact [[:staged :n 2]])").unwrap();
     crate::incoming::enumeration();
-    let staged = tx.state.staged.read_view();
+    let staged = tx.state.staged.read_view(None).unwrap();
+    assert_eq!(crate::incoming::enumeration(), (2, 0));
+    tx.state.staged.read_view(None).unwrap();
     assert_eq!(crate::incoming::enumeration(), (0, 0));
     crate::incoming::enumeration();
     let snapshot = db

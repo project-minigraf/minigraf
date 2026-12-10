@@ -245,12 +245,13 @@ struct PendingView<'a> {
     work: Option<&'a crate::query::work::Work>,
     p: &'a PendingStore,
     len: usize,
-    staged: Option<&'a StagedStore>,
+    staged: Option<(RwLockReadGuard<'a, PendingStore>, usize)>,
 }
 
 impl<'a> PendingView<'a> {
     fn total(&self) -> usize {
-        self.len.saturating_add(self.staged.map_or(0, |s| s.len()))
+        self.len
+            .saturating_add(self.staged.as_ref().map_or(0, |(_, len)| *len))
     }
 
     fn fact(&self, pos: usize) -> Result<Fact> {
@@ -258,8 +259,8 @@ impl<'a> PendingView<'a> {
         crate::query::engine::work_event(self.work, "examined_pending");
         match pos.checked_sub(self.len) {
             None => pending_fact(self.p, pos),
-            Some(i) => match self.staged {
-                Some(s) if i < s.len() => s.read(i),
+            Some(i) => match &self.staged {
+                Some((s, len)) if i < *len => pending_fact(s, i),
                 Some(_) => Err(err_coded!(ErrorCode::Int045, pos)),
                 None => Err(err_coded!(ErrorCode::Int045, pos)),
             },
@@ -273,10 +274,10 @@ impl<'a> PendingView<'a> {
         #[cfg(any(test, feature = "test-hooks"))]
         crate::incoming::enumerated_many(first.map_or(0, <[Fact]>::len));
         out.extend_from_slice(first.unwrap_or(&[]));
-        if let Some(s) = self.staged {
+        if let Some((s, len)) = &self.staged {
             let (from, to) = (from.saturating_sub(self.len), to.saturating_sub(self.len));
-            for pos in from.min(to)..to {
-                out.push(s.read(pos)?);
+            for pos in from.min(to)..to.min(*len) {
+                out.push(pending_fact(s, pos)?);
             }
         }
         Ok(())
@@ -289,7 +290,24 @@ impl<'a> PendingView<'a> {
         from: std::ops::Bound<&crate::storage::index::EavtKey>,
         scan: crate::storage::Scan<'b>,
     ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::EavtKey>, usize)>> + 'b {
-        let staged = self.staged.map(|s| s.eavt(from, scan, self.work));
+        let staged = self.staged.as_ref().map(|(s, len)| {
+            pending_entries::<true, _>(
+                *len,
+                s.indexes
+                    .eavt
+                    .range((from, std::ops::Bound::Unbounded))
+                    .take_while(move |(k, _)| match scan {
+                        crate::storage::Scan::All => true,
+                        crate::storage::Scan::Entity(e) => k.entity == *e,
+                        crate::storage::Scan::EntityAttribute(e, a) => {
+                            k.entity == *e && k.attribute == a
+                        }
+                        crate::storage::Scan::Attribute(a) => k.attribute == a,
+                    }),
+                self.work,
+            )
+            .map(|r| r.map(|(k, pos)| (k.clone(), pos)))
+        });
         merged(self.len, self.pending_eavt(from, scan), staged, self.work)
     }
 
@@ -317,7 +335,20 @@ impl<'a> PendingView<'a> {
         from: std::ops::Bound<&crate::storage::index::AevtKey>,
         scan: crate::storage::Scan<'b>,
     ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::AevtKey>, usize)>> + 'b {
-        let staged = self.staged.map(|s| s.aevt(from, scan, self.work));
+        let staged = self.staged.as_ref().map(|(s, len)| {
+            pending_entries::<true, _>(
+                *len,
+                s.indexes
+                    .aevt
+                    .range((from, std::ops::Bound::Unbounded))
+                    .take_while(move |(k, _)| match scan {
+                        crate::storage::Scan::Attribute(a) => k.attribute == a,
+                        _ => true,
+                    }),
+                self.work,
+            )
+            .map(|r| r.map(|(k, pos)| (k.clone(), pos)))
+        });
         merged(self.len, self.pending_aevt(from, scan), staged, self.work)
     }
 
@@ -462,15 +493,16 @@ impl Snapshot {
                 .try_fold(0, |n, r: Result<bool>| r.map(|_| n + 1))
         };
         let n = count(&pending, self.pending_len, cap)?;
-        Ok(n + self.staged.as_ref().map_or(Ok(0), |s| {
-            s.attribute_count(attribute, entity, cap - n, self.work.as_deref())
-        })?)
+        Ok(n + self
+            .staged
+            .as_ref()
+            .map_or(Ok(0), |s| count(&*s.read()?, s.len, cap - n))?)
     }
 
-    /// Attach the read indexes maintained when statements are staged.
+    /// Attach a prefix of the lazily extended staged read cache.
     pub(crate) fn with_staged(mut self, staged: StagedStore) -> Self {
-        if let Some(newest) = staged.facts.last() {
-            self.now = self.now.max(newest.tx_id.cast_signed());
+        if let Some(now) = staged.now {
+            self.now = self.now.max(now);
             self.staged = Some(staged);
         }
         self
@@ -490,13 +522,17 @@ impl Snapshot {
         self
     }
 
-    fn view<'a>(&'a self, p: &'a PendingStore) -> PendingView<'a> {
-        PendingView {
+    fn view<'a>(&'a self, p: &'a PendingStore) -> Result<PendingView<'a>> {
+        Ok(PendingView {
             work: self.work.as_deref(),
             p,
             len: self.pending_len.min(p.facts.len()),
-            staged: self.staged.as_ref(),
-        }
+            staged: self
+                .staged
+                .as_ref()
+                .map(|s| s.read().map(|p| (p, s.len)))
+                .transpose()?,
+        })
     }
 
     /// The versions `:as-of t` keeps in this snapshot (#551 plan, decision
@@ -515,14 +551,19 @@ impl Snapshot {
                 None => None,
             };
         let p = self.read_pending()?;
-        let len = self.view(&p).len;
+        let len = self.view(&p)?.len;
         let pending = p.facts.get(..len).unwrap_or(&[]);
-        let staged = self.staged.as_ref();
+        let staged = self.staged.as_ref().map(|s| s.read()).transpose()?;
         let parts = [
             (pending, len <= p.first_irregular),
-            match staged {
-                Some(s) => (s.facts.as_slice(), true),
-                None => (&[][..], true),
+            match (&staged, &self.staged) {
+                (Some(s), Some(prefix)) => (
+                    s.facts
+                        .get(..prefix.len)
+                        .ok_or_else(|| err_coded!(ErrorCode::Int045, prefix.len))?,
+                    true,
+                ),
+                _ => (&[][..], true),
             },
         ];
         let (mut monotonic, mut last) = match keys {
@@ -598,7 +639,7 @@ impl Snapshot {
     /// no intermediate vector: the pending store can hold millions of facts.
     fn extend_with_pending(&self, from: usize, to: usize, facts: &mut Vec<Fact>) -> Result<()> {
         let p = self.read_pending()?;
-        self.view(&p).extend(from, to, facts)
+        self.view(&p)?.extend(from, to, facts)
     }
 
     /// Every record of the snapshot (assertions and retractions): committed
@@ -635,7 +676,7 @@ impl Snapshot {
         as_of: Option<u64>,
     ) -> Result<Vec<Fact>> {
         let p = self.read_pending()?;
-        let view = self.view(&p);
+        let view = self.view(&p)?;
         let mut facts = Vec::new();
         let bound = TxBound::of(as_of);
         for &scan in scans {
@@ -669,7 +710,7 @@ impl Snapshot {
         }
         let p = self.read_pending()?;
         let mut facts = Vec::new();
-        pending_facts_of_scan(&self.view(&p), scan, bound, &mut facts)?;
+        pending_facts_of_scan(&self.view(&p)?, scan, bound, &mut facts)?;
         Ok(facts)
     }
 
@@ -698,7 +739,7 @@ impl Snapshot {
             return Ok(false);
         }
         let p = self.read_pending()?;
-        let view = self.view(&p);
+        let view = self.view(&p)?;
         let walk = RunWalk {
             view: &view,
             bound,

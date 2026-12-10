@@ -211,6 +211,11 @@ fn growth_run(
         tx.execute(&growth).unwrap();
     }
     earlier(&mut tx);
+    if source == "staged" {
+        // AC18 compares discovery after the first read has indexed the staged prefix.
+        tx.execute("(query [:find ?e :where [?e :absent ?v]])")
+            .unwrap();
+    }
     if source == "working" {
         tx.state
             .become_large(&mut tx.guard.ctx, Current::Small(vec![]))

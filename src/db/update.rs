@@ -5,10 +5,11 @@ use crate::query::datalog::types::{DatalogUpdate, EdnValue, FindSpec, PseudoAttr
 use crate::query::engine::meter::{HASH_ENTRY_OVERHEAD, Held, value_bytes};
 use std::collections::HashMap;
 
-pub(super) fn discover(executor: &DatalogExecutor, update: DatalogUpdate) -> Result<Vec<Fact>> {
-    let work = Arc::new(crate::query::work::Work::new(
-        update.max_work.literal(":max-work")?,
-    ));
+pub(super) fn discover(
+    executor: &DatalogExecutor,
+    update: DatalogUpdate,
+    work: Arc<crate::query::work::Work>,
+) -> Result<Vec<Fact>> {
     let max_writes = update.max_writes.literal(":max-writes")?;
     let Answer::Stream(mut stream) = executor.open_update(update.query.clone(), work.clone())?
     else {

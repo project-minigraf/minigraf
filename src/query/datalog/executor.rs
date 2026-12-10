@@ -340,6 +340,20 @@ impl DatalogExecutor {
         }
     }
 
+    pub(crate) fn check_update_callbacks(&self, query: &DatalogQuery) -> Result<()> {
+        let functions = self.functions.snapshot()?;
+        let registry = self
+            .rules
+            .read()
+            .map_err(|_| err_coded!(ErrorCode::Qry009))?;
+        reject_update_callbacks(
+            &query.where_clauses,
+            &functions,
+            &registry,
+            &mut Default::default(),
+        )
+    }
+
     pub(crate) fn open_update(
         &self,
         query: DatalogQuery,
