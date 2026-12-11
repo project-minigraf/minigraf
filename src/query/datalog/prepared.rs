@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 // ─── BindValue ────────────────────────────────────────────────────────────────
 
-/// A concrete value supplied to a named bind slot (`$name`) in a [`PreparedQuery`].
+/// A concrete value supplied to a named bind slot (`$name`) in a [`PreparedQuery`]
+/// or transaction [`execute_with`](crate::WriteTransaction::execute_with) call.
 ///
 /// Each variant corresponds to a different query position:
 ///
@@ -28,6 +29,12 @@ use uuid::Uuid;
 /// | `TxCount` | `:as-of $slot` (monotonic counter) |
 /// | `Timestamp` | `:as-of $slot` (wall-clock ms) or `:valid-at $slot` |
 /// | `AnyValidTime` | `:valid-at $slot` — disables valid-time filter |
+///
+/// Updates also accept `Val(Value::Keyword(...))` in a template's attribute
+/// position, `Val(Value::Integer(n))` with `n >= 0` for `:max-work` / `:max-writes`,
+/// and `Timestamp` for `:valid-from` / `:valid-to`. An attribute slot in a
+/// `:where` pattern is still rejected with `API-023`, for both prepared queries
+/// and transaction calls. Supply binding names without `$`.
 #[derive(Debug, Clone)]
 pub enum BindValue {
     /// Fill an entity position `[$slot :attr ?v]` with a UUID. In a value,

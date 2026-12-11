@@ -158,8 +158,9 @@ v2.x gets all bug fixes, including data-integrity and security fixes, but no new
 
 ## v3.0.0 — File Format v8 and Data Integrity (3.0.0-alpha released 2026-12-08)
 
-The feature and correctness work below shipped in **3.0.0-alpha** (developed on `v3`, which became `main` in the #937 branch move). Issues open before 3.0.0 final are in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1).
+Except for the post-alpha additions listed below, the feature and correctness work shipped in **3.0.0-alpha** (developed on `v3`, which became `main` in the #937 branch move). Issues open before 3.0.0 final are in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1).
 
+- Bounded derived writes (#944) and public Rust documentation (#1014), for the next 3.0.0-line release: transaction-only `update`, typed `execute_with`, required work/write budgets, `ref?` / `keyword?`, and lazy staged-read catch-up. No runtime behavior change in #1014; binding support remains a separate follow-up (#1015). See [budgets and atomicity](docs/CONFIGURATION.md#derived-write-budgets).
 - Bounded typed incoming references (#924): core Rust transaction APIs implemented, with separate link/record limits, exact scalar Ref matching and target-local access in every storage layer. The JVM bindings and docs-site deliverables are merged. The measurement report shows no median regression above 5% on any of 65 IDs in either round; see [acceptance evidence](docs/testing/924-incoming-refs.md).
 - Incoming-reference binding parity (#925; done): `BrowserWriteTransaction.incomingRefs` implements exact JS budgets, typed complete/exhausted outcomes and callback reentry guards. The remaining native bindings, binding template, WASM package and docs-site PRs are merged. The WASI package remains a REPL without transaction handles.
 

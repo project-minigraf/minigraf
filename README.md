@@ -36,6 +36,7 @@ For example, `(lag ?salary :over (:partition-by ?dept :order-by ?hire-date))` re
 - **Streaming queries and large transactions** process data in batches, with configurable memory limits for queries.
 - **More query options:** ordering and pagination, explicit `:distinct`, set values and membership predicates, ordinary `avg`, `lag`/`lead`, and sliding row windows.
 - **Expanded APIs:** query cursors, fact logs, bounded incoming-reference lookup, and prepared queries and user functions across bindings.
+- **Derived writes (next 3.0.0-line release):** bounded `update` and typed transaction `execute_with` are public Rust APIs. See [derived-write budgets](docs/CONFIGURATION.md#derived-write-budgets) and the [Rust example](https://docs.rs/minigraf/latest/minigraf/db/struct.WriteTransaction.html#method.execute_with). Binding support follows separately (#1015).
 - **Browser storage:** OPFS in a dedicated worker, alongside IndexedDB, with explicit write transactions in both modes.
 
 See the [CHANGELOG](CHANGELOG.md) for breaking changes, fixes and performance improvements. Back up v2.x databases before upgrading; follow the [upgrade guide](https://project-minigraf.github.io/minigraf-docs/v3.0.0/upgrading-to-v3/).

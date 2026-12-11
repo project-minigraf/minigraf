@@ -1,5 +1,7 @@
 # Bounded derived writes verification (#944)
 
+**2026-12-11:** #1014 made `update` and transaction `execute_with` public Rust APIs for the next 3.0.0-line release. See the [public API design](../superpowers/specs/2026-12-11-1014-public-update-design.md); the original #944 status and evidence below are retained.
+
 Updated 2026-12-11. This is an undocumented preview. Both transaction
 `execute_with` methods are hidden from rustdoc; `transaction_execute_with_example`
 in `tests/update_test.rs` covers the binding API. Grammar and CHANGELOG

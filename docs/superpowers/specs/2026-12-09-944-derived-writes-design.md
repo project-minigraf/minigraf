@@ -1,5 +1,7 @@
 # Bounded derived writes (#944): bounded `update` statements derived from transaction-local query bindings
 
+**2026-12-11:** #1014 made `update` and transaction `execute_with` public Rust APIs for the next 3.0.0-line release. See the [public API design](2026-12-11-1014-public-update-design.md); the original #944 status and evidence below are retained.
+
 Undocumented native preview on 3.x; no v2.x backport. Language binding APIs
 follow separately. No documentation-site changes. Implementation
 baseline: `de068550d`. File and WAL formats remain unchanged.
