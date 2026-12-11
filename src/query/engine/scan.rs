@@ -205,7 +205,12 @@ impl Scan {
     /// hold every match. `false`, and nothing to read, when the scan cannot
     /// find them: `cell` is an entity no keyword the query met names, and
     /// the attribute has committed keyword values, any of which may name it.
-    pub(crate) fn probe_value(&mut self, cell: &Cell, ctx: &mut Ctx<'_>) -> Result<bool> {
+    pub(crate) fn probe_value(
+        &mut self,
+        cell: &Cell,
+        ref_only: bool,
+        ctx: &mut Ctx<'_>,
+    ) -> Result<bool> {
         self.probe = None;
         self.value_key = None;
         self.state = State::Done;
@@ -228,7 +233,23 @@ impl Scan {
             _ => None,
         };
         let pending_keywords = self.values.as_ref().is_some_and(|v| v.keywords);
-        let Some(candidates) = candidates(cell, a, pending_keywords, ctx)? else {
+        let candidates = if ref_only {
+            let entity = match cell {
+                Cell::Eid(e) => Some(*e),
+                Cell::Iid(i) => Some(ctx.ids.keyword_eid(ctx.keys, *i)?),
+                _ => None,
+            };
+            Some(
+                entity
+                    .map(|e| ctx.ids.uuid(ctx.keys, e).map(Value::Ref))
+                    .transpose()?
+                    .into_iter()
+                    .collect(),
+            )
+        } else {
+            candidates(cell, a, pending_keywords, ctx)?
+        };
+        let Some(candidates) = candidates else {
             return Ok(false);
         };
         let mut ranges = Vec::new();
@@ -242,7 +263,7 @@ impl Scan {
         }
         self.value_key = Some(candidates.iter().map(encode_value).collect());
         self.state = if ranges.is_empty() {
-            self.bucket()
+            self.bucket(ctx)?
         } else {
             let shadow = self.values.as_ref().map(|v| v.shadow.clone());
             State::Committed(Committed {
@@ -258,18 +279,21 @@ impl Scan {
 
     /// After the committed ranges: a value probe's pending facts, or the
     /// pending range.
-    fn bucket(&self) -> State {
-        match (&self.value_key, &self.values) {
+    fn bucket(&self, ctx: &Ctx<'_>) -> Result<State> {
+        Ok(match (&self.value_key, &self.values) {
             (Some(ks), Some(v)) => State::Bucket(
                 ks.iter()
                     .filter_map(|k| v.pending.get(k))
                     .flatten()
-                    .cloned()
-                    .collect(),
+                    .map(|f| {
+                        ctx.examine("examined_value_bucket")?;
+                        Ok(f.clone())
+                    })
+                    .collect::<Result<Vec<_>>>()?,
             ),
             (Some(_), None) => State::Done,
             _ => State::Pending(None),
-        }
+        })
     }
 }
 
@@ -282,6 +306,8 @@ fn values(attribute: &str, ctx: &mut Ctx<'_>) -> Result<Arc<Values>> {
     }
     let mut held = Held::new(ctx.ids.probes_mut().held.meter(), "IndexNestedLoopJoin");
     let mut pending: HashMap<Vec<u8>, Vec<Fact>> = HashMap::new();
+    #[cfg(any(test, feature = "test-hooks"))]
+    let mut retained = 0;
     let mut keywords = false;
     let mut resume = None;
     let mut buf = Vec::new();
@@ -295,6 +321,7 @@ fn values(attribute: &str, ctx: &mut Ctx<'_>) -> Result<Arc<Values>> {
             &mut buf,
         )?;
         for f in buf.drain(..) {
+            ctx.examine("examined_value_map")?;
             keywords |= matches!(f.value, Value::Keyword(_));
             let k = encode_value(&f.value);
             held.charge(
@@ -307,6 +334,15 @@ fn values(attribute: &str, ctx: &mut Ctx<'_>) -> Result<Arc<Values>> {
                     + value_bytes(&f.value),
             )?;
             pending.entry(k).or_default().push(f);
+            #[cfg(any(test, feature = "test-hooks"))]
+            {
+                retained += 1;
+                super::temporary(
+                    ctx.snapshot.work.as_deref(),
+                    "temporary_value_map",
+                    retained,
+                );
+            }
         }
         if !more {
             break;
@@ -318,9 +354,15 @@ fn values(attribute: &str, ctx: &mut Ctx<'_>) -> Result<Arc<Values>> {
             .snapshot
             .pending_records(Range::Attribute(attribute), ctx.bound)?
         {
+            ctx.examine("examined_shadow")?;
             if let Some(t) = committed_triple(keys, &f)? {
                 held.charge(HASH_ENTRY_OVERHEAD + size_of::<Vec<u8>>() + t.len())?;
                 shadow.insert(t);
+                super::temporary(
+                    ctx.snapshot.work.as_deref(),
+                    "temporary_shadow",
+                    shadow.len(),
+                );
             }
         }
     }
@@ -403,6 +445,7 @@ fn has_keywords(a: u32, ctx: &mut Ctx<'_>) -> Result<bool> {
         return Ok(false);
     };
     let mut buf = Vec::new();
+    super::work_event(ctx.snapshot.work.as_deref(), "keyword_probe");
     keys.live_keys(
         Index::Avet,
         &keys::attribute_kind_prefix(a, ValueKind::Keyword),
@@ -445,11 +488,11 @@ impl Operator for Scan {
                 }
                 State::Committed(c) => {
                     let Some(keys) = ctx.keys else {
-                        self.state = self.bucket();
+                        self.state = self.bucket(ctx)?;
                         continue;
                     };
                     let Some((index, prefix)) = c.ranges.get(c.next) else {
-                        self.state = self.bucket();
+                        self.state = self.bucket(ctx)?;
                         continue;
                     };
                     self.keys_buf.clear();
@@ -468,6 +511,7 @@ impl Operator for Scan {
                     let valid = valid_at(self.spec.valid, ctx);
                     let mut row = vec![None; self.spec.width];
                     for kf in &self.keys_buf {
+                        ctx.examine("examined_scan")?;
                         if !visible(valid, kf.vf, kf.vt)
                             || c.shadow.as_ref().is_some_and(|s| {
                                 !s.is_empty()
@@ -569,6 +613,7 @@ fn push_facts(spec: &ScanSpec, facts: &[Fact], batch: &mut Batch, ctx: &mut Ctx<
     let valid = valid_at(spec.valid, ctx);
     let mut row = vec![None; spec.width];
     for f in facts {
+        ctx.examine("examined_scan")?;
         if !visible(valid, f.valid_from, f.valid_to)
             || matches!(&spec.v, Term::Const(v) if !v.matches(&f.value))
         {
@@ -642,6 +687,7 @@ fn derived(
             d.at = 0;
             continue;
         };
+        ctx.examine("examined_derived")?;
         d.at += 1;
         let (Some(r), Some(iid)) = (rels.row(rel, pos), rels.iid(rel)) else {
             continue;
@@ -654,6 +700,9 @@ fn derived(
             (Term::Const(c), None) => cell_matches(c, &r[1], ctx)?,
             _ => true,
         };
+        if !keeps {
+            super::work_event(ctx.snapshot.work.as_deref(), "rejected_derived");
+        }
         if keeps
             && fill(&spec.e, &mut row, || Ok(r[0].clone()))?
             && fill(&spec.a, &mut row, || Ok(Cell::Iid(iid)))?
@@ -765,8 +814,14 @@ fn open(
         .snapshot
         .pending_records(range(spec, probe), ctx.bound)?
     {
+        ctx.examine("examined_shadow")?;
         if let Some(t) = committed_triple(keys, &f)? {
             shadow.insert(t);
+            super::temporary(
+                ctx.snapshot.work.as_deref(),
+                "temporary_shadow",
+                shadow.len(),
+            );
         }
     }
     Ok(State::Committed(Committed {

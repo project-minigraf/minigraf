@@ -15,7 +15,7 @@ mod filter;
 mod ids;
 mod join;
 mod limit;
-mod meter;
+pub(crate) mod meter;
 mod order;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod order_tests;
@@ -68,6 +68,35 @@ pub(crate) fn path_event(name: &'static str) {
     let _ = name;
 }
 
+#[inline]
+pub(crate) fn work_event(work: Option<&crate::query::work::Work>, name: &'static str) {
+    #[cfg(any(test, feature = "test-hooks"))]
+    if work.is_some() {
+        path_event(name);
+    }
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    let _ = (work, name);
+}
+
+#[inline]
+pub(crate) fn temporary(
+    work: Option<&crate::query::work::Work>,
+    name: &'static str,
+    entries: usize,
+) {
+    #[cfg(any(test, feature = "test-hooks"))]
+    PATH_EVENTS.with(|m| {
+        if work.is_none() {
+            return;
+        }
+        let mut m = m.borrow_mut();
+        let peak = m.entry(name).or_default();
+        *peak = (*peak).max(entries as u64);
+    });
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    let _ = (work, name, entries);
+}
+
 /// Return and reset this thread's event counts (#863).
 #[cfg(any(test, feature = "test-hooks"))]
 pub(crate) fn take_path_events() -> std::collections::BTreeMap<&'static str, u64> {
@@ -96,6 +125,15 @@ pub(crate) struct Ctx<'a> {
     derived: Option<&'a relation::Relations>,
     /// The versions the query's `:as-of` keeps (#551).
     bound: &'a TxBound,
+}
+
+impl Ctx<'_> {
+    #[inline]
+    fn examine(&self, kind: &'static str) -> Result<()> {
+        crate::query::work::charge(self.snapshot.work.as_deref())?;
+        work_event(self.snapshot.work.as_deref(), kind);
+        Ok(())
+    }
 }
 
 /// What one operator has done (spec §6.3): rows it read or received, rows
@@ -147,9 +185,6 @@ pub(crate) struct Stream {
     /// user function runs, and a function registered later is not seen.
     functions: Arc<FunctionRegistry>,
     root: Box<dyn Operator>,
-    /// The bytes the query's holders count (#549); each holder keeps its
-    /// own reference, so the stream keeps one for tests only.
-    #[cfg(any(test, feature = "test-hooks"))]
     meter: Arc<Meter>,
     /// The column of each `:find` element in the root's rows.
     find: Vec<usize>,
@@ -204,6 +239,9 @@ pub(crate) fn open(
     let meter = Meter::new(memory_limit);
     let bound = resolve(&snapshot, plan.as_of, &meter)?;
     order::resolve(&snapshot, keys, &functions, &mut plan);
+    if let Some(work) = &snapshot.work {
+        work.check()?;
+    }
     let ids = IdSpace::new(keys, &meter);
     Ok(stream(snapshot, ids, plan, functions, None, meter, bound))
 }
@@ -261,6 +299,8 @@ pub(crate) fn open_rules(
         }
         let mut rels = relation::Relations::new(iids, &meter);
         for (e, a, v) in seeds {
+            crate::query::work::charge(snapshot.work.as_deref())?;
+            work_event(snapshot.work.as_deref(), "examined_magic_seed");
             if let Some(&rel) = plan.evaluated.by_attr.get(a) {
                 let row = [
                     cell::Cell::Eid(ids.eid(keys, e)?),
@@ -316,7 +356,6 @@ fn stream(
         ids,
         functions,
         root,
-        #[cfg(any(test, feature = "test-hooks"))]
         meter,
         find,
         vars,
@@ -390,7 +429,7 @@ pub(crate) fn build(
 
 impl Stream {
     /// A stream of `root`'s batches, projecting slot 0 as `?x`.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn for_test(snapshot: Snapshot, root: Box<dyn Operator>) -> Self {
         let meter = Meter::unlimited();
         let bound_held = meter::Held::new(&meter, "AsOf");
@@ -471,14 +510,13 @@ impl Stream {
     }
 
     /// The query's meter.
-    #[cfg(test)]
     pub(crate) fn meter(&self) -> &Arc<Meter> {
         &self.meter
     }
 
     /// The most bytes the query's holders counted at once, in total or for
     /// one tracked op (`Window`, `Aggregate`, `IdSpace`) (#863).
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(all(test, not(target_arch = "wasm32")), feature = "test-hooks"))]
     pub(crate) fn memory_peak(&self, op: Option<&str>) -> usize {
         match op {
             Some(op) => self.meter.peak_for(op),

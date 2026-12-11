@@ -370,6 +370,13 @@ impl Default for LegacyHeaderV7 {
 /// query layer uses; results are in index order (eid, then iid), not insertion
 /// order.
 pub trait CommittedReader: Send + Sync {
+    fn with_work(&self, _work: Arc<crate::query::work::Work>) -> Result<Arc<dyn CommittedReader>> {
+        Err(crate::error::err_coded!(
+            crate::error::ErrorCode::Int049,
+            "reader cannot bound discovery"
+        ))
+    }
+
     /// Visit at most `max` raw scalar-ref versions for `target`. Returns
     /// whether the range ended. No net-assert buffering or value lookahead.
     #[doc(hidden)]

@@ -175,6 +175,10 @@ pub(crate) enum ErrorCode {
     Prs123,
     Prs124,
     Prs125,
+    Prs126,
+    Prs127,
+    Prs128,
+    Prs129,
     Qry001,
     Qry002,
     Qry003,
@@ -190,6 +194,11 @@ pub(crate) enum ErrorCode {
     Qry013,
     Qry014,
     Qry015,
+    Qry016,
+    Qry017,
+    Qry018,
+    Qry019,
+    Qry020,
     Int000,
     Stg001,
     Stg002,
@@ -282,6 +291,8 @@ pub(crate) enum ErrorCode {
     Api025,
     Api026,
     Api027,
+    Api028,
+    Api029,
     Int001,
     Int002,
     Int003,
@@ -1102,6 +1113,30 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCategory::Parser,
     ),
     (
+        ErrorCode::Prs126,
+        "PRS-126",
+        "update requires one vector of supported sections and correctly typed values",
+        ErrorCategory::Parser,
+    ),
+    (
+        ErrorCode::Prs127,
+        "PRS-127",
+        "invalid update sections: {}",
+        ErrorCategory::Parser,
+    ),
+    (
+        ErrorCode::Prs128,
+        "PRS-128",
+        "update templates must be vectors of exactly [E A V], without valid-time maps",
+        ErrorCategory::Parser,
+    ),
+    (
+        ErrorCode::Prs129,
+        "PRS-129",
+        "update template variable {} is not bound by :where",
+        ErrorCategory::Parser,
+    ),
+    (
         ErrorCode::Qry001,
         "QRY-001",
         "Invalid entity: {}",
@@ -1189,6 +1224,36 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCode::Qry015,
         "QRY-015",
         "collect-set over {} found a set value; bind a set-valued attribute with a pattern instead",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry016,
+        "QRY-016",
+        "update :max-work budget exhausted",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry017,
+        "QRY-017",
+        "update write budget exhausted",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry018,
+        "QRY-018",
+        "update asserts and retracts the same fact",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry019,
+        "QRY-019",
+        "update cannot call user-defined functions",
+        ErrorCategory::Query,
+    ),
+    (
+        ErrorCode::Qry020,
+        "QRY-020",
+        "invalid update template: {}",
         ErrorCategory::Query,
     ),
     (
@@ -1690,6 +1755,18 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCategory::Api,
     ),
     (
+        ErrorCode::Api028,
+        "API-028",
+        "update is not supported by this execution entry point",
+        ErrorCategory::Api,
+    ),
+    (
+        ErrorCode::Api029,
+        "API-029",
+        "execute_with accepts only query or update",
+        ErrorCategory::Api,
+    ),
+    (
         ErrorCode::Int001,
         "INT-001",
         "a write transaction is already in progress on this thread; use tx.execute() instead",
@@ -2130,6 +2207,12 @@ impl fmt::Debug for CodedError {
 
 impl std::error::Error for CodedError {}
 
+#[cold]
+#[inline(never)]
+pub(crate) fn coded_error(code: ErrorCode, args: &[&dyn fmt::Display]) -> anyhow::Error {
+    anyhow::Error::new(CodedError::new(code, args))
+}
+
 /// Return early with a coded, `anyhow`-compatible error.
 ///
 /// `bail_coded!(ErrorCode::Prs001)` for a static message, or
@@ -2137,13 +2220,13 @@ impl std::error::Error for CodedError {}
 /// placeholders positionally. A drop-in replacement for `anyhow::bail!`.
 macro_rules! bail_coded {
     ($code:expr $(,)?) => {
-        return Err(::anyhow::Error::new($crate::error::CodedError::new($code, &[])))
+        return Err($crate::error::coded_error($code, &[]))
     };
     ($code:expr, $($arg:expr),+ $(,)?) => {
-        return Err(::anyhow::Error::new($crate::error::CodedError::new(
+        return Err($crate::error::coded_error(
             $code,
             &[$(&$arg as &dyn ::std::fmt::Display),+],
-        )))
+        ))
     };
 }
 
@@ -2153,13 +2236,13 @@ macro_rules! bail_coded {
 /// `.ok_or_else(|| err_coded!(ErrorCode::Api009))`.
 macro_rules! err_coded {
     ($code:expr $(,)?) => {
-        ::anyhow::Error::new($crate::error::CodedError::new($code, &[]))
+        $crate::error::coded_error($code, &[])
     };
     ($code:expr, $($arg:expr),+ $(,)?) => {
-        ::anyhow::Error::new($crate::error::CodedError::new(
+        $crate::error::coded_error(
             $code,
             &[$(&$arg as &dyn ::std::fmt::Display),+],
-        ))
+        )
     };
 }
 
@@ -2430,6 +2513,10 @@ mod tests {
                 | ErrorCode::Prs123
                 | ErrorCode::Prs124
                 | ErrorCode::Prs125
+                | ErrorCode::Prs126
+                | ErrorCode::Prs127
+                | ErrorCode::Prs128
+                | ErrorCode::Prs129
                 | ErrorCode::Qry001
                 | ErrorCode::Qry002
                 | ErrorCode::Qry003
@@ -2445,6 +2532,11 @@ mod tests {
                 | ErrorCode::Qry013
                 | ErrorCode::Qry014
                 | ErrorCode::Qry015
+                | ErrorCode::Qry016
+                | ErrorCode::Qry017
+                | ErrorCode::Qry018
+                | ErrorCode::Qry019
+                | ErrorCode::Qry020
                 | ErrorCode::Stg001
                 | ErrorCode::Stg002
                 | ErrorCode::Stg003
@@ -2527,6 +2619,8 @@ mod tests {
                 | ErrorCode::Api025
                 | ErrorCode::Api026
                 | ErrorCode::Api027
+                | ErrorCode::Api028
+                | ErrorCode::Api029
                 | ErrorCode::Int001
                 | ErrorCode::Int002
                 | ErrorCode::Int003
@@ -2713,6 +2807,10 @@ mod tests {
             ErrorCode::Prs123,
             ErrorCode::Prs124,
             ErrorCode::Prs125,
+            ErrorCode::Prs126,
+            ErrorCode::Prs127,
+            ErrorCode::Prs128,
+            ErrorCode::Prs129,
             ErrorCode::Qry001,
             ErrorCode::Qry002,
             ErrorCode::Qry003,
@@ -2728,6 +2826,11 @@ mod tests {
             ErrorCode::Qry013,
             ErrorCode::Qry014,
             ErrorCode::Qry015,
+            ErrorCode::Qry016,
+            ErrorCode::Qry017,
+            ErrorCode::Qry018,
+            ErrorCode::Qry019,
+            ErrorCode::Qry020,
             ErrorCode::Stg001,
             ErrorCode::Stg002,
             ErrorCode::Stg003,
@@ -2810,6 +2913,8 @@ mod tests {
             ErrorCode::Api025,
             ErrorCode::Api026,
             ErrorCode::Api027,
+            ErrorCode::Api028,
+            ErrorCode::Api029,
             ErrorCode::Int001,
             ErrorCode::Int002,
             ErrorCode::Int003,

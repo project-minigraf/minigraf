@@ -9,7 +9,7 @@
 //! engine's `HashJoin` build side. Tests turn it off per thread to check that
 //! no answer depends on the plan (#596).
 
-use crate::query::datalog::types::{AttributeSpec, EdnValue, Expr, Pattern, WhereClause};
+use crate::query::datalog::types::{AttributeSpec, EdnValue, Expr, Pattern, UnaryOp, WhereClause};
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
@@ -298,6 +298,32 @@ pub(crate) fn plan_after(
     seeded: &std::collections::HashSet<String>,
 ) -> (Vec<(WhereClause, Option<IndexHint>)>, Vec<WhereClause>) {
     plan_ordered(clauses, seeded, true)
+}
+
+fn type_predicate_vars(expr: &Expr) -> Vec<String> {
+    match expr {
+        Expr::UnaryOp(UnaryOp::RefQ | UnaryOp::KeywordQ, arg) => expr_vars(arg),
+        Expr::UnaryOp(_, arg) => type_predicate_vars(arg),
+        Expr::BinOp(_, left, right) => {
+            let mut vars = type_predicate_vars(left);
+            vars.extend(type_predicate_vars(right));
+            vars
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) fn observes_types(clauses: &[WhereClause], variable: &impl Fn(&str) -> bool) -> bool {
+    clauses.iter().any(|clause| match clause {
+        WhereClause::Expr { expr, .. } => type_predicate_vars(expr).iter().any(|v| variable(v)),
+        WhereClause::Not(body) | WhereClause::NotJoin { clauses: body, .. } => {
+            observes_types(body, variable)
+        }
+        WhereClause::Or(branches) | WhereClause::OrJoin { branches, .. } => {
+            branches.iter().any(|b| observes_types(b, variable))
+        }
+        _ => false,
+    })
 }
 
 fn plan_ordered(

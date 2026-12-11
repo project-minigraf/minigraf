@@ -2,6 +2,22 @@
 
 ## Coverage Summary
 
+**#944 bounded derived writes: 2,280 native default tests** (2,257 passed,
+23 ignored, 0 failed). The undocumented preview uses lazy staged read catch-up. `transaction_execute_with_example` is an integration test; both
+transaction binding methods are hidden from rustdoc. Tests cover uncharged
+first-read catch-up with a zero work cap, suffix-only continuation, repeated
+reads without catch-up, retained concurrent snapshot prefixes, rollback cache reset, and unchanged
+incoming-reference reads. Four additional storage unit tests cover captured-prefix
+ranges and indexed scans, work-budget failures, out-of-prefix lookups, and
+timestamp bounds when staged time moves backwards. Storage branch coverage is
+**92.07%** (151/164), up from 88.10% (148/168), with the 91% floor unchanged;
+all per-module gates pass. Three redundant scan-exit checks were removed because
+the input iterators already enforce the same boundaries.
+#944 adds one browser test (`update_entry_points_reject`) to each configuration,
+bringing the totals to **105 main-thread / 138 dedicated-worker** tests.
+See the [acceptance mapping, commands, measurements and limitations](testing/944-derived-writes.md).
+Earlier inventories below are tied to their named issues and revisions.
+
 **#925 browser incoming references** adds eight `wasm_bindgen_test` cases:
 six in `src/browser/incoming_tests.rs` (generated-JS budget/type boundaries,
 in-memory lifecycle, IndexedDB/OPFS reopen and lifecycle, failed-flush reads,
@@ -919,3 +935,36 @@ python3 scripts/coverage_gates.py coverage-thresholds.toml coverage.json
 - `coverage-thresholds.toml` holds the whole-crate and per-file line and branch floors, and lists the paths left uncovered on purpose (#396).
 - The floors are measured with the nightly and cargo-llvm-cov version pinned in `.github/workflows/coverage-gates.yml`, the only coverage workflow; it also uploads the report to Codecov.
 - Delete `target/llvm-cov-target` after changing the toolchain or cargo-llvm-cov version: stale binaries from an older build are merged into the report and skew it.
+
+### Derived-write work accounting (#944)
+
+The transaction API example runs in `tests/update_test.rs`; native test counts
+and command results, including feature-gated checks, are recorded in the
+[verification report](testing/944-derived-writes.md).
+
+- `src/db/update_tests.rs`: `update_work_budget_paths` checks committed, pending,
+  WAL-recovered, staged and working-tree discovery with independent examination
+  counts. `update_rejected_candidates_and_template_attempts` covers derived-row
+  rejection, cached residual rejection and duplicate templates.
+  `update_stored_relation_candidates` checks stored-relation insertion.
+- `update_history_run_bounded`, `update_committed_history_and_live_group_bounded`
+  and `update_value_probe_setup_bounded` check temporary cardinalities and early
+  stops, including all insufficient caps on the mixed-layer value-probe fixture.
+  `update_setup_probes_are_bounded` checks cost, order and dictionary probes.
+- `update_limit_boundaries` checks B/B−1, zero and `i64::MAX`; the internal
+  `work_counter_boundaries` checks `usize::MAX` arithmetic. Existing write/memory
+  budget and atomicity tests remain applicable.
+- `update_staged_catch_up_is_lazy_and_uncharged` counts each newly indexed source
+  record with a zero work cap, resumes only over new facts, and checks zero
+  catch-up on repeats. `update_unrelated_staged_catch_up_does_not_consume_work`
+  checks the first update after 100,000 unrelated staged facts against absent
+  and committed unrelated data, with identical charged work.
+  `staged_reads_incremental` covers 100,000 unrelated facts and a later two-fact suffix. `staged_snapshot_keeps_its_prefix_and_defaults`
+  includes a concurrent retained reader.
+- `ordinary_queries_do_not_touch_work_counter` checks that ordinary staged and
+  recursive reads perform no counter access. Their snapshots carry `None`, so
+  charging sites bypass counter allocation, atomic reads and atomic writes.
+- `tests/update_plan_test.rs` (`--features test-hooks`):
+  `update_query_parity_across_plans_and_magic_sets` covers all combinations of
+  reordering, hashed/correlated subplans and input-order proofs, with magic-set
+  recursion, and checks B−1 atomicity on each fixture.

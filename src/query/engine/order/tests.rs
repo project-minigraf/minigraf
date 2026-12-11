@@ -153,6 +153,7 @@ fn only_probe_fallbacks_that_stream_the_outer_keep_order() {
     for kind in [
         JoinKind::Probe(0),
         JoinKind::ProbeValue {
+            ref_only: false,
             key: 0,
             build_inner: true,
         },
@@ -167,6 +168,7 @@ fn only_probe_fallbacks_that_stream_the_outer_keep_order() {
         JoinKind::Hash { build_inner: true },
         JoinKind::Hash { build_inner: false },
         JoinKind::ProbeValue {
+            ref_only: false,
             key: 0,
             build_inner: false,
         },

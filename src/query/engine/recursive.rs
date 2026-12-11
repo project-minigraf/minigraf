@@ -91,6 +91,11 @@ pub(crate) fn evaluate(
                     let (rows, mut held) =
                         heads(run, &rule.predicate, rule.rel, rels, reads, ids, meter)?;
                     for row in rows {
+                        crate::query::work::charge(reads.snapshot.work.as_deref())?;
+                        super::work_event(
+                            reads.snapshot.work.as_deref(),
+                            "examined_recursive_insert",
+                        );
                         // From the candidates to the relation.
                         held.uncharge(head_bytes(&row));
                         if rels.add(rule.rel, row)? {
@@ -143,6 +148,7 @@ fn know_stored(
                 continue;
             };
             for (e, v) in es.iter().zip(vs) {
+                ctx.examine("examined_stored_relation")?;
                 let n = cell_bytes(e) + cell_bytes(v);
                 held.charge(n)?;
                 let refused = growth(stored.capacity(), size_of::<(Cell, Cell)>());
@@ -153,6 +159,11 @@ fn know_stored(
     }
     ids.end_pull();
     for (e, v) in stored {
+        crate::query::work::charge(reads.snapshot.work.as_deref())?;
+        super::work_event(
+            reads.snapshot.work.as_deref(),
+            "examined_stored_relation_insert",
+        );
         rels.know(rel, &[e, v])?;
     }
     Ok(())
@@ -181,6 +192,7 @@ fn heads(
         let mut konst: [Option<Cell>; 2] = [None, None];
         while let Some(batch) = root.next_batch(&mut ctx)? {
             for i in 0..batch.len {
+                ctx.examine("examined_recursive")?;
                 let cell = |slot: usize| batch.cols.get(slot).and_then(|c| c.get(i));
                 let row = [
                     entity(&run.entity, predicate, cell, &mut ctx, &mut konst[0])?,

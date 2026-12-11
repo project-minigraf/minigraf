@@ -1,3 +1,4 @@
+mod staged;
 use crate::error::{ErrorCode, bail_coded, err_coded};
 use crate::graph::types::{
     Attribute, EntityId, Fact, TransactOptions, TxId, VALID_TIME_FOREVER, Value, tx_id_now,
@@ -8,6 +9,8 @@ use crate::storage::TxBound;
 use crate::storage::index::{Indexes, encode_value};
 use crate::storage::pins::{GenerationPin, Pins};
 use anyhow::Result;
+pub(crate) use staged::{StagedIndexes, StagedStore};
+use std::borrow::{Borrow, Cow};
 use std::collections::HashSet;
 use std::sync::Arc;
 // Only this bounded unit-test build uses a controlled scheduler (#760).
@@ -114,6 +117,7 @@ impl PendingStore {
 
     /// A store of `facts`, duplicates skipped: a `WriteTransaction`'s staged
     /// facts for one query (#550 spec §7).
+    #[cfg(test)]
     fn of(facts: Vec<Fact>) -> Self {
         let mut store = PendingStore::empty(facts.len());
         for fact in facts {
@@ -220,6 +224,7 @@ pub(crate) struct FactStorage {
 /// Clones share the pin; the generation is released when the last one drops.
 #[derive(Clone)]
 pub(crate) struct Snapshot {
+    pub(crate) work: Option<Arc<crate::query::work::Work>>,
     pub(crate) committed: Option<Arc<dyn crate::storage::CommittedReader>>,
     /// None for in-memory databases: there are no pages to hold.
     _pin: Option<Arc<GenerationPin>>,
@@ -228,7 +233,7 @@ pub(crate) struct Snapshot {
     /// A `WriteTransaction`'s staged facts, read after the pending facts as
     /// one store with them (#550 spec §7). Their `tx_count`s are above every
     /// pending one.
-    staged: Option<Arc<PendingStore>>,
+    staged: Option<StagedStore>,
     /// Wall-clock time when the snapshot was taken (Unix ms): the "now" of
     /// valid-time reads, so every fact in the snapshot was stamped by then.
     now: i64,
@@ -237,91 +242,182 @@ pub(crate) struct Snapshot {
 /// The pending part of a snapshot: the first `len` facts of the pending store
 /// at positions `0..len`, then the staged facts at `len..`.
 struct PendingView<'a> {
+    work: Option<&'a crate::query::work::Work>,
     p: &'a PendingStore,
     len: usize,
-    staged: Option<&'a PendingStore>,
+    staged: Option<(RwLockReadGuard<'a, PendingStore>, usize)>,
 }
 
 impl<'a> PendingView<'a> {
     fn total(&self) -> usize {
         self.len
-            .saturating_add(self.staged.map_or(0, |s| s.facts.len()))
+            .saturating_add(self.staged.as_ref().map_or(0, |(_, len)| *len))
     }
 
     fn fact(&self, pos: usize) -> Result<Fact> {
+        crate::query::work::charge(self.work)?;
+        crate::query::engine::work_event(self.work, "examined_pending");
         match pos.checked_sub(self.len) {
             None => pending_fact(self.p, pos),
-            Some(i) => match self.staged {
-                Some(s) => pending_fact(s, i),
+            Some(i) => match &self.staged {
+                Some((s, len)) if i < *len => pending_fact(s, i),
+                Some(_) => Err(err_coded!(ErrorCode::Int045, pos)),
                 None => Err(err_coded!(ErrorCode::Int045, pos)),
             },
         }
     }
 
     /// The facts at positions `from..to` (clamped), cloned onto `out`.
-    fn extend(&self, from: usize, to: usize, out: &mut Vec<Fact>) {
+    fn extend(&self, from: usize, to: usize, out: &mut Vec<Fact>) -> Result<()> {
         let to = to.min(self.total());
         let first = self.p.facts.get(from.min(self.len)..to.min(self.len));
         #[cfg(any(test, feature = "test-hooks"))]
         crate::incoming::enumerated_many(first.map_or(0, <[Fact]>::len));
         out.extend_from_slice(first.unwrap_or(&[]));
-        if let Some(s) = self.staged {
+        if let Some((s, len)) = &self.staged {
             let (from, to) = (from.saturating_sub(self.len), to.saturating_sub(self.len));
-            let facts = s.facts.get(from.min(to)..to).unwrap_or(&[]);
-            #[cfg(any(test, feature = "test-hooks"))]
-            crate::incoming::enumerated_many(facts.len());
-            out.extend_from_slice(facts);
+            for pos in from.min(to)..to.min(*len) {
+                out.push(pending_fact(s, pos)?);
+            }
         }
+        Ok(())
     }
 
     /// The EAVT entries from `from` on, of both stores in key order, with
     /// their view positions.
-    fn eavt(
-        &self,
+    fn eavt<'b>(
+        &'b self,
         from: std::ops::Bound<&crate::storage::index::EavtKey>,
-    ) -> impl Iterator<Item = (&'a crate::storage::index::EavtKey, usize)> + use<'a> {
-        let range = (from, std::ops::Bound::Unbounded);
-        let staged = self.staged.map(|s| s.indexes.eavt.range(range));
-        merged(self.len, self.p.indexes.eavt.range(range), staged)
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::EavtKey>, usize)>> + 'b {
+        let staged = self.staged.as_ref().map(|(s, len)| {
+            pending_entries::<true, _>(
+                *len,
+                s.indexes
+                    .eavt
+                    .range((from, std::ops::Bound::Unbounded))
+                    .take_while(move |(k, _)| match scan {
+                        crate::storage::Scan::All => true,
+                        crate::storage::Scan::Entity(e) => k.entity == *e,
+                        crate::storage::Scan::EntityAttribute(e, a) => {
+                            k.entity == *e && k.attribute == a
+                        }
+                        crate::storage::Scan::Attribute(a) => k.attribute == a,
+                    }),
+                self.work,
+            )
+            .map(|r| r.map(|(k, pos)| (k.clone(), pos)))
+        });
+        merged(self.len, self.pending_eavt(from, scan), staged, self.work)
+    }
+
+    #[inline]
+    fn pending_eavt<'b>(
+        &'b self,
+        from: std::ops::Bound<&crate::storage::index::EavtKey>,
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = (&'b crate::storage::index::EavtKey, &'b usize)> + use<'a, 'b> {
+        self.p
+            .indexes
+            .eavt
+            .range((from, std::ops::Bound::Unbounded))
+            .take_while(move |(k, _)| match scan {
+                crate::storage::Scan::All => true,
+                crate::storage::Scan::Entity(e) => k.entity == *e,
+                crate::storage::Scan::EntityAttribute(e, a) => k.entity == *e && k.attribute == a,
+                crate::storage::Scan::Attribute(a) => k.attribute == a,
+            })
     }
 
     /// [`Self::eavt`] for AEVT.
-    fn aevt(
-        &self,
+    fn aevt<'b>(
+        &'b self,
         from: std::ops::Bound<&crate::storage::index::AevtKey>,
-    ) -> impl Iterator<Item = (&'a crate::storage::index::AevtKey, usize)> + use<'a> {
-        let range = (from, std::ops::Bound::Unbounded);
-        let staged = self.staged.map(|s| s.indexes.aevt.range(range));
-        merged(self.len, self.p.indexes.aevt.range(range), staged)
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::AevtKey>, usize)>> + 'b {
+        let staged = self.staged.as_ref().map(|(s, len)| {
+            pending_entries::<true, _>(
+                *len,
+                s.indexes
+                    .aevt
+                    .range((from, std::ops::Bound::Unbounded))
+                    .take_while(move |(k, _)| match scan {
+                        crate::storage::Scan::Attribute(a) => k.attribute == a,
+                        _ => true,
+                    }),
+                self.work,
+            )
+            .map(|r| r.map(|(k, pos)| (k.clone(), pos)))
+        });
+        merged(self.len, self.pending_aevt(from, scan), staged, self.work)
     }
+
+    #[inline]
+    fn pending_aevt<'b>(
+        &'b self,
+        from: std::ops::Bound<&crate::storage::index::AevtKey>,
+        scan: crate::storage::Scan<'b>,
+    ) -> impl Iterator<Item = (&'b crate::storage::index::AevtKey, &'b usize)> + use<'a, 'b> {
+        self.p
+            .indexes
+            .aevt
+            .range((from, std::ops::Bound::Unbounded))
+            .take_while(move |(k, _)| match scan {
+                crate::storage::Scan::Attribute(a) => k.attribute == a,
+                _ => true,
+            })
+    }
+}
+
+fn pending_entries<'a, const COUNTED: bool, K: 'a>(
+    len: usize,
+    pending: impl Iterator<Item = (&'a K, &'a usize)>,
+    work: Option<&'a crate::query::work::Work>,
+) -> impl Iterator<Item = Result<(&'a K, usize)>> {
+    pending
+        .map(move |(k, &pos)| {
+            #[cfg(any(test, feature = "test-hooks"))]
+            crate::incoming::enumerated_many(1);
+            if COUNTED {
+                crate::query::work::charge(work)?;
+                crate::query::engine::work_event(work, "examined_pending_index");
+            }
+            Ok((k, pos))
+        })
+        .filter(move |r| r.as_ref().map_or(true, |(_, pos)| *pos < len))
 }
 
 /// Merge one index of the pending store (positions below `len` only) and of
 /// the staged facts (positions offset by `len`) in key order.
-fn merged<'a, K: Ord + 'a>(
+fn merged<'a, K: Ord + Clone + 'a>(
     len: usize,
     pending: impl Iterator<Item = (&'a K, &'a usize)>,
-    staged: Option<impl Iterator<Item = (&'a K, &'a usize)>>,
-) -> impl Iterator<Item = (&'a K, usize)> {
-    #[cfg(any(test, feature = "test-hooks"))]
-    let pending = pending.inspect(|_| crate::incoming::enumerated_many(1));
-    let mut a = pending
-        .filter(move |&(_, &pos)| pos < len)
-        .map(|(k, &pos)| (k, pos))
+    staged: Option<impl Iterator<Item = Result<(K, usize)>>>,
+    work: Option<&'a crate::query::work::Work>,
+) -> impl Iterator<Item = Result<(Cow<'a, K>, usize)>> {
+    let mut a = pending_entries::<true, _>(len, pending, work)
+        .map(|entry| entry.map(|(k, pos)| (Cow::Borrowed(k), pos)))
         .peekable();
     let mut b = staged
         .into_iter()
         .flatten()
-        .map(move |(k, &pos)| {
+        .map(move |entry| {
+            let (k, pos) = entry?;
             #[cfg(any(test, feature = "test-hooks"))]
             crate::incoming::enumerated_many(1);
-            (k, pos.saturating_add(len))
+            Ok((Cow::Owned(k), pos.saturating_add(len)))
         })
         .peekable();
-    std::iter::from_fn(move || match (a.peek(), b.peek()) {
-        (Some((ka, _)), Some((kb, _))) if kb < ka => b.next(),
-        (Some(_), _) => a.next(),
-        (None, _) => b.next(),
+    std::iter::from_fn(move || {
+        if a.peek().is_some_and(Result::is_err) {
+            return a.next();
+        }
+        match (a.peek(), b.peek()) {
+            (_, Some(Err(_))) => b.next(),
+            (Some(Ok((ka, _))), Some(Ok((kb, _)))) if kb < ka => b.next(),
+            (Some(_), _) => a.next(),
+            (None, _) => b.next(),
+        }
     })
 }
 
@@ -335,10 +431,20 @@ impl std::fmt::Debug for Snapshot {
 }
 
 impl Snapshot {
+    pub(crate) fn set_work(&mut self, work: Option<Arc<crate::query::work::Work>>) -> Result<()> {
+        if let Some(work) = &work
+            && let Some(reader) = &self.committed
+        {
+            self.committed = Some(reader.with_work(work.clone())?);
+        }
+        self.work = work;
+        Ok(())
+    }
+
     /// The number of pending facts in the snapshot, staged ones included.
     pub(crate) fn pending_len(&self) -> usize {
         self.pending_len
-            .saturating_add(self.staged.as_ref().map_or(0, |s| s.facts.len()))
+            .saturating_add(self.staged.as_ref().map_or(0, |s| s.len()))
     }
 
     /// Any pending/staged record of this attribute (and optional entity) in
@@ -365,33 +471,39 @@ impl Snapshot {
         if let Some(e) = entity {
             start.entity = *e;
         }
-        let count = |store: &PendingStore, len: usize, cap: usize| {
+        let count = |store: &PendingStore, len: usize, cap: usize| -> Result<usize> {
             store
                 .indexes
                 .aevt
                 .range(&start..)
+                .inspect(|_| {
+                    #[cfg(any(test, feature = "test-hooks"))]
+                    crate::incoming::enumerated_many(1);
+                })
                 .take_while(|(k, _)| {
                     k.attribute == attribute && entity.is_none_or(|e| k.entity == *e)
                 })
-                .filter(|(_, pos)| **pos < len)
+                .map(|(_, pos)| {
+                    crate::query::work::charge(self.work.as_deref())?;
+                    crate::query::engine::work_event(self.work.as_deref(), "examined_pending_cost");
+                    Ok(*pos < len)
+                })
+                .filter(|r| !matches!(r, Ok(false)))
                 .take(cap)
-                .count()
+                .try_fold(0, |n, r: Result<bool>| r.map(|_| n + 1))
         };
-        let n = count(&pending, self.pending_len, cap);
+        let n = count(&pending, self.pending_len, cap)?;
         Ok(n + self
             .staged
             .as_ref()
-            .map_or(0, |s| count(s, s.facts.len(), cap - n)))
+            .map_or(Ok(0), |s| count(&*s.read()?, s.len, cap - n))?)
     }
 
-    /// This snapshot with `facts` staged after its pending ones (#550 spec
-    /// §7), its `now` raised to the newest of their `tx_id`s.
-    pub(crate) fn with_staged(mut self, facts: Vec<Fact>) -> Self {
-        #[cfg(any(test, feature = "test-hooks"))]
-        crate::incoming::enumerated_many(facts.len());
-        if let Some(newest) = facts.iter().map(|f| f.tx_id.cast_signed()).max() {
-            self.now = self.now.max(newest);
-            self.staged = Some(Arc::new(PendingStore::of(facts)));
+    /// Attach a prefix of the lazily extended staged read cache.
+    pub(crate) fn with_staged(mut self, staged: StagedStore) -> Self {
+        if let Some(now) = staged.now {
+            self.now = self.now.max(now);
+            self.staged = Some(staged);
         }
         self
     }
@@ -410,12 +522,17 @@ impl Snapshot {
         self
     }
 
-    fn view<'a>(&'a self, p: &'a PendingStore) -> PendingView<'a> {
-        PendingView {
+    fn view<'a>(&'a self, p: &'a PendingStore) -> Result<PendingView<'a>> {
+        Ok(PendingView {
+            work: self.work.as_deref(),
             p,
             len: self.pending_len.min(p.facts.len()),
-            staged: self.staged.as_deref(),
-        }
+            staged: self
+                .staged
+                .as_ref()
+                .map(|s| s.read().map(|p| (p, s.len)))
+                .transpose()?,
+        })
     }
 
     /// The versions `:as-of t` keeps in this snapshot (#551 plan, decision
@@ -434,14 +551,19 @@ impl Snapshot {
                 None => None,
             };
         let p = self.read_pending()?;
-        let len = self.view(&p).len;
+        let len = self.view(&p)?.len;
         let pending = p.facts.get(..len).unwrap_or(&[]);
-        let staged = self.staged.as_deref();
+        let staged = self.staged.as_ref().map(|s| s.read()).transpose()?;
         let parts = [
             (pending, len <= p.first_irregular),
-            match staged {
-                Some(s) => (s.facts.as_slice(), s.first_irregular == usize::MAX),
-                None => (&[][..], true),
+            match (&staged, &self.staged) {
+                (Some(s), Some(prefix)) => (
+                    s.facts
+                        .get(..prefix.len)
+                        .ok_or_else(|| err_coded!(ErrorCode::Int045, prefix.len))?,
+                    true,
+                ),
+                _ => (&[][..], true),
             },
         ];
         let (mut monotonic, mut last) = match keys {
@@ -517,8 +639,7 @@ impl Snapshot {
     /// no intermediate vector: the pending store can hold millions of facts.
     fn extend_with_pending(&self, from: usize, to: usize, facts: &mut Vec<Fact>) -> Result<()> {
         let p = self.read_pending()?;
-        self.view(&p).extend(from, to, facts);
-        Ok(())
+        self.view(&p)?.extend(from, to, facts)
     }
 
     /// Every record of the snapshot (assertions and retractions): committed
@@ -555,7 +676,7 @@ impl Snapshot {
         as_of: Option<u64>,
     ) -> Result<Vec<Fact>> {
         let p = self.read_pending()?;
-        let view = self.view(&p);
+        let view = self.view(&p)?;
         let mut facts = Vec::new();
         let bound = TxBound::of(as_of);
         for &scan in scans {
@@ -584,9 +705,12 @@ impl Snapshot {
         scan: crate::storage::Scan<'_>,
         bound: &TxBound,
     ) -> Result<Vec<Fact>> {
+        if self.pending_len() == 0 {
+            return Ok(Vec::new());
+        }
         let p = self.read_pending()?;
         let mut facts = Vec::new();
-        pending_facts_of_scan(&self.view(&p), scan, bound, &mut facts)?;
+        pending_facts_of_scan(&self.view(&p)?, scan, bound, &mut facts)?;
         Ok(facts)
     }
 
@@ -610,8 +734,12 @@ impl Snapshot {
         use crate::storage::Scan;
         use crate::storage::index::{AevtKey, EavtKey};
         use std::ops::Bound::{Excluded, Included};
+        if self.pending_len() == 0 {
+            *resume = None;
+            return Ok(false);
+        }
         let p = self.read_pending()?;
-        let view = self.view(&p);
+        let view = self.view(&p)?;
         let walk = RunWalk {
             view: &view,
             bound,
@@ -623,13 +751,15 @@ impl Snapshot {
                     Some(PendingResume::Aevt(k)) => Excluded(k),
                     _ => Included(AevtKey::attribute_start(attribute)),
                 };
-                walk.run(
-                    view.aevt(from.as_ref()),
-                    |k| k.attribute == attribute,
-                    |k| (&k.entity, k.attribute.as_str()),
-                    out,
-                )?
-                .map(PendingResume::Aevt)
+                fn run_of(k: &AevtKey) -> (&EntityId, &str) {
+                    (&k.entity, k.attribute.as_str())
+                }
+                let stopped = if view.staged.is_none() {
+                    walk.pending(view.pending_aevt(from.as_ref(), scan), run_of, out)?
+                } else {
+                    walk.run::<true, _, _>(&mut view.aevt(from.as_ref(), scan), run_of, out)?
+                };
+                stopped.map(PendingResume::Aevt)
             }
             Scan::All | Scan::Entity(_) | Scan::EntityAttribute(..) => {
                 let start = match scan {
@@ -641,17 +771,15 @@ impl Snapshot {
                     Some(PendingResume::Eavt(k)) => Excluded(k),
                     _ => Included(start),
                 };
-                walk.run(
-                    view.eavt(from.as_ref()),
-                    |k| match scan {
-                        Scan::Entity(e) => k.entity == *e,
-                        Scan::EntityAttribute(e, a) => k.entity == *e && k.attribute == a,
-                        _ => true,
-                    },
-                    |k| (&k.entity, k.attribute.as_str()),
-                    out,
-                )?
-                .map(PendingResume::Eavt)
+                fn run_of(k: &EavtKey) -> (&EntityId, &str) {
+                    (&k.entity, k.attribute.as_str())
+                }
+                let stopped = if view.staged.is_none() {
+                    walk.pending(view.pending_eavt(from.as_ref(), scan), run_of, out)?
+                } else {
+                    walk.run::<true, _, _>(&mut view.eavt(from.as_ref(), scan), run_of, out)?
+                };
+                stopped.map(PendingResume::Eavt)
             }
         };
         let more = stopped.is_some();
@@ -668,38 +796,66 @@ struct RunWalk<'a> {
 }
 
 impl<'a> RunWalk<'a> {
-    /// Walk `entries` while `in_range`, deciding each `(entity, attribute)` run
-    /// (`run_of`) with [`net_asserted_facts`]. Returns the last key of the
-    /// last run when it stopped early, `None` when the range is done.
-    fn run<K: Clone + 'a>(
+    fn pending<K: Clone + 'a>(
         &self,
-        entries: impl Iterator<Item = (&'a K, usize)>,
-        in_range: impl Fn(&K) -> bool,
+        entries: impl Iterator<Item = (&'a K, &'a usize)>,
         run_of: impl Fn(&K) -> (&EntityId, &str),
         out: &mut Vec<Fact>,
     ) -> Result<Option<K>> {
+        if self.view.work.is_some() {
+            self.run::<true, _, _>(
+                &mut pending_entries::<true, _>(self.view.len, entries, self.view.work)
+                    .map(|entry| entry.map(|(k, pos)| (Cow::Borrowed(k), pos))),
+                run_of,
+                out,
+            )
+        } else {
+            self.run::<false, _, _>(
+                &mut pending_entries::<false, _>(self.view.len, entries, None),
+                run_of,
+                out,
+            )
+        }
+    }
+
+    /// Walk the range's `entries`, deciding each `(entity, attribute)` run
+    /// (`run_of`) with [`net_asserted_facts`]. Returns the last key of the
+    /// last run when it stopped early, `None` when the range is done.
+    #[inline(never)]
+    fn run<const COUNTED: bool, K: Clone + 'a, E: Borrow<K> + Clone>(
+        &self,
+        entries: &mut dyn Iterator<Item = Result<(E, usize)>>,
+        run_of: impl Fn(&K) -> (&EntityId, &str),
+        out: &mut Vec<Fact>,
+    ) -> Result<Option<K>> {
+        debug_assert!(COUNTED || (self.view.staged.is_none() && self.view.work.is_none()));
         let mut run: Vec<Fact> = Vec::new();
-        let mut first: Option<&K> = None;
-        let mut last: Option<&K> = None;
+        let mut first: Option<E> = None;
+        let mut last: Option<E> = None;
         let mut emitted = 0usize;
-        for (k, pos) in entries {
-            if !in_range(k) {
-                break;
-            }
-            if let (Some(f), Some(l)) = (first, last)
-                && run_of(f) != run_of(k)
+        for entry in entries {
+            let (k, pos) = entry?;
+            if let (Some(f), Some(l)) = (first.as_ref(), last.as_ref())
+                && run_of(f.borrow()) != run_of(k.borrow())
             {
                 emitted += flush_run(&mut run, out);
                 if emitted >= self.max {
-                    return Ok(Some(l.clone()));
+                    return Ok(Some(l.borrow().clone()));
                 }
                 first = None;
             }
-            first.get_or_insert(k);
+            first.get_or_insert_with(|| k.clone());
             last = Some(k);
-            let f = self.view.fact(pos)?;
+            let f = if COUNTED {
+                self.view.fact(pos)?
+            } else {
+                pending_fact(self.view.p, pos)?
+            };
             if self.bound.keeps_fact(&f) {
                 run.push(f);
+                if COUNTED {
+                    crate::query::engine::temporary(self.view.work, "temporary_history", run.len());
+                }
             }
         }
         flush_run(&mut run, out);
@@ -1005,6 +1161,7 @@ impl FactStorage {
             (p.facts.len(), tx_id_now().cast_signed())
         };
         Ok(Snapshot {
+            work: None,
             committed: d.committed.clone(),
             _pin: d
                 .committed
@@ -1147,6 +1304,13 @@ pub(crate) fn filter_facts_as_of(facts: Vec<Fact>, as_of: &AsOf) -> Vec<Fact> {
 pub(crate) fn net_asserted_facts(facts: Vec<Fact>) -> Vec<Fact> {
     use std::collections::{HashMap, HashSet};
 
+    if facts.len() <= 1 {
+        return facts
+            .into_iter()
+            .filter(|f| f.asserted && f.tx_count > 0)
+            .collect();
+    }
+
     type EavKey<'a> = (&'a EntityId, &'a str, &'a [u8]);
     type WindowKey<'a> = (&'a EntityId, &'a str, &'a [u8], i64, i64);
 
@@ -1249,7 +1413,8 @@ pub(crate) fn net_asserted_facts(facts: Vec<Fact>) -> Vec<Fact> {
 /// before anything is written. Identical repeats are allowed.
 pub(crate) fn check_one_window_per_triple(facts: &[Fact]) -> Result<()> {
     use std::collections::HashMap;
-    let mut windows: HashMap<(&EntityId, &str, Vec<u8>), (i64, i64)> = HashMap::new();
+    let mut windows: HashMap<(&EntityId, &str, Vec<u8>), (i64, i64)> =
+        HashMap::with_capacity(facts.iter().filter(|f| f.asserted).count());
     for fact in facts.iter().filter(|f| f.asserted) {
         let window = (fact.valid_from, fact.valid_to);
         let key = (
@@ -1298,7 +1463,7 @@ fn pending_fact(p: &PendingStore, pos: usize) -> Result<Fact> {
 
 impl FactStorage {
     /// [`Snapshot::live_facts_of_scans`] for one scan of a new snapshot (tests).
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn get_live_facts(
         &self,
         scan: crate::storage::Scan<'_>,
@@ -1323,6 +1488,7 @@ fn pending_facts_of_scan(
         let f = view.fact(pos)?;
         if bound.keeps_fact(&f) {
             facts.push(f);
+            crate::query::engine::temporary(view.work, "temporary_records", facts.len());
         }
         Ok(())
     };
@@ -1333,27 +1499,21 @@ fn pending_facts_of_scan(
             }
         }
         Scan::Entity(entity) => {
-            for (key, pos) in view.eavt(Included(&EavtKey::entity_start(*entity))) {
-                if key.entity != *entity {
-                    break;
-                }
+            for entry in view.eavt(Included(&EavtKey::entity_start(*entity)), scan) {
+                let (_, pos) = entry?;
                 push(pos)?;
             }
         }
         Scan::EntityAttribute(entity, attribute) => {
             let start = EavtKey::entity_attribute_start(*entity, attribute);
-            for (key, pos) in view.eavt(Included(&start)) {
-                if key.entity != *entity || key.attribute != attribute {
-                    break;
-                }
+            for entry in view.eavt(Included(&start), scan) {
+                let (_, pos) = entry?;
                 push(pos)?;
             }
         }
         Scan::Attribute(attribute) => {
-            for (key, pos) in view.aevt(Included(&AevtKey::attribute_start(attribute))) {
-                if key.attribute != attribute {
-                    break;
-                }
+            for entry in view.aevt(Included(&AevtKey::attribute_start(attribute)), scan) {
+                let (_, pos) = entry?;
                 push(pos)?;
             }
         }
@@ -1509,22 +1669,12 @@ mod tests {
             1,
         )];
         let storage = FactStorage::new();
-        let snapshot = storage.snapshot().unwrap().with_staged(facts);
-        let staged = snapshot.staged.as_ref().unwrap();
-        let mut lookup = crate::incoming::Lookup::new(crate::IncomingRefLimits::new(10, 10));
-        assert!(staged.incoming.visit(target, &staged.facts, &mut lookup));
-        assert_eq!(
-            lookup.remaining(),
-            10,
-            "query-only stores need no target index"
-        );
-        assert_eq!(
-            snapshot
-                .pending_records(crate::storage::Scan::All, &TxBound::All)
-                .unwrap()
-                .len(),
-            1
-        );
+        let snapshot = storage
+            .snapshot()
+            .unwrap()
+            .with_staged(StagedStore::of(facts));
+        assert_eq!(snapshot.pending_len(), 1);
+        assert_eq!(snapshot.pending_attribute_count(":a", None, 10).unwrap(), 1);
     }
 
     #[test]
@@ -2494,15 +2644,213 @@ mod tests {
             snap.pending_attribute_count(":absent", None, 10).unwrap(),
             0
         );
-        let snap = snap.with_staged(vec![
+        let snap = snap.with_staged(StagedStore::of(vec![
             Fact::new(e, ":a".into(), Value::Integer(4), 3),
             Fact::new(e, ":ab".into(), Value::Integer(5), 3),
-        ]);
+        ]));
         for (cap, expected) in [(0, 0), (1, 1), (2, 2), (10, 2)] {
             assert_eq!(
                 snap.pending_attribute_count(":a", None, cap).unwrap(),
                 expected
             );
+        }
+    }
+
+    #[test]
+    fn staged_snapshot_scans_and_ranges_keep_the_captured_prefix() {
+        use crate::storage::Scan;
+
+        let storage = FactStorage::new();
+        let (e, other) = (EntityId::from_u128(1), EntityId::from_u128(2));
+        let a = make_assert(e, ":a", Value::Integer(1), 1, 0, VALID_TIME_FOREVER);
+        let b = make_assert(e, ":b", Value::Integer(2), 1, 0, VALID_TIME_FOREVER);
+        storage.load_facts(vec![a.clone(), b.clone()]).unwrap();
+        let c = make_assert(e, ":a", Value::Integer(3), 2, 0, VALID_TIME_FOREVER);
+        let d = make_assert(other, ":a", Value::Integer(4), 2, 0, VALID_TIME_FOREVER);
+        let mut staged = vec![c.clone(), d.clone()];
+        let mut indexes = StagedIndexes::default();
+        let snap = storage
+            .snapshot()
+            .unwrap()
+            .with_staged(indexes.snapshot(&staged, None).unwrap());
+        storage.load_fact(fact_at(9, 3, 3)).unwrap();
+        staged.push(make_retract(e, ":a", Value::Integer(3), 3));
+        indexes.snapshot(&staged, None).unwrap();
+
+        for (from, to, expected) in [
+            (
+                0,
+                usize::MAX,
+                vec![a.clone(), b.clone(), c.clone(), d.clone()],
+            ),
+            (1, 3, vec![b.clone(), c.clone()]),
+            (2, 4, vec![c.clone(), d.clone()]),
+            (3, usize::MAX, vec![d.clone()]),
+            (4, usize::MAX, vec![]),
+            (3, 1, vec![]),
+        ] {
+            assert_eq!(snap.pending_range(from, to).unwrap(), expected);
+        }
+        for (scan, expected) in [
+            (Scan::All, vec![a.clone(), b.clone(), c.clone(), d.clone()]),
+            (Scan::Entity(&e), vec![a.clone(), b.clone(), c.clone()]),
+            (Scan::EntityAttribute(&e, ":a"), vec![a.clone(), c.clone()]),
+            (Scan::Attribute(":a"), vec![a, c, d]),
+            (Scan::EntityAttribute(&other, ":b"), vec![]),
+            (Scan::Attribute(":absent"), vec![]),
+        ] {
+            let mut records = snap.pending_records(scan, &TxBound::All).unwrap();
+            let mut expected = expected;
+            records.sort_by_key(|f| encode_value(&f.value));
+            expected.sort_by_key(|f| encode_value(&f.value));
+            assert_eq!(records, expected);
+            let mut resume = None;
+            let mut live = Vec::new();
+            while snap
+                .pending_live(scan, &TxBound::All, &mut resume, 1, &mut live)
+                .unwrap()
+            {}
+            live.sort_by_key(|f| encode_value(&f.value));
+            assert_eq!(live, expected);
+            assert!(resume.is_none());
+        }
+    }
+
+    #[test]
+    fn pending_and_staged_reads_propagate_work_exhaustion() {
+        use crate::query::work::Work;
+        use crate::storage::Scan;
+
+        let f = fact_at(0, 1, 100);
+        for staged in [false, true] {
+            let storage = FactStorage::new();
+            let snap = if staged {
+                storage
+                    .snapshot()
+                    .unwrap()
+                    .with_staged(StagedStore::of(vec![f.clone()]))
+            } else {
+                storage.load_fact(f.clone()).unwrap();
+                storage.snapshot().unwrap()
+            };
+            for scan in [
+                Scan::All,
+                Scan::Entity(&f.entity),
+                Scan::EntityAttribute(&f.entity, &f.attribute),
+                Scan::Attribute(&f.attribute),
+            ] {
+                for cap in [0, 1] {
+                    let mut metered = snap.clone();
+                    metered.set_work(Some(Arc::new(Work::new(cap)))).unwrap();
+                    let mut resume = None;
+                    let mut out = Vec::new();
+                    let err = metered
+                        .pending_live(scan, &TxBound::All, &mut resume, 1, &mut out)
+                        .unwrap_err();
+                    assert_eq!(crate::MinigrafError::from(err).code(), "QRY-016");
+                    assert_eq!(out, Vec::<Fact>::new());
+                }
+                let mut metered = snap.clone();
+                metered.set_work(Some(Arc::new(Work::new(0)))).unwrap();
+                let err = metered.pending_records(scan, &TxBound::All).unwrap_err();
+                assert_eq!(crate::MinigrafError::from(err).code(), "QRY-016");
+                metered.set_work(Some(Arc::new(Work::new(2)))).unwrap();
+                assert_eq!(
+                    metered.pending_records(scan, &TxBound::All).unwrap(),
+                    vec![f.clone()]
+                );
+            }
+            let mut metered = snap;
+            metered.set_work(Some(Arc::new(Work::new(0)))).unwrap();
+            assert_eq!(
+                metered
+                    .pending_attribute_count(&f.attribute, None, 0)
+                    .unwrap(),
+                0
+            );
+            let err = metered
+                .pending_attribute_count(&f.attribute, None, 1)
+                .unwrap_err();
+            assert_eq!(crate::MinigrafError::from(err).code(), "QRY-016");
+        }
+    }
+
+    #[test]
+    fn staged_fact_lookup_rejects_positions_beyond_its_prefix() {
+        let storage = FactStorage::new();
+        let pending = fact_at(0, 1, 100);
+        let staged = fact_at(1, 2, 200);
+        storage.load_fact(pending.clone()).unwrap();
+        let snap = storage.snapshot().unwrap();
+        let mut indexes = StagedIndexes::default();
+        let with_staged = snap.clone().with_staged(
+            indexes
+                .snapshot(std::slice::from_ref(&staged), None)
+                .unwrap(),
+        );
+        indexes
+            .snapshot(&[staged.clone(), fact_at(2, 3, 300)], None)
+            .unwrap();
+        let p = snap.read_pending().unwrap();
+        let view = with_staged.view(&p).unwrap();
+        assert_eq!(view.fact(0).unwrap(), pending);
+        assert_eq!(view.fact(1).unwrap(), staged);
+        for pos in [2, usize::MAX] {
+            assert_eq!(
+                crate::MinigrafError::from(view.fact(pos).unwrap_err()).code(),
+                "INT-045"
+            );
+        }
+        assert_eq!(
+            crate::MinigrafError::from(snap.view(&p).unwrap().fact(1).unwrap_err()).code(),
+            "INT-045"
+        );
+    }
+
+    #[test]
+    fn staged_timestamp_bounds_keep_the_captured_prefix_when_time_moves_backwards() {
+        use crate::storage::Scan;
+
+        for (pending_time, cases) in [
+            (
+                100,
+                [
+                    (99, vec![]),
+                    (100, vec![1]),
+                    (200, vec![1, 2]),
+                    (400, vec![1, 2]),
+                ],
+            ),
+            (
+                300,
+                [
+                    (99, vec![]),
+                    (200, vec![2]),
+                    (300, vec![1, 2]),
+                    (400, vec![1, 2]),
+                ],
+            ),
+        ] {
+            let storage = FactStorage::new();
+            storage.load_fact(fact_at(0, 1, pending_time)).unwrap();
+            let mut staged = vec![fact_at(1, 2, 200)];
+            let mut indexes = StagedIndexes::default();
+            let snap = storage
+                .snapshot()
+                .unwrap()
+                .with_staged(indexes.snapshot(&staged, None).unwrap());
+            staged.push(fact_at(2, 3, 400));
+            indexes.snapshot(&staged, None).unwrap();
+            for (timestamp, expected) in cases {
+                let bound = snap.tx_bound(timestamp).unwrap();
+                let counts: Vec<_> = snap
+                    .pending_records(Scan::All, &bound)
+                    .unwrap()
+                    .into_iter()
+                    .map(|f| f.tx_count)
+                    .collect();
+                assert_eq!(counts, expected);
+            }
         }
     }
 

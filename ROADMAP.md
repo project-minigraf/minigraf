@@ -8,8 +8,6 @@ From v3.0.0-alpha, `main` implements ordinary `avg` with the same numeric inputs
 
 Completed releases and their implementation details live in the [CHANGELOG](CHANGELOG.md). This roadmap lists planned work and research.
 
----
-
 ## v2.0.12 — BrowserDb Flush Patch (released 2026-11-18)
 
 File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).

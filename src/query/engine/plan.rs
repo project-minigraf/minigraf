@@ -30,8 +30,8 @@ use crate::query::datalog::optimizer;
 use crate::query::datalog::rules::RuleRegistry;
 use crate::query::datalog::stratification::DependencyGraph;
 use crate::query::datalog::types::{
-    AsOf, AttributeSpec, Count, DatalogQuery, EdnValue, Expr, FindSpec, Order, Pattern, PseudoAttr,
-    UnaryOp, ValidAt, WhereClause,
+    AsOf, AttributeSpec, BinOp, Count, DatalogQuery, EdnValue, Expr, FindSpec, Order, Pattern,
+    PseudoAttr, UnaryOp, ValidAt, WhereClause,
 };
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -305,7 +305,11 @@ pub(crate) enum JoinKind {
     /// the AVET ranges of the values that join-equal it, and the pending
     /// facts with its key. When a probe cannot find a row's matches, a
     /// `HashJoin` built on the side `build_inner` names.
-    ProbeValue { key: usize, build_inner: bool },
+    ProbeValue {
+        key: usize,
+        build_inner: bool,
+        ref_only: bool,
+    },
     /// `HashJoin`: a table of the side with the smaller estimate, probed by
     /// the other.
     Hash { build_inner: bool },
@@ -436,6 +440,38 @@ fn clauses(
         // A plain query has no rule invocation, and a rule body's are
         // patterns by now (`calls_as_patterns`).
         return Err(invariant("a rule invocation reached the planner"));
+    }
+    // Exact type checks observe textual representatives, including union and imported cells.
+    if optimizer::observes_types(clauses, &|_| true) {
+        for (i, clause) in clauses.iter().enumerate() {
+            let parent = clauses.get(i..).and_then(|rest| b.ref_parent(rest));
+            b.clause(clause.clone())?;
+            if let Some((parent, ref_only)) = parent
+                && let Some(Step::Join(join)) = b.steps.last_mut()
+                && join.inner.derived.is_none()
+                && matches!(join.kind, JoinKind::Hash { .. })
+            {
+                let inner = match (&join.inner.e, &join.inner.v, ref_only) {
+                    (Term::Bind(i), _, false) | (_, Term::Bind(i), true) => *i,
+                    _ => continue,
+                };
+                join.kind = if ref_only {
+                    JoinKind::ProbeValue {
+                        key: join.keys.len(),
+                        build_inner: true,
+                        ref_only: true,
+                    }
+                } else {
+                    JoinKind::Probe(join.keys.len())
+                };
+                join.keys.push(Key {
+                    inner,
+                    outer: parent,
+                    normalise: true,
+                });
+            }
+        }
+        return Ok(());
     }
     // With `first`, the rest are ordered after it, its variables bound, each
     // joining on a variable bound before it where one can (#694).
@@ -882,7 +918,16 @@ fn rule_plan(
             entity_first: None,
         })
     };
-    let full = run(Vec::new(), None)?;
+    // The magic demand must bound discovery before any stored relation is read.
+    let guard = clauses.first().and_then(|c| match c {
+        WhereClause::Pattern(p)
+            if matches!(&p.attribute, AttributeSpec::Real(EdnValue::Keyword(a)) if a.starts_with(":__magic_")) =>
+        {
+            Some(p)
+        }
+        _ => None,
+    });
+    let full = run(Vec::new(), guard)?;
     let mut deltas = Vec::new();
     if !naive {
         for (i, delta) in own.iter().enumerate() {
@@ -1107,6 +1152,56 @@ impl Evaluated {
 }
 
 impl Builder {
+    // Only a fresh edge-value binding proves the stored value is a Ref.
+    fn ref_parent(&self, clauses: &[WhereClause]) -> Option<(usize, bool)> {
+        let [WhereClause::Pattern(p), rest @ ..] = clauses else {
+            return None;
+        };
+        let (value, rest, ref_only) = if let [
+            WhereClause::Expr {
+                expr: Expr::UnaryOp(UnaryOp::RefQ, guarded),
+                binding: None,
+            },
+            rest @ ..,
+        ] = rest
+        {
+            let value = p.value.as_variable()?;
+            if !matches!(guarded.as_ref(), Expr::Var(v) if v == value) {
+                return None;
+            }
+            (value, rest, true)
+        } else {
+            (p.entity.as_variable()?, rest, false)
+        };
+        let [
+            WhereClause::Expr {
+                expr: Expr::BinOp(BinOp::Eq, left, right),
+                binding: None,
+            },
+            ..,
+        ] = rest
+        else {
+            return None;
+        };
+        if self.slots.by_var.contains_key(value)
+            || p.entity.as_variable() == p.value.as_variable()
+            || !matches!(&p.attribute, AttributeSpec::Real(EdnValue::Keyword(_)))
+        {
+            return None;
+        }
+        let (Expr::Var(left), Expr::Var(right)) = (left.as_ref(), right.as_ref()) else {
+            return None;
+        };
+        let parent = if left == value {
+            right
+        } else if right == value {
+            left
+        } else {
+            return None;
+        };
+        self.slots.by_var.get(parent).map(|&p| (p, ref_only))
+    }
+
     fn new(binders: Option<Binders>, valid: Valid, evaluated: Option<Arc<Evaluated>>) -> Self {
         Builder {
             slots: Slots::default(),
@@ -1450,7 +1545,8 @@ impl Builder {
             })
             .and_then(|p| p.entity.as_variable())
             .is_some_and(|e| seeded.contains(e));
-        let hashable = closed(body, &seeded);
+        let hashable =
+            closed(body, &seeded) && !optimizer::observes_types(body, &|v| seeded.contains(v));
         let hash = match optimizer::subplans() {
             optimizer::Subplans::Choose => hashable && !probe,
             optimizer::Subplans::Hash => hashable,
@@ -1648,6 +1744,7 @@ fn join(
             (None, Some(k)) => JoinKind::ProbeValue {
                 key: k,
                 build_inner: true,
+                ref_only: false,
             },
             (None, None) => JoinKind::Hash { build_inner: true },
         },

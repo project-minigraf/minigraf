@@ -83,6 +83,7 @@ impl Operator for Distinct {
             self.counters.rows_in += batch.len as u64;
             let mut keep = Vec::with_capacity(batch.len);
             for i in 0..batch.len {
+                ctx.examine("examined_distinct")?;
                 let first = self.first(&batch, i, ctx)?;
                 if first && self.projected {
                     for &slot in &self.slots {

@@ -7,7 +7,8 @@ use crate::query::datalog::executor::{DatalogExecutor, QueryResult};
 use crate::query::datalog::functions::Functions;
 use crate::query::datalog::rules::RuleRegistry;
 use crate::query::datalog::types::{
-    AsOf, AttributeSpec, Count, DatalogCommand, DatalogQuery, EdnValue, Expr, ValidAt, WhereClause,
+    AsOf, AttributeSpec, Count, DatalogCommand, DatalogQuery, DatalogUpdate, EdnValue, Expr,
+    UpdateTime, ValidAt, WhereClause,
 };
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -262,7 +263,7 @@ pub(crate) fn prepare_query(
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
-fn validate_no_attribute_slots(query: &DatalogQuery) -> Result<()> {
+pub(crate) fn validate_no_attribute_slots(query: &DatalogQuery) -> Result<()> {
     validate_clauses_no_attr_slots(&query.where_clauses)
 }
 
@@ -300,7 +301,37 @@ fn validate_clauses_no_attr_slots(clauses: &[WhereClause]) -> Result<()> {
 /// Without this check the query would fail deep in the executor with an internal
 /// error, or quietly match nothing.
 pub(crate) fn reject_unbound_slots(query: &DatalogQuery) -> Result<()> {
-    let names = collect_slot_names(query);
+    reject_slots(collect_slot_names(query))
+}
+
+pub(crate) fn reject_unbound_update_slots(update: &DatalogUpdate) -> Result<()> {
+    let mut names = collect_slot_names(&update.query);
+    for count in [&update.max_work, &update.max_writes] {
+        if let Count::Slot(name) = count {
+            names.push(name.clone());
+        }
+    }
+    for time in [&update.valid_from, &update.valid_to] {
+        if let Some(UpdateTime::Slot(name)) = time {
+            names.push(name.clone());
+        }
+    }
+    for term in update
+        .assertions
+        .iter()
+        .chain(&update.retractions)
+        .flatten()
+    {
+        if let EdnValue::BindSlot(name) = term {
+            names.push(name.clone());
+        }
+    }
+    names.sort_unstable();
+    names.dedup();
+    reject_slots(names)
+}
+
+fn reject_slots(names: Vec<String>) -> Result<()> {
     if !names.is_empty() {
         let list = names
             .iter()
@@ -394,7 +425,7 @@ fn collect_slots_from_expr(expr: &Expr, names: &mut HashSet<String>) {
 
 // ─── Substitution ─────────────────────────────────────────────────────────────
 
-fn substitute(
+pub(crate) fn substitute(
     template: &DatalogQuery,
     bindings: &HashMap<&str, &BindValue>,
 ) -> Result<DatalogQuery> {
@@ -434,6 +465,65 @@ fn substitute(
     }
 
     Ok(query)
+}
+
+pub(crate) fn substitute_update(
+    template: &DatalogUpdate,
+    bindings: &[(&str, BindValue)],
+) -> Result<DatalogUpdate> {
+    let bindings: HashMap<_, _> = bindings
+        .iter()
+        .map(|(name, value)| (*name, value))
+        .collect();
+    validate_clauses_no_attr_slots(&template.query.where_clauses)?;
+    let mut update = template.clone();
+    update.query = substitute(&template.query, &bindings)?;
+    for (count, option) in [
+        (&mut update.max_work, ":max-work"),
+        (&mut update.max_writes, ":max-writes"),
+    ] {
+        if let Count::Slot(name) = count {
+            *count = resolve_count_slot(name, option, &bindings)?;
+        }
+    }
+    for (time, option) in [
+        (&mut update.valid_from, ":valid-from"),
+        (&mut update.valid_to, ":valid-to"),
+    ] {
+        if let Some(UpdateTime::Slot(name)) = time {
+            *time = Some(UpdateTime::Timestamp(match bindings.get(name.as_str()) {
+                Some(BindValue::Timestamp(t)) => *t,
+                Some(other) => bail_coded!(
+                    ErrorCode::Api024,
+                    name,
+                    option,
+                    "Timestamp",
+                    bind_value_type_name(other)
+                ),
+                None => bail_coded!(ErrorCode::Api022, name),
+            }));
+        }
+    }
+    for [entity, attribute, value] in update.assertions.iter_mut().chain(&mut update.retractions) {
+        if let EdnValue::BindSlot(name) = entity {
+            *entity = resolve_entity_slot(name, &bindings)?;
+        }
+        if let EdnValue::BindSlot(name) = attribute {
+            *attribute = match bindings.get(name.as_str()) {
+                Some(BindValue::Val(Value::Keyword(k))) => EdnValue::Keyword(k.clone()),
+                Some(other) => bail_coded!(
+                    ErrorCode::Api024,
+                    name,
+                    "attribute",
+                    "Val(Keyword)",
+                    bind_value_type_name(other)
+                ),
+                None => bail_coded!(ErrorCode::Api022, name),
+            };
+        }
+        substitute_edn_value(value, &bindings)?;
+    }
+    Ok(update)
 }
 
 fn substitute_where_clause(
@@ -1054,6 +1144,143 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains(":valid-at position")
+        );
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+    use crate::query::datalog::parser::parse_datalog_command;
+    use crate::query::datalog::types::{DatalogUpdate, UpdateTime};
+
+    fn update(sections: &str) -> DatalogUpdate {
+        let input = format!("(update [:where [?e :a ?v] :assert [[?e :b ?v]] {sections}])");
+        match parse_datalog_command(&input).unwrap() {
+            DatalogCommand::Update(update) => *update,
+            _ => panic!("expected update"),
+        }
+    }
+
+    #[test]
+    fn update_budget_slots() {
+        for option in [":max-work", ":max-writes"] {
+            let other = if option == ":max-work" {
+                ":max-writes"
+            } else {
+                ":max-work"
+            };
+            let template = update(&format!("{option} $n {other} 0"));
+            for (bindings, code) in [
+                (vec![], "API-022"),
+                (vec![("n", BindValue::Val(Value::Integer(-1)))], "PRS-115"),
+                (vec![("n", BindValue::Timestamp(1))], "API-024"),
+                (vec![("n", BindValue::Val(Value::Float(1.0)))], "API-024"),
+            ] {
+                assert_eq!(
+                    crate::MinigrafError::from(
+                        substitute_update(&template, &bindings).unwrap_err()
+                    )
+                    .code(),
+                    code
+                );
+            }
+            for n in [0, i64::MAX] {
+                let filled =
+                    substitute_update(&template, &[("n", BindValue::Val(Value::Integer(n)))])
+                        .unwrap();
+                let cap = if option == ":max-work" {
+                    filled.max_work
+                } else {
+                    filled.max_writes
+                };
+                assert_eq!(
+                    cap,
+                    Count::Literal(usize::try_from(n).unwrap_or(usize::MAX))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn update_time_slots() {
+        for option in [":valid-from", ":valid-to"] {
+            let template = update(&format!(":max-work 1 :max-writes 1 {option} $t"));
+            for value in [
+                BindValue::AnyValidTime,
+                BindValue::Val(Value::Integer(1)),
+                BindValue::TxCount(1),
+            ] {
+                assert_eq!(
+                    crate::MinigrafError::from(
+                        substitute_update(&template, &[("t", value)]).unwrap_err()
+                    )
+                    .code(),
+                    "API-024"
+                );
+            }
+            assert_eq!(
+                crate::MinigrafError::from(substitute_update(&template, &[]).unwrap_err()).code(),
+                "API-022"
+            );
+            let filled = substitute_update(&template, &[("t", BindValue::Timestamp(42))]).unwrap();
+            let time = if option == ":valid-from" {
+                filled.valid_from
+            } else {
+                filled.valid_to
+            };
+            assert_eq!(time, Some(UpdateTime::Timestamp(42)));
+        }
+        let template = update(":max-work $s :max-writes 1 :valid-from $s");
+        for value in [BindValue::Timestamp(1), BindValue::Val(Value::Integer(1))] {
+            assert_eq!(
+                crate::MinigrafError::from(
+                    substitute_update(&template, &[("s", value)]).unwrap_err()
+                )
+                .code(),
+                "API-024"
+            );
+        }
+    }
+
+    #[test]
+    fn update_template_and_query_slots() {
+        let DatalogCommand::Update(template) = parse_datalog_command("(update [:where [$e :a $v] :assert [[$e $a $v]] :max-work $n :max-writes $n :valid-at $t :query-memory-limit $m :max-derived-facts $d :max-iterations $i])").unwrap() else { panic!("update"); };
+        let filled = substitute_update(
+            &template,
+            &[
+                ("e", BindValue::Entity(uuid::Uuid::from_u128(1))),
+                ("a", BindValue::Val(Value::Keyword(":copy".into()))),
+                ("v", BindValue::Val(Value::Keyword(":value".into()))),
+                ("n", BindValue::Val(Value::Integer(10))),
+                ("t", BindValue::AnyValidTime),
+                ("m", BindValue::Val(Value::Integer(0))),
+                ("d", BindValue::Val(Value::Integer(3))),
+                ("i", BindValue::Val(Value::Integer(4))),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            filled.assertions,
+            vec![[
+                EdnValue::Uuid(uuid::Uuid::from_u128(1)),
+                EdnValue::Keyword(":copy".into()),
+                EdnValue::Keyword(":value".into())
+            ]]
+        );
+        assert_eq!(filled.query.valid_at, Some(ValidAt::AnyValidTime));
+        assert_eq!(filled.query.query_memory_limit, Some(Count::Literal(0)));
+        assert_eq!(filled.query.max_derived_facts, Some(Count::Literal(3)));
+        assert_eq!(filled.query.max_iterations, Some(Count::Literal(4)));
+        reject_unbound_slots(&filled.query).unwrap();
+        let template = update(":max-work 1 :max-writes 1 :max-iterations $s");
+        assert_eq!(
+            crate::MinigrafError::from(
+                substitute_update(&template, &[("s", BindValue::Val(Value::Integer(0)))])
+                    .unwrap_err()
+            )
+            .code(),
+            "INT-014"
         );
     }
 }

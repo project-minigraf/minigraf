@@ -514,6 +514,7 @@ impl BrowserDb {
 
         self.inner.refuse_failed_flush()?;
         match cmd {
+            DatalogCommand::Update(_) => Err(to_js_error(err_coded!(ErrorCode::Api028))),
             DatalogCommand::Transact(tx) => {
                 let facts =
                     crate::db::Minigraf::materialize_transaction(&tx).map_err(to_js_error)?;
@@ -844,6 +845,7 @@ impl BrowserDb {
 
         let query = match parse_datalog_command(datalog)? {
             DatalogCommand::Query(q) => q,
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
             DatalogCommand::Transact(_) => bail_coded!(ErrorCode::Api005),
             DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api006),
             DatalogCommand::Rule(_) => bail_coded!(ErrorCode::Api007),
@@ -870,6 +872,7 @@ impl BrowserDb {
                 crate::overrides::check_overrides(q, crate::Overridable::DEFAULTS)?;
                 crate::query::datalog::prepared::reject_unbound_slots(q)?
             }
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api012, "update"),
             DatalogCommand::Transact(_) => bail_coded!(ErrorCode::Api012, "transact"),
             DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api012, "retract"),
             DatalogCommand::Rule(_) => bail_coded!(ErrorCode::Api012, "rule"),
@@ -1219,12 +1222,13 @@ fn tx_execute(
         inner.functions.clone(),
     );
     match cmd {
+        DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
         DatalogCommand::Transact(_) | DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api002),
         DatalogCommand::Query(ref q) => {
             crate::overrides::check_overrides(q, crate::Overridable::DEFAULTS)?;
             crate::query::datalog::prepared::reject_unbound_slots(q)?;
             let snapshot = inner.fact_storage.snapshot()?;
-            executor.set_snapshot(snapshot.with_staged(staged.read_view()));
+            executor.set_snapshot(snapshot.with_staged(staged.read_view(None)?));
             executor.execute(cmd)
         }
         DatalogCommand::Rule(_) => executor.execute(cmd),
@@ -1233,8 +1237,11 @@ fn tx_execute(
 
 /// Validate staged facts before applying them. With no facts, return empty
 /// flush work so the caller can still wait for earlier IndexedDB writes.
-fn tx_commit(inner: &mut BrowserDbInner, staged: crate::db::Staged) -> Result<FlushWork, JsValue> {
-    let facts = staged.pending_facts;
+fn tx_commit(
+    inner: &mut BrowserDbInner,
+    mut staged: crate::db::Staged,
+) -> Result<FlushWork, JsValue> {
+    let facts = staged.take_facts();
     if facts.is_empty() {
         return Ok(FlushWork(Ok(Flush::default())));
     }

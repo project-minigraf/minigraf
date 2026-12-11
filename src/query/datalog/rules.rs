@@ -82,7 +82,7 @@ impl RuleRegistry {
 
     /// Register `rule` without the stratification check: a registry no
     /// definition can build, for the planner's tests (#551).
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn insert_unchecked(&mut self, predicate: &str, rule: Rule) {
         self.rules
             .entry(predicate.to_string())

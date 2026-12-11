@@ -383,7 +383,7 @@ mod tests {
         let kind = Rc::new(RefCell::new(String::new()));
         let log = kind.clone();
         db.register_predicate(
-            "ref?",
+            "js-ref?",
             rust_fn(move |v| {
                 let t = Reflect::get(&v, &"type".into())
                     .unwrap()
@@ -401,7 +401,7 @@ mod tests {
         db.execute("(transact [[:a :friend :b] [:b :name \"b\"]])".into())
             .await
             .unwrap();
-        rows(&db, "(query [:find ?e :where [?e :name _] [(ref? ?e)]])").await;
+        rows(&db, "(query [:find ?e :where [?e :name _] [(js-ref? ?e)]])").await;
         assert_eq!(*kind.borrow(), "ref true");
     }
 

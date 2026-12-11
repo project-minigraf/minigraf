@@ -592,6 +592,7 @@ pub fn parse_datalog_command(input: &str) -> Result<DatalogCommand> {
 /// Parse a command read whole into one [`EdnValue`]. `transact` and `retract`
 /// go to [`statement`] instead; their whole-input parsers stay for its
 /// differential tests.
+#[inline(never)]
 fn parse_whole_command(input: &str) -> Result<DatalogCommand> {
     let edn = parse_edn(input)?;
 
@@ -611,6 +612,7 @@ fn parse_whole_command(input: &str) -> Result<DatalogCommand> {
             let rest = &elements[1..];
             match command {
                 "query" => parse_query(rest),
+                "update" => update::parse_update(rest),
                 #[cfg(test)]
                 "transact" => parse_transact(rest),
                 #[cfg(test)]
@@ -1450,7 +1452,7 @@ fn parse_expr(list: &[EdnValue]) -> Result<Expr> {
 
     match head {
         // Unary type predicates
-        "string?" | "integer?" | "float?" | "boolean?" | "nil?" => {
+        "string?" | "integer?" | "float?" | "boolean?" | "nil?" | "ref?" | "keyword?" => {
             if list.len() != 2 {
                 bail_coded!(ErrorCode::Prs064, head);
             }
@@ -1459,7 +1461,8 @@ fn parse_expr(list: &[EdnValue]) -> Result<Expr> {
                 "integer?" => UnaryOp::IntegerQ,
                 "float?" => UnaryOp::FloatQ,
                 "boolean?" => UnaryOp::BooleanQ,
-                // SAFETY: the match arm above covers all 5 variants; this is the last one
+                "ref?" => UnaryOp::RefQ,
+                "keyword?" => UnaryOp::KeywordQ,
                 _ => UnaryOp::NilQ,
             };
             // SAFETY: len == 2 check above guarantees index 1 exists
@@ -4731,3 +4734,8 @@ mod window_parse_tests {
         assert!(result.is_err(), "unknown 2-arg form should be rejected");
     }
 }
+
+#[cfg(test)]
+mod update_tests;
+
+mod update;

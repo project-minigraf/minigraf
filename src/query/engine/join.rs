@@ -163,12 +163,14 @@ impl Join {
             Side::Outer => self.outer.next_batch(ctx)?,
             Side::Inner => self.inner.next_batch(ctx)?,
         };
-        Ok(batch.map(|b| {
-            if let Side::Outer = side {
-                self.counters.rows_in += b.len as u64;
-            }
-            rows(&b)
-        }))
+        batch
+            .map(|b| {
+                if let Side::Outer = side {
+                    self.counters.rows_in += b.len as u64;
+                }
+                rows(&b, ctx)
+            })
+            .transpose()
     }
 
     /// Read `first`, then all of `side`, into a table.
@@ -180,6 +182,7 @@ impl Join {
             None => self.pull(side, ctx)?,
         } {
             for row in rows {
+                ctx.examine("examined_hash_build")?;
                 let Some(key) = self.key(&row, side, ctx)? else {
                     continue;
                 };
@@ -260,6 +263,7 @@ impl Join {
                 .enumerate()
                 .find(|(_, entry)| entry.entity == entity)
             {
+                super::work_event(ctx.snapshot.work.as_deref(), "cached_probe_hit");
                 entry.used = p.tick;
                 p.cached = Some(at);
                 p.probing = false;
@@ -277,7 +281,7 @@ impl Join {
         while p.matches.len() <= CACHED_ROWS_PER_PROBE {
             match self.inner.next_batch(ctx)? {
                 Some(batch) => {
-                    p.matches.extend(rows(&batch));
+                    p.matches.extend(rows(&batch, ctx)?);
                     if p.matches.len() > CACHED_ROWS_PER_PROBE {
                         return Ok(());
                     }
@@ -353,6 +357,7 @@ impl Join {
         ctx: &mut Ctx<'_>,
     ) -> Result<bool> {
         let skip = (!by_value).then_some(probed);
+        let ref_only = matches!(self.kind, JoinKind::ProbeValue { ref_only: true, .. });
         while out.len < BATCH_ROWS {
             if let Some(o) = p.rows.get(p.at) {
                 let matched = p
@@ -361,15 +366,18 @@ impl Join {
                     .and_then(|entry| entry.rows.get(p.next))
                     .or_else(|| p.matches.get(p.next));
                 if let Some(m) = matched {
+                    ctx.examine("examined_probe")?;
                     p.next += 1;
                     if self.agree(o, m, skip, ctx)? {
                         self.emit(o, m, out);
+                    } else {
+                        super::work_event(ctx.snapshot.work.as_deref(), "rejected_probe");
                     }
                 } else if p.cached.take().is_some() {
                     p.at += 1;
                 } else if p.probing {
                     match self.inner.next_batch(ctx)? {
-                        Some(b) => p.matches = rows(&b),
+                        Some(b) => p.matches = rows(&b, ctx)?,
                         None => {
                             p.matches.clear();
                             p.probing = false;
@@ -380,7 +388,7 @@ impl Join {
                 } else if by_value {
                     match self.keys.get(probed).and_then(|k| o.get(k.outer)) {
                         Some(cell) => {
-                            if !self.inner.probe_value(cell, ctx)? {
+                            if !self.inner.probe_value(cell, ref_only, ctx)? {
                                 self.fallback = Some(p.rows.split_off(p.at));
                                 return Ok(true);
                             }
@@ -430,6 +438,7 @@ impl Join {
                     .and_then(|b| h.table.buckets.get(b))
                     .and_then(|r| r.get(h.next));
                 if let Some(m) = matched {
+                    ctx.examine("examined_hash_pair")?;
                     h.next += 1;
                     if build_inner {
                         self.emit(s, m, out);
@@ -440,6 +449,7 @@ impl Join {
                     h.bucket = None;
                     h.at += 1;
                 } else {
+                    ctx.examine("examined_hash_lookup")?;
                     let key = self.key(s, streamed, ctx)?;
                     match key.and_then(|k| h.table.by_key.get(&k).copied()) {
                         Some(b) => {
@@ -568,14 +578,22 @@ impl Operator for Join {
 }
 
 /// The rows of `batch`.
-fn rows(batch: &Batch) -> Vec<Row> {
-    (0..batch.len)
-        .map(|i| {
-            batch
-                .cols
-                .iter()
-                .filter_map(|c| c.get(i).cloned())
-                .collect()
-        })
-        .collect()
+fn rows(batch: &Batch, ctx: &Ctx<'_>) -> Result<Vec<Row>> {
+    let row = |i| {
+        batch
+            .cols
+            .iter()
+            .filter_map(|c| c.get(i).cloned())
+            .collect()
+    };
+    if ctx.snapshot.work.is_none() {
+        Ok((0..batch.len).map(row).collect())
+    } else {
+        (0..batch.len)
+            .map(|i| {
+                ctx.examine("examined_join_input")?;
+                Ok(row(i))
+            })
+            .collect()
+    }
 }

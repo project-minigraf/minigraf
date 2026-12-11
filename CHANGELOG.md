@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Bounded `(update [...])` statements derive assertions and retractions from one transaction-local query view (#944), an undocumented preview. `WriteTransaction::execute_with` and `OwnedWriteTransaction::execute_with` accept typed bindings for updates and queries. Updates require explicit native Rust write transactions, reject callbacks, preserve stored value types, deduplicate triples and reject assert/retract conflicts before staging. Required `:max-work` and `:max-writes` budgets bound discovery and distinct writes; exhaustion stages nothing. The memory limit estimates retained state, while discovery temporaries are bounded in entries by charged work, not total bytes. File/WAL formats and ordinary query matching are unchanged; language bindings follow separately.
+- General `ref?` and `keyword?` predicates distinguish the representative value's stored type without changing Keyword/Ref join equality. Guard an edge's own value variable before comparing it to another entity.
+- A lazy staged read cache indexes only facts added since the last read. Catch-up is uncharged transaction maintenance, as for ordinary queries: one update may make one unbudgeted pass over facts staged since the last read. Discovery scans remain charged; repeated reads reuse the cache, and retained snapshots keep their captured prefix. Staging retains the base fact buffer and scalar-Ref positions. Pending/staged value probes still inspect the selected attribute's facts ([#762](https://github.com/project-minigraf/minigraf/issues/762)). See the [acceptance evidence](docs/testing/944-derived-writes.md).
+
+### Performance
+
+- Staged query indexes are built on demand rather than during statement acceptance (#944). Distribution size and staging/commit medians against `de068550d` are recorded in the [verification report](docs/testing/944-derived-writes.md).
+
 ## v3.0.0-alpha — 2026-12-08
 
 Minigraf v3 introduces format v8 with crash-atomic checkpoints, a streaming query engine, bounded-memory large transactions, and expanded query and binding APIs. This is the first v3 prerelease; v2.x users should stay on v2.x until 3.0.0 final.

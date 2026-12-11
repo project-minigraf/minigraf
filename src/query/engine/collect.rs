@@ -57,6 +57,7 @@ impl CollectSet {
             self.inner.probe(uuid, ctx.ids.dict_eid(e));
             while let Some(found) = self.inner.next_batch(ctx)? {
                 for v in found.cols.get(1).into_iter().flatten() {
+                    ctx.examine("examined_collect_value")?;
                     let v = value(v, ctx)?;
                     if let Value::Set(_) = v {
                         bail_coded!(ErrorCode::Qry015, &self.attribute);
@@ -82,6 +83,7 @@ impl Operator for CollectSet {
             let mut keep = Vec::with_capacity(batch.len);
             let mut out = Vec::with_capacity(batch.len);
             for i in 0..batch.len {
+                ctx.examine("examined_collect")?;
                 let cell = self.set(&batch, i, ctx)?;
                 let old = match self.mode {
                     Out::New => None,

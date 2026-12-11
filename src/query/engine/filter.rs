@@ -87,6 +87,9 @@ fn apply(
 ) -> Result<Batch> {
     match step {
         Step::Pseudo { col, value } => {
+            for _ in 0..batch.len {
+                ctx.examine("examined_pseudo")?;
+            }
             let meta = batch.cols.get(*col).cloned().unwrap_or_default();
             match value {
                 Term::Any => {}
@@ -111,6 +114,7 @@ fn apply(
         Step::Filter(expr, vars) => {
             let mut keep = Vec::with_capacity(batch.len);
             for i in 0..batch.len {
+                ctx.examine("examined_filter")?;
                 keep.push(
                     eval(expr, keywords, vars, &batch, i, ctx)?.is_some_and(|v| is_truthy(&v)),
                 );
@@ -121,6 +125,7 @@ fn apply(
             let mut keep = Vec::with_capacity(batch.len);
             let mut out = Vec::with_capacity(batch.len);
             for i in 0..batch.len {
+                ctx.examine("examined_filter")?;
                 let Some(v) = eval(expr, keywords, vars, &batch, i, ctx)? else {
                     keep.push(false);
                     continue;

@@ -75,6 +75,7 @@ fn shared_put<K: std::hash::Hash + Eq, V>(
 
 /// Lookups in a committed DICT tree, memoised.
 pub struct DictReader<'a> {
+    work: Option<&'a crate::query::work::Work>,
     root: u64,
     backend: &'a dyn StorageBackend,
     cache: &'a PageCache,
@@ -89,6 +90,7 @@ impl<'a> DictReader<'a> {
     /// A reader over the DICT tree at `root` (0: the empty dictionary).
     pub fn new(root: u64, backend: &'a dyn StorageBackend, cache: &'a PageCache) -> Self {
         DictReader {
+            work: None,
             root,
             backend,
             cache,
@@ -98,6 +100,11 @@ impl<'a> DictReader<'a> {
             tx_ids: HashMap::new(),
             long_values: HashMap::new(),
         }
+    }
+
+    pub(crate) fn with_work(mut self, work: Option<&'a crate::query::work::Work>) -> Self {
+        self.work = work;
+        self
     }
 
     /// Consult and fill `shared` for idents and transaction timestamps.
@@ -295,8 +302,19 @@ impl<'a> DictReader<'a> {
             return Ok(None);
         }
         let prefix = keys::dict_long_value_prefix(keys::hash64(bytes));
-        for (k, _) in btree::prefix_scan(self.root, &prefix, self.backend, self.cache)? {
-            let vref = keys::dict_long_value_ref(&k)?;
+        let mut cursor =
+            btree::LeafCursor::new(self.root, Some(&prefix), self.backend, self.cache)?;
+        while cursor
+            .peek_ref()?
+            .is_some_and(|(k, _)| k.starts_with(&prefix))
+        {
+            crate::query::work::charge(self.work)?;
+            crate::query::engine::work_event(self.work, "examined_dictionary");
+            crate::incoming::enumerated();
+            let Some((k, _)) = cursor.next_ref()? else {
+                break;
+            };
+            let vref = keys::dict_long_value_ref(k)?;
             if self.long_bytes(vref)? == bytes {
                 return Ok(Some(vref));
             }
@@ -1110,6 +1128,26 @@ mod tests {
         let mut dict = DictReader::new(root, &backend, &cache);
         assert_eq!(dict.find_long_value(&b).unwrap(), Some(rb));
         assert_eq!(dict.find_long_value(&"c".repeat(100)).unwrap(), None);
+        for cap in 0..=2 {
+            let work = crate::query::work::Work::new(cap);
+            let mut dict = DictReader::new(root, &backend, &cache).with_work(Some(&work));
+            crate::query::engine::take_path_events();
+            let result = dict.find_long_value(&b);
+            let events = crate::query::engine::take_path_events();
+            assert_eq!(
+                events.get("examined_dictionary").copied().unwrap_or(0),
+                cap as u64
+            );
+            assert_eq!(events.get("work_charged").copied().unwrap_or(0), cap as u64);
+            if cap == 2 {
+                assert_eq!(result.unwrap(), Some(rb));
+            } else {
+                assert_eq!(
+                    crate::MinigrafError::from(result.unwrap_err()).code(),
+                    "QRY-016"
+                );
+            }
+        }
     }
 
     #[test]

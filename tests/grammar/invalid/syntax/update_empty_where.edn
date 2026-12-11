@@ -1,0 +1,1 @@
+(update [:where :assert [[:e :a 1]] :max-work 1 :max-writes 1])

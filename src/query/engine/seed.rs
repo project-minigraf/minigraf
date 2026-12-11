@@ -27,11 +27,12 @@ impl Seed {
 }
 
 impl Operator for Seed {
-    fn next_batch(&mut self, _: &mut Ctx<'_>) -> Result<Option<Batch>> {
+    fn next_batch(&mut self, ctx: &mut Ctx<'_>) -> Result<Option<Batch>> {
         if self.done {
             return Ok(None);
         }
         self.done = true;
+        ctx.examine("examined_seed")?;
         let mut batch = Batch::new(self.row.len());
         let mut row: Vec<Option<Cell>> = self.row.iter().cloned().map(Some).collect();
         batch.push(&mut row);

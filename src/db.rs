@@ -6,6 +6,8 @@
 //! - `Minigraf::begin_write()` / `WriteTransaction` for explicit transactions
 //! - `Minigraf::checkpoint()` for manual WAL compaction
 
+mod update;
+
 use crate::graph::types::{Fact, TxId};
 
 /// Sentinel value used in `materialize_transaction` to signal "no explicit `valid_from`
@@ -1000,6 +1002,10 @@ impl Minigraf {
         }
         let cmd = parse_datalog_command(input)?;
         match cmd {
+            DatalogCommand::Update(_) => {
+                self.reject_if_read_only("update")?;
+                bail_coded!(ErrorCode::Api028);
+            }
             DatalogCommand::Query(ref q) => {
                 check_overrides(q, &self.inner.options.allow_overrides)?;
                 reject_unbound_slots(q)?;
@@ -1209,6 +1215,7 @@ impl Minigraf {
                 check_overrides(q, &self.inner.options.allow_overrides)?;
                 reject_unbound_slots(q)?
             }
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api012, "update"),
             DatalogCommand::Transact(_) => bail_coded!(ErrorCode::Api012, "transact"),
             DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api012, "retract"),
             DatalogCommand::Rule(_) => bail_coded!(ErrorCode::Api012, "rule"),
@@ -1515,7 +1522,7 @@ impl Minigraf {
     }
 
     /// One state of the store, for tests that open the engine directly.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn snapshot(&self) -> Result<Snapshot> {
         self.inner.fact_storage.snapshot()
     }
@@ -1662,6 +1669,7 @@ impl Minigraf {
         let cmd = parse_datalog_command(query_str)?;
 
         let query = match cmd {
+            DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
             DatalogCommand::Query(q) => q,
             DatalogCommand::Transact(_) => {
                 bail_coded!(ErrorCode::Api005);
@@ -2091,20 +2099,14 @@ impl TxState {
         let cmd = parse_datalog_command(input)?;
 
         match cmd {
+            DatalogCommand::Update(update) => self.execute_update(ctx, inner, *update, None),
             DatalogCommand::Transact(_) | DatalogCommand::Retract(_) => {
                 Err(err_coded!(ErrorCode::Api002))
             }
             DatalogCommand::Query(ref q) => {
                 check_overrides(q, &inner.options.allow_overrides)?;
                 reject_unbound_slots(q)?;
-                let mut executor = DatalogExecutor::new_with_rules_and_functions(
-                    inner.fact_storage.clone(),
-                    inner.rules.clone(),
-                    inner.functions.clone(),
-                );
-                executor.set_limits(inner.options.limits());
-                executor.set_snapshot(self.read_snapshot(ctx, inner)?);
-                executor.execute(cmd)
+                self.executor(ctx, inner)?.execute(cmd)
             }
             DatalogCommand::Rule(rule) => {
                 let mut executor = DatalogExecutor::new_with_rules_and_functions(
@@ -2116,6 +2118,100 @@ impl TxState {
                 executor.execute(DatalogCommand::Rule(rule))
             }
         }
+    }
+
+    fn execute_with(
+        &mut self,
+        ctx: &mut WriteContext,
+        inner: &Inner,
+        input: &str,
+        bindings: &[(&str, crate::BindValue)],
+    ) -> Result<QueryResult> {
+        use crate::query::datalog::prepared::{substitute, validate_no_attribute_slots};
+        match parse_datalog_command(input)? {
+            DatalogCommand::Update(update) => {
+                self.execute_update(ctx, inner, *update, Some(bindings))
+            }
+            DatalogCommand::Query(query) => {
+                check_overrides(&query, &inner.options.allow_overrides)?;
+                validate_no_attribute_slots(&query)?;
+                let bindings = bindings
+                    .iter()
+                    .map(|(name, value)| (*name, value))
+                    .collect();
+                let query = substitute(&query, &bindings)?;
+                let executor = self.executor(ctx, inner)?;
+                executor.execute(DatalogCommand::Query(query))
+            }
+            _ => bail_coded!(ErrorCode::Api029),
+        }
+    }
+
+    fn executor(&mut self, ctx: &WriteContext, inner: &Inner) -> Result<DatalogExecutor> {
+        let mut executor = DatalogExecutor::new_with_rules_and_functions(
+            inner.fact_storage.clone(),
+            inner.rules.clone(),
+            inner.functions.clone(),
+        );
+        executor.set_limits(inner.options.limits());
+        executor.set_snapshot(self.read_snapshot(ctx, inner, None)?);
+        Ok(executor)
+    }
+
+    fn execute_update(
+        &mut self,
+        ctx: &mut WriteContext,
+        inner: &Inner,
+        update: crate::query::datalog::types::DatalogUpdate,
+        bindings: Option<&[(&str, crate::BindValue)]>,
+    ) -> Result<QueryResult> {
+        check_overrides(&update.query, &inner.options.allow_overrides)?;
+        let update = if let Some(bindings) = bindings {
+            crate::query::datalog::prepared::substitute_update(&update, bindings)?
+        } else {
+            crate::query::datalog::prepared::reject_unbound_update_slots(&update)?;
+            update
+        };
+        let facts = {
+            let work = Arc::new(crate::query::work::Work::new(
+                update.max_work.literal(":max-work")?,
+            ));
+            let mut executor = DatalogExecutor::new_with_rules_and_functions(
+                inner.fact_storage.clone(),
+                inner.rules.clone(),
+                inner.functions.clone(),
+            );
+            executor.set_limits(inner.options.limits());
+            executor.check_update_callbacks(&update.query)?;
+            executor.set_snapshot(self.read_snapshot(ctx, inner, Some(&work))?);
+            update::discover(&executor, update, work)?
+        };
+        let tx_id = self.staged.next_tx_id();
+        #[cfg(not(target_arch = "wasm32"))]
+        let tx_id = self.large.as_ref().map_or(tx_id, |tx| tx.tx_id());
+        crate::graph::storage::check_valid_windows(&facts, tx_id)?;
+        crate::graph::storage::check_one_window_per_triple(&facts)?;
+        refuse_if_failed(ctx)?;
+        if facts.is_empty() {
+            return Ok(QueryResult::Ok);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let chunk = statement::tx_chunk_facts(self.chunk_facts);
+            if self.large.is_some() {
+                let mut facts = facts;
+                self.write_statement(ctx, facts.chunks_mut(chunk).map(Ok))?;
+                return Ok(QueryResult::Ok);
+            }
+            if matches!(ctx, WriteContext::File { .. })
+                && self.staged.pending_facts.len().saturating_add(facts.len()) > chunk
+            {
+                self.become_large(ctx, Current::Small(facts))?;
+                return Ok(QueryResult::Ok);
+            }
+        }
+        self.staged.stage(facts);
+        Ok(QueryResult::Ok)
     }
 
     fn incoming_refs(
@@ -2145,15 +2241,22 @@ impl TxState {
     /// large transaction its working trees, which hold every committed and
     /// pending fact and its finished statements; otherwise the database with
     /// the staged facts after its pending ones.
-    fn read_snapshot(&self, ctx: &WriteContext, inner: &Inner) -> Result<Snapshot> {
+    fn read_snapshot(
+        &mut self,
+        ctx: &WriteContext,
+        inner: &Inner,
+        work: Option<&crate::query::work::Work>,
+    ) -> Result<Snapshot> {
         let snapshot = inner.fact_storage.snapshot()?;
         #[cfg(not(target_arch = "wasm32"))]
-        if let (Some(tx), WriteContext::File { pfs, .. }) = (&self.large, ctx) {
-            return Ok(snapshot.with_committed(pfs.large_reader(tx)));
+        if let (Some(tx), WriteContext::File { pfs, .. }) = (&self.large, ctx)
+            && self.staged.pending_facts.is_empty()
+        {
+            return Ok(snapshot.with_committed(pfs.large_incoming_reader(tx)));
         }
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
-        Ok(snapshot.with_staged(self.staged.read_view()))
+        Ok(snapshot.with_staged(self.staged.read_view(work)?))
     }
 
     /// Make the transaction large with `current`, the statement that takes
@@ -2198,9 +2301,10 @@ impl TxState {
         let written = if self.staged.pending_facts.is_empty() {
             Ok(())
         } else {
-            pfs.write_staged_chunk(&mut tx, &mut self.staged.pending_facts)
+            pfs.write_staged_chunk(&mut tx, self.staged.pending_facts.as_mut_slice())
         };
         self.staged.incoming = crate::incoming::RefPositions::default();
+        self.staged.read_indexes = Default::default();
         if written.is_ok() {
             self.staged.pending_facts = Vec::new();
         } else {
@@ -2215,7 +2319,10 @@ impl TxState {
         self.large = Some(tx);
         written?;
         match current {
-            Current::Small(facts) => self.write_statement(ctx, std::iter::once(Ok(facts))),
+            Current::Small(mut facts) => {
+                let chunk = statement::tx_chunk_facts(self.chunk_facts);
+                self.write_statement(ctx, facts.chunks_mut(chunk).map(Ok))
+            }
             Current::Large(statement) => self.write_statement(ctx, statement.chunks()?),
         }
     }
@@ -2281,7 +2388,7 @@ impl TxState {
             }
             return Ok(());
         }
-        let facts_to_commit = std::mem::take(&mut self.staged.pending_facts);
+        let facts_to_commit = self.staged.take_facts();
 
         if !facts_to_commit.is_empty() {
             let (facts_to_commit, tx_id) = Staged::checked_for_commit(facts_to_commit)?;
@@ -2324,13 +2431,14 @@ impl TxState {
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
         self.staged.pending_facts.clear();
+        self.staged.read_indexes = Default::default();
     }
 }
 
 impl<'a> WriteTransaction<'a> {
     /// Execute a Datalog command within this transaction.
     ///
-    /// - **Writes** (transact / retract): buffered in-memory; not durable until `commit()`.
+    /// - **Writes** (transact / retract): staged; not durable until `commit()`.
     ///   Returns `Ok(QueryResult::Ok)` immediately (not `Transacted`/`Retracted`).
     /// - **Reads** (query): see committed facts in `FactStorage` **plus** all facts
     ///   buffered in this transaction (read-your-own-writes).
@@ -2342,6 +2450,70 @@ impl<'a> WriteTransaction<'a> {
     pub fn execute(&mut self, input: &str) -> Result<QueryResult, MinigrafError> {
         self.state
             .execute(&mut self.guard.ctx, self.inner, input)
+            .map_err(MinigrafError::from)
+    }
+
+    // Execute a query or derived `update` with typed `$slot` bindings.
+    //
+    // Updates require an explicit write transaction and return [`QueryResult::Ok`].
+    // Matching uses one pre-statement view, including earlier statements. The
+    // complete delta is validated before staging; discovery errors stage nothing.
+    // Templates preserve stored value types. Attributes must resolve to a keyword
+    // other than a pseudo-attribute: a constant, a `$slot`, or a bound variable,
+    // including a variable bound to a Keyword in a value position.
+    // Duplicate triples collapse; a triple both asserted and retracted is an error.
+    // Retractions withdraw whole triples;
+    // assertion windows use `:valid-from`/`:valid-to`, defaulting to transaction
+    // time and forever. A transaction containing only empty matches takes no
+    // transaction counter. Query matching is unchanged: a keyword can join a Ref
+    // naming the same entity. To select stored Ref edges, bind the edge's value
+    // to its own variable and guard it with `ref?` before comparing to the target.
+    //
+    // Both `:max-work` and `:max-writes` are required. `:max-writes` counts distinct
+    // assertions plus retractions, including absent retractions. It is checked
+    // after discovery, so any discovered assert/retract conflict takes precedence
+    // over write exhaustion. Work, memory and other discovery errors can still
+    // stop discovery first. `:max-work` charges each inspected stored version
+    // (including dead versions, lookahead,
+    // setup and cost probes), examined intermediate candidate (including rejected
+    // candidates and repeated probes), and template attempt before deduplication.
+    // Dictionary enumeration counts; index routing, exact dictionary lookups and
+    // fixed prefix-end probes do not. One counter covers every operator, rewound
+    // subplan and recursive round. Exhaustion stops discovery before staging;
+    // applying the accepted delta and promotion are outside the work budget.
+    // `:query-memory-limit` (else the database limit) estimates retained operator
+    // state, bindings, delta and deduplication state in bytes; it is not a total
+    // memory ceiling. Discovery temporaries charge records before retention, bounding
+    // their entry counts by charged work. Their bytes also depend on payload size,
+    // simultaneous representations, container overhead and fixed-batch exclusions.
+    // Already-resident staging indexes and working trees are not query memory.
+    // Registered callbacks are rejected, including those in called rules.
+    //
+    // The first read lazily indexes only facts staged since the last read.
+    // Catch-up is uncharged transaction maintenance, as for ordinary queries:
+    // one update may make one unbudgeted pass over that suffix. Repeats do no
+    // catch-up. Cache population is outside :max-work and the byte meter;
+    // discovery scans remain charged. Snapshots retain their captured prefix.
+    // Bound-value probes in pending/staged data may inspect all facts of the
+    // selected attribute ([#762](https://github.com/project-minigraf/minigraf/issues/762));
+    // durable and large working-tree value probes remain target-local. The optional
+    // `:query-memory-limit`, `:max-derived-facts` and `:max-iterations` keywords
+    // obey [`OpenOptions::allow_overrides`]. Memory is unlimited by default.
+    // Queries through this method return their ordinary [`QueryResult::QueryResults`].
+    //
+    // # Errors
+    // Binding errors retain API-022/023/024. Other commands return API-029.
+    // Work exhaustion is QRY-016, write exhaustion QRY-017, conflicts QRY-018, callbacks QRY-019,
+    // invalid templates QRY-020 and memory exhaustion QRY-012. Storage failures
+    // during application retain the existing failed-handle semantics.
+    #[doc(hidden)]
+    pub fn execute_with(
+        &mut self,
+        input: &str,
+        bindings: &[(&str, crate::BindValue)],
+    ) -> Result<QueryResult, MinigrafError> {
+        self.state
+            .execute_with(&mut self.guard.ctx, self.inner, input, bindings)
             .map_err(MinigrafError::from)
     }
 
@@ -2385,7 +2557,7 @@ impl<'a> WriteTransaction<'a> {
     }
 
     /// This transaction's chunk size after the clamp, for tests.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn chunk(&self) -> usize {
         statement::tx_chunk_facts(self.state.chunk_facts)
     }
@@ -2466,6 +2638,7 @@ pub(crate) struct Staged {
     /// Facts buffered in this transaction (not yet committed to FactStorage).
     pub(crate) pending_facts: Vec<Fact>,
     incoming: crate::incoming::RefPositions,
+    read_indexes: crate::graph::storage::StagedIndexes,
     /// Synthetic tx_count assigned to the next staged write batch.
     next_pending_tx_count: u64,
     /// Synthetic tx_id seed used to keep staged writes monotonic.
@@ -2511,6 +2684,7 @@ impl Staged {
         Staged {
             pending_facts: Vec::new(),
             incoming: crate::incoming::RefPositions::default(),
+            read_indexes: crate::graph::storage::StagedIndexes::default(),
             next_pending_tx_count: current_tx_count.saturating_add(1),
             next_pending_tx_id: crate::graph::types::tx_id_now(),
         }
@@ -2525,7 +2699,6 @@ impl Staged {
     pub(crate) fn stage(&mut self, facts: Vec<Fact>) {
         let staged_tx_id = self.next_tx_id();
         let staged_tx_count = self.next_pending_tx_count;
-
         self.pending_facts.reserve(facts.len());
         for mut fact in facts {
             fact.tx_id = staged_tx_id;
@@ -2533,27 +2706,21 @@ impl Staged {
             self.incoming.insert(&fact, self.pending_facts.len());
             self.pending_facts.push(fact);
         }
-
         self.next_pending_tx_id = staged_tx_id.saturating_add(1);
         self.next_pending_tx_count = self.next_pending_tx_count.saturating_add(1);
     }
 
-    /// The staged facts as a query inside the transaction reads them: a
-    /// default `valid_from` stays the sentinel until the commit stamps it;
-    /// reads see it as the fact's own staged tx_id.
-    pub(crate) fn read_view(&self) -> Vec<Fact> {
-        #[cfg(any(test, feature = "test-hooks"))]
-        crate::incoming::enumerated_many(self.pending_facts.len());
-        self.pending_facts
-            .iter()
-            .cloned()
-            .map(|mut f| {
-                if f.asserted && f.valid_from == VALID_FROM_USE_TX_TIME {
-                    f.valid_from = f.tx_id.cast_signed();
-                }
-                f
-            })
-            .collect()
+    pub(crate) fn read_view(
+        &mut self,
+        work: Option<&crate::query::work::Work>,
+    ) -> Result<crate::graph::storage::StagedStore> {
+        self.read_indexes.snapshot(&self.pending_facts, work)
+    }
+
+    pub(crate) fn take_facts(&mut self) -> Vec<Fact> {
+        self.read_indexes = Default::default();
+        self.incoming = crate::incoming::RefPositions::default();
+        std::mem::take(&mut self.pending_facts)
     }
 
     /// The staged `facts` a commit writes, and its `tx_id`, or the error that
@@ -2691,7 +2858,7 @@ impl std::fmt::Debug for OwnedWriteTransaction {
 
 impl OwnedWriteTransaction {
     /// Execute a Datalog command within this transaction, as
-    /// [`WriteTransaction::execute`] does: a `transact`/`retract` is staged
+    /// [`WriteTransaction::execute`] does: a `transact`/`retract`/`update` is staged
     /// and returns `QueryResult::Ok`, a query reads the committed state plus
     /// what is staged, and a rule is registered at once.
     ///
@@ -2714,6 +2881,29 @@ impl OwnedWriteTransaction {
         let _running = RunningHere::enter();
         self.state
             .execute(&mut slot.ctx, inner, input)
+            .map_err(MinigrafError::from)
+    }
+
+    // Execute a query or derived update with typed bindings, with the semantics,
+    // budgets, memory estimates and errors of [`WriteTransaction::execute_with`].
+    // May execute on any thread; callbacks cannot reenter the database.
+    //
+    // # Errors
+    // As [`WriteTransaction::execute_with`]; API-001 if the write lock is poisoned.
+    #[doc(hidden)]
+    pub fn execute_with(
+        &mut self,
+        input: &str,
+        bindings: &[(&str, crate::BindValue)],
+    ) -> Result<QueryResult, MinigrafError> {
+        let inner = &self.db.inner;
+        let mut slot = inner
+            .write_lock
+            .lock()
+            .map_err(|_| MinigrafError::from(err_coded!(ErrorCode::Api001)))?;
+        let _running = RunningHere::enter();
+        self.state
+            .execute_with(&mut slot.ctx, inner, input, bindings)
             .map_err(MinigrafError::from)
     }
 
@@ -2820,6 +3010,215 @@ impl Drop for OwnedWriteTransaction {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    #[test]
+    fn staged_snapshot_keeps_its_prefix_and_defaults() {
+        let storage = FactStorage::new();
+        let mut staged = Staged::new(0);
+        let fact = Fact::with_valid_time(
+            uuid::Uuid::from_u128(1),
+            ":a".into(),
+            Value::Integer(1),
+            0,
+            0,
+            VALID_FROM_USE_TX_TIME,
+            i64::MAX,
+        );
+        staged.stage(vec![fact.clone(), fact]);
+        let before = storage
+            .snapshot()
+            .unwrap()
+            .with_staged(staged.read_view(None).unwrap());
+        let concurrent = before.clone();
+        let reader = std::thread::spawn(move || {
+            for _ in 0..100 {
+                let facts = concurrent
+                    .pending_records(crate::storage::Scan::All, &crate::storage::TxBound::All)
+                    .unwrap();
+                assert_eq!(facts.len(), 1);
+                assert!(facts[0].asserted);
+            }
+        });
+        staged.stage(vec![Fact::retract(
+            uuid::Uuid::from_u128(1),
+            ":a".into(),
+            Value::Integer(1),
+            0,
+        )]);
+        let after = storage
+            .snapshot()
+            .unwrap()
+            .with_staged(staged.read_view(None).unwrap());
+        let old = before.pending_range(0, usize::MAX).unwrap();
+        let new = after.pending_range(0, usize::MAX).unwrap();
+        assert_eq!(old.len(), 1);
+        assert_eq!(new.len(), 2);
+        assert!(old[0].asserted);
+        assert!(!new[1].asserted);
+        assert_eq!(old[0].valid_from, old[0].tx_id.cast_signed());
+        assert_eq!(staged.pending_facts[0].valid_from, VALID_FROM_USE_TX_TIME);
+        assert_eq!(before.pending_len(), 1);
+        assert_eq!(after.pending_len(), 2);
+        let retained = before
+            .pending_records(crate::storage::Scan::All, &crate::storage::TxBound::All)
+            .unwrap();
+        assert_eq!(retained.len(), 1);
+        assert!(retained[0].asserted);
+        reader.join().unwrap();
+    }
+
+    #[test]
+    fn rollback_resets_staged_read_cache() {
+        let db = Minigraf::in_memory().unwrap();
+        let mut tx = db.begin_write().unwrap();
+        let query = "(query [:find ?v :where [?e :a ?v]])";
+        tx.execute("(transact [[:e :a 1]])").unwrap();
+        let result = tx.execute(query).unwrap();
+        assert!(
+            matches!(result, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(1)]])
+        );
+
+        tx.state.rollback(&mut tx.guard.ctx);
+        let result = tx.execute(query).unwrap();
+        assert!(matches!(result, QueryResult::QueryResults { results, .. } if results.is_empty()));
+
+        tx.execute("(transact [[:e :a 2]])").unwrap();
+        let result = tx.execute(query).unwrap();
+        assert!(
+            matches!(result, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(2)]])
+        );
+    }
+
+    #[test]
+    fn staged_index_batches_resume_in_both_orders() {
+        use std::fmt::Write;
+        let db = Minigraf::in_memory().unwrap();
+        let mut tx = db.begin_write().unwrap();
+        for batch in 0..3 {
+            let mut statement = String::from("(transact [");
+            for i in (batch * 500..(batch + 1) * 500).rev() {
+                write!(statement, "[:e{i} :a {i}][:e{i} :b {i}][:e{i} :a {i}]").unwrap();
+            }
+            statement.push_str("])");
+            tx.execute(&statement).unwrap();
+        }
+        tx.execute("(retract [[:e0 :a 0][:e1499 :a 1499]])")
+            .unwrap();
+        let expected: Vec<_> = (1..1499).map(|i| vec![Value::Integer(i)]).collect();
+        for _ in 0..2 {
+            let result = tx
+                .execute("(query [:find ?v :where [?e :a ?v] :order-by [?v :asc]])")
+                .unwrap();
+            assert!(
+                matches!(result, QueryResult::QueryResults { results, .. } if results == expected)
+            );
+            let result = tx
+                .execute("(query [:find ?v :where [?e ?a ?v] :order-by [?v :asc]])")
+                .unwrap();
+            let expected: Vec<_> = (0..1500)
+                .flat_map(|i| {
+                    std::iter::repeat_n(
+                        vec![Value::Integer(i)],
+                        if i == 0 || i == 1499 { 1 } else { 2 },
+                    )
+                })
+                .collect();
+            assert!(
+                matches!(result, QueryResult::QueryResults { results, .. } if results == expected)
+            );
+        }
+        tx.commit().unwrap();
+    }
+
+    #[test]
+    fn staged_reads_incremental() {
+        use std::fmt::Write;
+        for (file, owned) in [(false, false), (false, true), (true, false), (true, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = if file {
+                Minigraf::open_with_options(
+                    dir.path().join("staged.graph"),
+                    OpenOptions::default().transaction_chunk_facts(1_000_000),
+                )
+                .unwrap()
+            } else {
+                Minigraf::in_memory().unwrap()
+            };
+            db.execute("(transact [[:target :wanted 1]])").unwrap();
+            let mut unrelated = String::from("(transact [");
+            for i in 0..100_000 {
+                write!(unrelated, "[:other{i} :unrelated {i}]").unwrap();
+            }
+            unrelated.push_str("])");
+            let query = "(query [:find ?v :where [:target :wanted ?v]])";
+            let queries = [
+                query,
+                "(query [:find ?v :where [:target ?a ?v]])",
+                "(query [:find ?v :where [?e :wanted ?v]])",
+            ];
+            let baseline = {
+                let mut tx = db.begin_write().unwrap();
+                tx.execute("(retract [[:target :wanted 1]])").unwrap();
+                tx.execute("(transact [[:target :wanted 2]])").unwrap();
+                tx.execute(query).unwrap();
+                let baseline: Vec<_> = queries.iter().map(|query| {
+                    crate::incoming::enumeration();
+                    let before = tx.execute(query).unwrap();
+                    let work = crate::incoming::enumeration();
+                    assert!(matches!(before, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(2)]]));
+                    work
+                }).collect();
+                tx.rollback();
+                baseline
+            };
+            let check = |execute: &mut dyn FnMut(&str) -> QueryResult| {
+                execute("(retract [[:target :wanted 1]])");
+                execute("(transact [[:target :wanted 2]])");
+                execute(&unrelated);
+                crate::incoming::enumeration();
+                execute(query);
+                let first = crate::incoming::enumeration().0;
+                assert_eq!(first, baseline[0].0 + 100_002);
+                for _ in 0..2 {
+                    for (query, baseline) in queries.iter().zip(&baseline) {
+                        crate::incoming::enumeration();
+                        let after = execute(query);
+                        let work = crate::incoming::enumeration();
+                        assert!(
+                            matches!(after, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(2)]])
+                        );
+                        assert!(
+                            work.0 <= baseline.0 + 2,
+                            "unrelated staged records must not be enumerated per read: {} vs {}",
+                            work.0,
+                            baseline.0
+                        );
+                    }
+                }
+                execute("(retract [[:target :wanted 2]])");
+                execute("(transact [[:target :wanted 3]])");
+                crate::incoming::enumeration();
+                assert!(
+                    matches!(execute(query), QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(3)]])
+                );
+                let catch_up = crate::incoming::enumeration().0;
+                execute(query);
+                assert_eq!(catch_up, crate::incoming::enumeration().0 + 2);
+            };
+            if owned {
+                let mut tx = db.begin_write_owned().unwrap();
+                check(&mut |q| tx.execute(q).unwrap());
+                tx.commit().unwrap();
+            } else {
+                let mut tx = db.begin_write().unwrap();
+                check(&mut |q| tx.execute(q).unwrap());
+                tx.commit().unwrap();
+            }
+            assert!(
+                matches!(db.execute("(query [:find ?v :where [:target :wanted ?v]])").unwrap(), QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(3)]])
+            );
+        }
+    }
+
     use super::*;
     use crate::graph::types::VALID_TIME_FOREVER;
 
@@ -4168,3 +4567,6 @@ mod wasi_tests {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod incoming_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod update_tests;

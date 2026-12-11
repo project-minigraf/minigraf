@@ -12,6 +12,10 @@ EBNF has no lookahead, so a pest lookahead appears as a comment: `(* not followe
 (* ── WORD-BOUNDARY HELPER ── *)
 word-cont             ::= letter | numeral | "?" | "_" | "-" | "/"
 kw-find               ::= ":find" (* not followed by word-cont *)  (* token *)
+kw-assert             ::= ":assert" (* not followed by word-cont *)  (* token *)
+kw-retract            ::= ":retract" (* not followed by word-cont *)  (* token *)
+kw-max-work           ::= ":max-work" (* not followed by word-cont *)  (* token *)
+kw-max-writes         ::= ":max-writes" (* not followed by word-cont *)  (* token *)
 kw-where              ::= ":where" (* not followed by word-cont *)  (* token *)
 kw-with               ::= ":with" (* not followed by word-cont *)  (* token *)
 kw-as-of              ::= ":as-of" (* not followed by word-cont *)  (* token *)
@@ -64,7 +68,7 @@ edn-vector ::= "[" edn-value* "]"
 edn-map    ::= "{" (edn-value edn-value)* "}"
 
 (* ── TOP-LEVEL COMMAND ── *)
-command ::= transact-cmd | retract-cmd | query-cmd | rule-cmd
+command ::= transact-cmd | retract-cmd | query-cmd | rule-cmd | update-cmd
 
 (* ── TRANSACT ── *)
 transact-cmd ::= "(" "transact" (valid-time-map fact-vector | fact-vector) ")"
@@ -78,13 +82,26 @@ valid-time-map  ::= "{" valid-time-pair* "}"
 valid-time-pair ::= (kw-valid-from | kw-valid-to) string-lit
 
 (* ── QUERY ── *)
-query-cmd     ::= "(" "query" query-vector ")"
-query-vector  ::= "[" query-section+ "]"
-query-section ::= find-section | where-section | as-of-section | valid-at-section
-                | any-valid-time-section | with-section | max-derived-facts-section
-                | max-results-section | query-memory-limit-section
-                | max-iterations-section | limit-section | offset-section
-                | order-by-section | distinct-section
+query-cmd                 ::= "(" "query" query-vector ")"
+query-vector              ::= "[" query-section+ "]"
+query-section             ::= find-section | where-section | as-of-section
+                            | valid-at-section | any-valid-time-section | with-section
+                            | max-derived-facts-section | max-results-section
+                            | query-memory-limit-section | max-iterations-section
+                            | limit-section | offset-section | order-by-section
+                            | distinct-section
+update-cmd                ::= "(" "update" "[" update-section* "]" ")"
+update-section            ::= where-section | assert-section | retract-section
+                            | max-work-section | max-writes-section | valid-at-section
+                            | any-valid-time-section | update-valid-from-section
+                            | update-valid-to-section | query-memory-limit-section
+                            | max-derived-facts-section | max-iterations-section
+assert-section            ::= kw-assert "[" retract-fact* "]"
+retract-section           ::= kw-retract "[" retract-fact* "]"
+max-work-section          ::= kw-max-work (integer-lit | bind-slot)
+max-writes-section        ::= kw-max-writes (integer-lit | bind-slot)
+update-valid-from-section ::= kw-valid-from (string-lit | bind-slot)
+update-valid-to-section   ::= kw-valid-to (string-lit | bind-slot)
 
 (* ── FIND SECTION ── *)
 find-section      ::= kw-find find-spec+
@@ -118,7 +135,8 @@ unary-form       ::= (* not followed by collect-set-head *) (unary-op | op-sym |
 binary-form      ::= binary-op expr-arg expr-arg
 collect-set      ::= "(" collect-set-head variable keyword ")"
 collect-set-head ::= "collect-set" (* not followed by word-cont *)  (* token *)
-unary-op         ::= "string?" | "integer?" | "float?" | "boolean?" | "nil?"  (* token *)
+unary-op         ::= "string?" | "integer?" | "float?" | "boolean?" | "nil?" | "ref?"
+                   | "keyword?"  (* token *)
 binary-op        ::= "<=" | ">=" | "!=" | "starts-with?" | "ends-with?" | "contains?"
                    | "matches?" | "not-in?" | "any-in?" | "all-in?" | "none-in?" | "in?"
                    | "<" | ">" | "=" | "+" | "-" | "*" | "/"  (* token *)

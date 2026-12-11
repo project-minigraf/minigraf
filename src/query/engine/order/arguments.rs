@@ -206,10 +206,12 @@ mod tests {
         };
         for kind in [
             JoinKind::ProbeValue {
+                ref_only: false,
                 key: 0,
                 build_inner: true,
             },
             JoinKind::ProbeValue {
+                ref_only: false,
                 key: 0,
                 build_inner: false,
             },

@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// [`CommittedReader`] over one committed meta's trees.
 pub struct OnDiskReader<B: StorageBackend + 'static> {
+    work: Option<Arc<crate::query::work::Work>>,
     backend: MutexStorageBackend<B>,
     cache: Arc<PageCache>,
     eavt_root: u64,
@@ -30,7 +31,7 @@ pub struct OnDiskReader<B: StorageBackend + 'static> {
     next_eid: u64,
     next_iid: u32,
     last_tx: u64,
-    shared: SharedDictCache,
+    shared: Arc<SharedDictCache>,
     /// How the generation's `tx_id`s run, read on first use (#551).
     tx_order: OnceLock<TxOrder>,
 }
@@ -38,6 +39,7 @@ pub struct OnDiskReader<B: StorageBackend + 'static> {
 impl<B: StorageBackend + 'static> OnDiskReader<B> {
     pub fn new(backend: Arc<Mutex<B>>, cache: Arc<PageCache>, meta: &MetaPage) -> Self {
         OnDiskReader {
+            work: None,
             backend: MutexStorageBackend(backend),
             cache,
             eavt_root: meta.eavt_root,
@@ -48,13 +50,15 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
             next_eid: meta.next_eid,
             next_iid: meta.next_iid,
             last_tx: meta.last_checkpointed_tx_count,
-            shared: SharedDictCache::default(),
+            shared: Arc::new(SharedDictCache::default()),
             tx_order: OnceLock::new(),
         }
     }
 
     fn dict(&self) -> DictReader<'_> {
-        DictReader::new(self.dict_root, &self.backend, &self.cache).with_shared(&self.shared)
+        DictReader::new(self.dict_root, &self.backend, &self.cache)
+            .with_shared(&self.shared)
+            .with_work(self.work.as_deref())
     }
 
     /// Facts of every `index` entry starting with `prefix`.
@@ -181,8 +185,20 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
         let mut dead = false;
         let mut skipped = 0usize;
         loop {
+            if let Some(work) = self.work.as_deref() {
+                if !cursor
+                    .peek_ref()?
+                    .is_some_and(|(k, _)| k.starts_with(prefix))
+                {
+                    group.flush(visit)?;
+                    return Ok(None);
+                }
+                work.charge()?;
+                crate::query::engine::work_event(Some(work), "examined_committed");
+            }
             let step = match cursor.next_ref()? {
                 Some((k, _)) if k.starts_with(prefix) => {
+                    crate::incoming::enumerated();
                     if dead && k.starts_with(&triple) {
                         Step::Pass(Seek::Triple)
                     } else {
@@ -244,7 +260,14 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
                     }
                     group.tx = Some(tx);
                     match key {
-                        Some(key) => group.assertions.push(key),
+                        Some(key) => {
+                            group.assertions.push(key);
+                            crate::query::engine::temporary(
+                                self.work.as_deref(),
+                                "temporary_live_group",
+                                group.assertions.len(),
+                            );
+                        }
                         None => group.retracted = true,
                     }
                 }
@@ -411,9 +434,14 @@ impl<B: StorageBackend + 'static> KeySource for OnDiskReader<B> {
             return Ok(false);
         }
         let mut cursor = LeafCursor::new(root, Some(prefix), &self.backend, &self.cache)?;
-        Ok(cursor
-            .next_ref()?
-            .is_some_and(|(k, _)| k.starts_with(prefix)))
+        let present = cursor
+            .peek_ref()?
+            .is_some_and(|(k, _)| k.starts_with(prefix));
+        if present {
+            crate::query::work::charge(self.work.as_deref())?;
+            crate::query::engine::work_event(self.work.as_deref(), "examined_order_probe");
+        }
+        Ok(present)
     }
 
     fn live_keys(
@@ -428,6 +456,7 @@ impl<B: StorageBackend + 'static> KeySource for OnDiskReader<B> {
         let root = self.root(index);
         self.live_walk(index, root, prefix, resume, bound, max, &mut |k| {
             out.push(KeyFact::decode(index, k)?);
+            crate::query::engine::temporary(self.work.as_deref(), "temporary_live_keys", out.len());
             Ok(())
         })
     }
@@ -480,6 +509,24 @@ impl<B: StorageBackend + 'static> LogSource for OnDiskReader<B> {
 }
 
 impl<B: StorageBackend + 'static> CommittedReader for OnDiskReader<B> {
+    fn with_work(&self, work: Arc<crate::query::work::Work>) -> Result<Arc<dyn CommittedReader>> {
+        Ok(Arc::new(Self {
+            work: Some(work),
+            backend: MutexStorageBackend(self.backend.0.clone()),
+            cache: self.cache.clone(),
+            eavt_root: self.eavt_root,
+            aevt_root: self.aevt_root,
+            avet_root: self.avet_root,
+            vaet_root: self.vaet_root,
+            dict_root: self.dict_root,
+            next_eid: self.next_eid,
+            next_iid: self.next_iid,
+            last_tx: self.last_tx,
+            shared: self.shared.clone(),
+            tx_order: self.tx_order.clone(),
+        }))
+    }
+
     fn incoming_ref_records(
         &self,
         target: EntityId,
@@ -626,7 +673,7 @@ impl<B: StorageBackend + 'static> CommittedReader for OnDiskReader<B> {
 }
 
 /// Every fact in `root`'s tree of kind `index`, in key order (tests, verify).
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub fn all_entries_as_facts(
     index: Index,
     root: u64,

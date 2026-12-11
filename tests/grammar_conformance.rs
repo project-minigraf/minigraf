@@ -43,6 +43,10 @@ fn parser_accepts(input: &str) -> bool {
     };
     if input.starts_with("(query") {
         db.prepare(input).is_ok()
+    } else if input.starts_with("(update") {
+        // API-028 is reached only after a complete update parses.
+        db.execute(input)
+            .is_err_and(|error| error.code() == "API-028")
     } else {
         db.execute(input).is_ok()
     }

@@ -15,6 +15,7 @@ pub(crate) fn project(batch: &Batch, find: &[usize], ctx: &mut Ctx<'_>) -> Resul
     let hints = Uuids::read(batch, find, ctx);
     let mut rows = Vec::with_capacity(batch.len);
     for i in 0..batch.len {
+        ctx.examine("examined_project")?;
         let mut row = Vec::with_capacity(find.len());
         for &slot in find {
             let cell = batch.cols.get(slot).and_then(|c| c.get(i));
@@ -44,6 +45,9 @@ struct Uuids {
 
 impl Uuids {
     fn read(batch: &Batch, find: &[usize], ctx: &Ctx<'_>) -> Option<Self> {
+        if ctx.snapshot.work.is_some() {
+            return None;
+        }
         let keys = ctx.keys?;
         let candidates = || {
             (0..batch.len).flat_map(|row| {
