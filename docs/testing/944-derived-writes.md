@@ -33,7 +33,7 @@ do not document the preview.
 | 21 | Grammar conformance, `grammar_doc_is_current`, bounded parser verifier; `KNOWN_DRIFT` remains empty |
 | 22 | Native build/test/Clippy/fmt below; file/WAL formats unchanged; additive transaction API |
 | 23 | Registry/reference tests cover all 11 new codes: PRS-126–129, QRY-016–020, API-028/029; no codes removed or reused |
-| 24 | Distribution measurement before the rollback reset: gate passes with 7,920 bytes of headroom |
+| 24 | Distribution binary at the final revision: gate passes with 7,920 bytes of headroom |
 | 25 | Partial: hidden API with plain maintainer comments and an executable integration example; public rustdoc and documentation-site coverage are absent for the preview |
 
 The integration tests live in `tests/update_test.rs`, `tests/update_model_test.rs`,
@@ -105,7 +105,7 @@ one codegen unit, symbol stripping and aborting panics.
 | Revision | Bytes | Headroom |
 |---|---:|---:|
 | Base `de068550d` | 1,255,120 | 24,880 |
-| Lazy staged cache, before rollback reset | 1,272,080 | 7,920 |
+| Final revision (lazy staged cache, uncharged catch-up) | 1,272,080 | 7,920 |
 | Feature − base | +16,960 | |
 
 The base build uses a source archive of `de068550d`. Both measurements use
@@ -198,9 +198,10 @@ Focused checks (Rust 1.89): `cargo test --lib catch_up` (2 passed), and
 in the full suite. The manifest still warns that the bench profile's `panic`
 setting is ignored.
 
-Size and staging/commit benchmarks were not repeated for this change: production
-code removes one catch-up charge call and updates the QRY-016 text. The earlier
-measurements retain their original revision and toolchain scope.
+Staging/commit benchmarks were not repeated for this change: production code
+removes one catch-up charge call and updates the QRY-016 text. The distribution
+binary was re-measured at the final revision with Rust 1.100.1: 1,272,080 bytes,
+unchanged.
 
 2026-12-10, before the rollback cache reset:
 
