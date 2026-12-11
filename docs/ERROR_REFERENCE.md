@@ -3748,10 +3748,10 @@ ValueSet::new(vec![inner]) // API-021
 
 **Error text**: `missing bind value for slot '${}'`
 
-**Cause**: A prepared query was executed (`PreparedQuery::execute` or `query`, or a binding's prepared handle) without a bind value for one of its `$slot`s. The `{}` names the slot. Nothing was read. Before v3.0.0 this was INT-033.
+**Cause**: A prepared query (`PreparedQuery::execute` or `query`, or a binding's prepared handle), or a transaction query/update (`execute_with`, browser `executeWith`) was executed without a bind value for one of its `$slot`s. The `{}` names the slot. Nothing was read. Before v3.0.0 this was INT-033.
 
 **Resolution**:
-- Pass a bind value for every `$slot` in the query. Bindings for names the query does not use are ignored, so a misspelt name shows up as this error.
+- Pass a bind value for every `$slot` in the query or update. Bindings for names the statement does not use are ignored, so a misspelt name shows up as this error.
 
 **Scenario**: A query is prepared with `$min-age` and executed with a binding named `min_age`.
 
@@ -3820,7 +3820,7 @@ ValueSet::new(vec![inner]) // API-021
 
 **Error text**: `update is not supported by this execution entry point`
 
-**Resolution**: Execute derived writes through `WriteTransaction::execute` / `execute_with` or their `OwnedWriteTransaction` counterparts. Autocommit, prepared-query and browser entry points cannot execute updates.
+**Resolution**: Execute derived writes through `WriteTransaction::execute` / `execute_with`, their `OwnedWriteTransaction` counterparts, or a binding transaction, including `BrowserWriteTransaction.execute` / `executeWith`. Only database/autocommit and prepared entry points reject updates; the REPL is autocommit. Database `query` entry points return API-012.
 
 ### API-029 execute_with accepts only query or update
 

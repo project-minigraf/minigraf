@@ -2,6 +2,26 @@
 
 ## Coverage Summary
 
+**#1015 browser update and typed execution:** 12 new `wasm_bindgen_test` cases
+in `src/browser/tx_tests/update.rs`, wired through `tx_tests.rs`, bring the
+browser inventory to **117 main-thread / 150 dedicated-worker tests**.
+Both complete suites pass locally in headless Chrome. The cases cover typed
+values and budgets, atomic errors and retry, lifecycle/getter reentry,
+10,000 unrelated staged facts, differential statement sequences against
+`OwnedWriteTransaction`, staging without persistence, rollback/drop,
+commit/reopen, failed IndexedDB flushes, and empty updates. OPFS staging is
+checked with a write fault armed until commit. The existing JS UDF reentry
+test now exercises both `execute` and `executeWith` against all five
+transaction methods. `update_entry_points_reject` is renamed
+`update_entry_points`: transaction updates succeed while database entry
+points retain API-028/API-012. `tests/browser/incoming_refs.ts` also checks
+the generated `executeWith` signature, optional bindings and JSON string return.
+Native default verification passes **2,260 tests, 23 ignored, 0 failed**
+(**2,283 total**); the separate doctest run passes **24, with 4 ignored**.
+The grammar verifier and error-registry/reference consistency checks run in
+the native suite. Historical counts and results below remain tied to their
+named revisions.
+
 **#1014 public derived-write API: 2,283 native default tests** (2,260 passed,
 23 ignored, 0 failed). The API uses lazy staged read catch-up. The borrowed
 `execute_with` rustdoc runs a typed update, a slotted query and a committed-data

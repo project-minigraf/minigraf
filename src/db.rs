@@ -6,7 +6,7 @@
 //! - `Minigraf::begin_write()` / `WriteTransaction` for explicit transactions
 //! - `Minigraf::checkpoint()` for manual WAL compaction
 
-mod update;
+pub(crate) mod update;
 
 use crate::graph::types::{Fact, TxId};
 
@@ -1522,7 +1522,7 @@ impl Minigraf {
     }
 
     /// One state of the store, for tests that open the engine directly.
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(all(test, any(not(target_arch = "wasm32"), feature = "browser")))]
     pub(crate) fn snapshot(&self) -> Result<Snapshot> {
         self.inner.fact_storage.snapshot()
     }
@@ -2165,27 +2165,19 @@ impl TxState {
         update: crate::query::datalog::types::DatalogUpdate,
         bindings: Option<&[(&str, crate::BindValue)]>,
     ) -> Result<QueryResult> {
-        check_overrides(&update.query, &inner.options.allow_overrides)?;
-        let update = if let Some(bindings) = bindings {
-            crate::query::datalog::prepared::substitute_update(&update, bindings)?
-        } else {
-            crate::query::datalog::prepared::reject_unbound_update_slots(&update)?;
-            update
-        };
-        let facts = {
-            let work = Arc::new(crate::query::work::Work::new(
-                update.max_work.literal(":max-work")?,
-            ));
-            let mut executor = DatalogExecutor::new_with_rules_and_functions(
-                inner.fact_storage.clone(),
-                inner.rules.clone(),
-                inner.functions.clone(),
-            );
-            executor.set_limits(inner.options.limits());
-            executor.check_update_callbacks(&update.query)?;
-            executor.set_snapshot(self.read_snapshot(ctx, inner, Some(&work))?);
-            update::discover(&executor, update, work)?
-        };
+        let mut executor = DatalogExecutor::new_with_rules_and_functions(
+            inner.fact_storage.clone(),
+            inner.rules.clone(),
+            inner.functions.clone(),
+        );
+        executor.set_limits(inner.options.limits());
+        let facts = update::prepare_delta(
+            executor,
+            update,
+            bindings,
+            &inner.options.allow_overrides,
+            |work| self.read_snapshot(ctx, inner, Some(work)),
+        )?;
         let tx_id = self.staged.next_tx_id();
         #[cfg(not(target_arch = "wasm32"))]
         let tx_id = self.large.as_ref().map_or(tx_id, |tx| tx.tx_id());
@@ -2465,11 +2457,12 @@ impl<'a> WriteTransaction<'a> {
     ///
     /// # Semantics
     ///
-    /// Updates require an explicit native Rust [`WriteTransaction`] or
-    /// [`OwnedWriteTransaction`]. Autocommit [`Minigraf::execute`],
-    /// [`Minigraf::prepare`], the REPL and browser APIs reject updates (`API-028`).
+    /// Updates require an explicit write transaction: [`WriteTransaction`],
+    /// [`OwnedWriteTransaction`] or a binding's transaction, including the browser's
+    /// `BrowserWriteTransaction` (`execute` / `executeWith`). Autocommit
+    /// [`Minigraf::execute`], [`Minigraf::prepare`] and the REPL reject updates
+    /// (`API-028`), as do the browser's database and prepared entry points.
     /// [`Minigraf::query`] returns `API-012`; read-only autocommit returns `API-014`.
-    /// Language bindings do not expose updates yet.
     ///
     /// An update reads one pre-statement view, including earlier statements in
     /// this transaction but never its own writes. It returns [`QueryResult::Ok`];

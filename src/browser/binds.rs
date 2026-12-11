@@ -1,4 +1,4 @@
-//! Bind values from JavaScript for `BrowserPreparedQuery` (#181).
+//! Bind values from JavaScript for prepared queries and typed transactions.
 //!
 //! A binding is a plain value or a typed form `{ type, value }`:
 //!
@@ -47,7 +47,7 @@ pub(super) fn read_bindings(bindings: &JsValue) -> Result<Vec<(String, BindValue
             "bindings must be an object of slot name to bind value",
         ));
     };
-    Object::entries(object)
+    Object::entries_typed(object)?
         .iter()
         .map(|entry| {
             let pair: Array = entry.unchecked_into();
