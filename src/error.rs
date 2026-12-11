@@ -1229,7 +1229,7 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
     (
         ErrorCode::Qry016,
         "QRY-016",
-        "update work budget exhausted",
+        "update :max-work budget exhausted",
         ErrorCategory::Query,
     ),
     (

@@ -211,11 +211,6 @@ fn growth_run(
         tx.execute(&growth).unwrap();
     }
     earlier(&mut tx);
-    if source == "staged" {
-        // AC18 compares discovery after the first read has indexed the staged prefix.
-        tx.execute("(query [:find ?e :where [?e :absent ?v]])")
-            .unwrap();
-    }
     if source == "working" {
         tx.state
             .become_large(&mut tx.guard.ctx, Current::Small(vec![]))
@@ -263,15 +258,29 @@ fn update_unrelated_growth() {
     for source in ["durable", "pending", "wal", "staged", "working"] {
         let baseline = growth_run(source, 0, false);
         let grown = growth_run(source, 100_000, false);
-        for ((before, enumerated_before), (after, enumerated_after)) in baseline.iter().zip(&grown)
+        for (repeat, ((before, enumerated_before), (after, enumerated_after))) in
+            baseline.iter().zip(&grown).enumerate()
         {
             assert_eq!(
                 after.get("work_charged"),
                 before.get("work_charged"),
                 "{source}: other attributes"
             );
+            let catch_up = if source == "staged" && repeat == 0 {
+                100_000
+            } else {
+                0
+            };
+            let mut before = before.clone();
+            let mut after = after.clone();
             assert_eq!(
-                enumerated_after, enumerated_before,
+                after.remove("examined_staged_catch_up").unwrap_or(0),
+                before.remove("examined_staged_catch_up").unwrap_or(0) + catch_up,
+                "{source}: only the first read indexes unrelated staged facts"
+            );
+            assert_eq!(
+                *enumerated_after,
+                *enumerated_before + catch_up as usize,
                 "{source}: unrelated enumeration/copy/index"
             );
             assert_eq!(after, before, "{source}: independent discovery events");

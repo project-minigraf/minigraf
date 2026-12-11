@@ -2,11 +2,11 @@
 
 ## Coverage Summary
 
-**#944 bounded derived writes: 2,275 native default tests** (2,252 passed,
+**#944 bounded derived writes: 2,276 native default tests** (2,253 passed,
 23 ignored, 0 failed). The undocumented preview uses lazy staged read catch-up. `transaction_execute_with_example` is an integration test; both
-transaction binding methods are hidden from rustdoc. Tests cover first-read
-catch-up, budget exhaustion and continuation, repeated reads without catch-up,
-retained concurrent snapshot prefixes, rollback cache reset, and unchanged
+transaction binding methods are hidden from rustdoc. Tests cover uncharged
+first-read catch-up with a zero work cap, suffix-only continuation, repeated
+reads without catch-up, retained concurrent snapshot prefixes, rollback cache reset, and unchanged
 incoming-reference reads.
 #944 adds one browser test (`update_entry_points_reject`) to each configuration,
 bringing the totals to **105 main-thread / 138 dedicated-worker** tests.
@@ -949,10 +949,12 @@ and command results, including feature-gated checks, are recorded in the
 - `update_limit_boundaries` checks B/B−1, zero and `i64::MAX`; the internal
   `work_counter_boundaries` checks `usize::MAX` arithmetic. Existing write/memory
   budget and atomicity tests remain applicable.
-- `update_staged_catch_up_is_lazy_and_charged` counts each newly indexed source
-  record, stops before exceeding the budget, resumes from its cursor, and checks
-  zero catch-up on repeats. `staged_reads_incremental` covers 100,000 unrelated
-  facts and a later two-fact suffix. `staged_snapshot_keeps_its_prefix_and_defaults`
+- `update_staged_catch_up_is_lazy_and_uncharged` counts each newly indexed source
+  record with a zero work cap, resumes only over new facts, and checks zero
+  catch-up on repeats. `update_unrelated_staged_catch_up_does_not_consume_work`
+  checks the first update after 100,000 unrelated staged facts against absent
+  and committed unrelated data, with identical charged work.
+  `staged_reads_incremental` covers 100,000 unrelated facts and a later two-fact suffix. `staged_snapshot_keeps_its_prefix_and_defaults`
   includes a concurrent retained reader.
 - `ordinary_queries_do_not_touch_work_counter` checks that ordinary staged and
   recursive reads perform no counter access. Their snapshots carry `None`, so

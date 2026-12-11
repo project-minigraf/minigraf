@@ -2489,14 +2489,14 @@ impl<'a> WriteTransaction<'a> {
     // Already-resident staging indexes and working trees are not query memory.
     // Registered callbacks are rejected, including those in called rules.
     //
-    // The first read lazily indexes only facts staged since the last read. Each
-    // catch-up record charges :max-work before copying or indexing; successful
-    // progress survives budget failure. Repeats do no catch-up. Cached records
-    // are transaction storage, excluded from the byte meter. Snapshots retain
-    // their captured prefix while the cache grows. Bound-value probes in
-    // pending/staged data may inspect all facts of the selected attribute
-    // ([#762](https://github.com/project-minigraf/minigraf/issues/762)); durable
-    // and large working-tree value probes remain target-local. The optional
+    // The first read lazily indexes only facts staged since the last read.
+    // Catch-up is uncharged transaction maintenance, as for ordinary queries:
+    // one update may make one unbudgeted pass over that suffix. Repeats do no
+    // catch-up. Cache population is outside :max-work and the byte meter;
+    // discovery scans remain charged. Snapshots retain their captured prefix.
+    // Bound-value probes in pending/staged data may inspect all facts of the
+    // selected attribute ([#762](https://github.com/project-minigraf/minigraf/issues/762));
+    // durable and large working-tree value probes remain target-local. The optional
     // `:query-memory-limit`, `:max-derived-facts` and `:max-iterations` keywords
     // obey [`OpenOptions::allow_overrides`]. Memory is unlimited by default.
     // Queries through this method return their ordinary [`QueryResult::QueryResults`].

@@ -34,7 +34,6 @@ impl StagedIndexes {
             .get(self.indexed..)
             .ok_or_else(|| err_coded!(ErrorCode::Int045, self.indexed))?
         {
-            crate::query::work::charge(work)?;
             crate::query::engine::work_event(work, "examined_staged_catch_up");
             let mut fact = fact.clone();
             if fact.asserted && fact.valid_from == crate::db::VALID_FROM_USE_TX_TIME {

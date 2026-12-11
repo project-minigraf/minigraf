@@ -165,7 +165,7 @@ with no `CodedError` anywhere in its chain.
 | QRY-013 | Rule head entity is not an entity | Query Execution |
 | QRY-014 | User function failed | Query Execution |
 | QRY-015 | collect-set found a set value | Query Execution |
-| QRY-016 | update work budget exhausted | Query Execution |
+| QRY-016 | update :max-work budget exhausted | Query Execution |
 | QRY-017 | update write budget exhausted | Query Execution |
 | QRY-018 | update asserts and retracts the same fact | Query Execution |
 | QRY-019 | update cannot call user-defined functions | Query Execution |
@@ -2619,11 +2619,11 @@ db.execute("(query [:find ?e :where [?e :mail ?m] [(email? ?m)]])")?;
 
 ---
 
-### QRY-016 update work budget exhausted
+### QRY-016 update :max-work budget exhausted
 
-**Error text**: `update work budget exhausted`
+**Error text**: `update :max-work budget exhausted`
 
-**Cause and resolution**: Discovery would exceed `:max-work`. Each inspected stored version, newly staged record copied/indexed during lazy read catch-up, examined intermediate candidate (including rejections and repeated probes), dictionary enumeration entry and template attempt before deduplication consumes one unit. Repeated reads do not pay catch-up for already-indexed records. All operators, rewound subplans and recursive rounds share the counter. No delta is staged on exhaustion. Increase the cap or narrow the match; see [acceptance evidence](testing/944-derived-writes.md#lazy-staged-reads-and-ac18ac19) for the accounting and memory guarantees.
+**Cause and resolution**: Discovery would exceed `:max-work`. Each stored version inspected during discovery, examined intermediate candidate (including rejections and repeated probes), dictionary enumeration entry and template attempt before deduplication consumes one unit. Lazy staged read catch-up is uncharged transaction maintenance, as for ordinary queries: one update may make one unbudgeted pass over facts staged since the last read. Repeated reads reuse the cache; subsequent discovery scans remain charged. All operators, rewound subplans and recursive rounds share the counter. No delta is staged on exhaustion. Increase the cap or narrow the match; see [acceptance evidence](testing/944-derived-writes.md#lazy-staged-reads-and-ac18ac19) for the accounting and memory guarantees.
 
 ### QRY-017 update write budget exhausted
 

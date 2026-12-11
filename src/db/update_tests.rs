@@ -7,31 +7,28 @@ const ALL: &str = "(query [:find ?e ?a ?v :where [?e ?a ?v] :any-valid-time])";
 const UPDATE: &str = "(update [:where [?e :a ?v] :retract [[?e :a ?v]] :assert [[?e :b ?v] [?e :link #uuid \"00000000-0000-0000-0000-000000000007\"]] :max-work 1000 :max-writes 5])";
 
 #[test]
-fn update_staged_catch_up_is_lazy_and_charged() {
+fn update_staged_catch_up_is_lazy_and_uncharged() {
     let db = Minigraf::in_memory().unwrap();
     let mut tx = db.begin_write().unwrap();
     tx.execute("(transact [[:a :unrelated 1] [:b :unrelated 2] [:c :unrelated 3]])")
         .unwrap();
     let command =
-        "(update [:where [?e :missing ?v] :assert [[?e :out ?v]] :max-work 2 :max-writes 0])";
-    work_events();
-    let result = tx.execute(command);
-    assert_eq!(result.unwrap_err().code(), "QRY-016");
-    let events = work_events();
-    assert_eq!(assert_work(&events), 2);
-    assert_eq!(events.get("examined_staged_catch_up"), Some(&2));
+        "(update [:where [?e :missing ?v] :assert [[?e :out ?v]] :max-work 0 :max-writes 0])";
     work_events();
     tx.execute(command).unwrap();
     let events = work_events();
-    assert_eq!(events.get("examined_staged_catch_up"), Some(&1));
-    assert_work(&events);
-    work_events();
+    assert_eq!(assert_work(&events), 0);
+    assert_eq!(events.get("examined_staged_catch_up"), Some(&3));
     tx.execute(command).unwrap();
-    assert_eq!(work_events().get("examined_staged_catch_up"), None);
+    let events = work_events();
+    assert_eq!(assert_work(&events), 0);
+    assert_eq!(events.get("examined_staged_catch_up"), None);
     tx.execute("(transact [[:d :unrelated 4]])").unwrap();
     work_events();
     tx.execute(command).unwrap();
-    assert_eq!(work_events().get("examined_staged_catch_up"), Some(&1));
+    let events = work_events();
+    assert_eq!(assert_work(&events), 0);
+    assert_eq!(events.get("examined_staged_catch_up"), Some(&1));
     assert_eq!(
         rows(
             tx.execute("(query [:find ?v :where [?e :unrelated ?v]])")
@@ -45,6 +42,56 @@ fn update_staged_catch_up_is_lazy_and_charged() {
         ]
     );
     tx.commit().unwrap();
+}
+
+#[test]
+fn update_unrelated_staged_catch_up_does_not_consume_work() {
+    use std::fmt::Write;
+
+    let mut unrelated = String::from("(transact [");
+    for i in 0..100_000 {
+        write!(unrelated, "[:u{i} :other {i}]").unwrap();
+    }
+    unrelated.push_str("])");
+    let mut baseline = None;
+    for source in ["staged", "absent", "committed"] {
+        let dir = tempfile::tempdir_in(".").unwrap();
+        let db = Minigraf::open_with_options(
+            dir.path().join("catch-up.graph"),
+            OpenOptions::new().transaction_chunk_facts(1_000_000),
+        )
+        .unwrap();
+        if source == "committed" {
+            db.execute(&unrelated).unwrap();
+            db.checkpoint().unwrap();
+        }
+        let mut tx = db.begin_write().unwrap();
+        if source == "staged" {
+            tx.execute(&unrelated).unwrap();
+        }
+        tx.execute("(transact [[:t :a 1]])").unwrap();
+        work_events();
+        tx.execute(
+            "(update [:where [?e :a ?v] :assert [[?e :b ?v]] :max-work 1000 :max-writes 5])",
+        )
+        .unwrap();
+        let events = work_events();
+        let work = assert_work(&events);
+        assert_eq!(work, *baseline.get_or_insert(work), "{source}");
+        let caught_up = if source == "staged" { 100_001 } else { 1 };
+        assert_eq!(events.get("examined_staged_catch_up"), Some(&caught_up));
+        assert_eq!(
+            rows(
+                tx.execute("(query [:find ?e ?v :where [?e :b ?v]])")
+                    .unwrap()
+            ),
+            vec![vec![
+                Value::Ref(uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, b":t")),
+                Value::Integer(1),
+            ]]
+        );
+        tx.rollback();
+    }
 }
 
 #[test]
@@ -305,12 +352,12 @@ fn assert_work(events: &std::collections::BTreeMap<&str, u64>) -> u64 {
     let charged = events.get("work_charged").copied().unwrap_or(0);
     let examined: u64 = events
         .iter()
-        .filter(|(k, _)| k.starts_with("examined_"))
+        .filter(|(k, _)| k.starts_with("examined_") && **k != "examined_staged_catch_up")
         .map(|(_, n)| n)
         .sum();
     assert_eq!(
         charged, examined,
-        "every examination and attempt needs a charge"
+        "every discovery examination and attempt needs a charge"
     );
     charged
 }

@@ -19,7 +19,7 @@ do not document the preview.
 | 7 | `update_duplicates_and_conflicts`, `update_conflict_precedes_write_budget_in_either_binding_order` |
 | 8 | `update_valid_time`, `update_retract_history`, `update_legacy_windows` |
 | 9 | `update_empty_match` |
-| 10 | `update_work_budget_paths`, `update_rejected_candidates_and_template_attempts`, `update_stored_relation_candidates`, `update_setup_probes_are_bounded`, `update_staged_catch_up_is_lazy_and_charged` |
+| 10 | `update_work_budget_paths`, `update_rejected_candidates_and_template_attempts`, `update_stored_relation_candidates`, `update_setup_probes_are_bounded`, `update_staged_catch_up_is_lazy_and_uncharged` |
 | 11 | `update_write_budget`, `update_conflict_precedes_write_budget_in_either_binding_order` |
 | 12 | `update_memory_budget`, `update_memory_budget_duplicate_bindings`, `update_history_run_bounded`, `update_committed_history_and_live_group_bounded`, `update_value_probe_setup_bounded` |
 | 13 | `update_limit_boundaries`, `work_counter_boundaries`, `update_bind_errors_and_overrides` |
@@ -27,7 +27,7 @@ do not document the preview.
 | 15 | `update_commit_rollback_reopen`, `update_wal_replay`, `rollback_resets_staged_read_cache` |
 | 16 | `type_predicates_ref_keyword` and its representative, reserved-name, textual/expression/imported-binder cases |
 | 17 | `update_message_cascade` |
-| 18 | `update_unrelated_growth`, `update_unrelated_growth_attribute_overlay`, `ref_probe_preserves_edge_representatives` |
+| 18 | `update_unrelated_staged_catch_up_does_not_consume_work`, `update_unrelated_growth`, `update_unrelated_growth_attribute_overlay`, `ref_probe_preserves_edge_representatives` |
 | 19 | `staged_reads_incremental`, `staged_snapshot_keeps_its_prefix_and_defaults`, `staged_index_batches_resume_in_both_orders`, `update_staging_keeps_cached_prefix`; medians below |
 | 20 | `update_model`, `update_model_lifecycle` (forced promotions require `test-hooks`) |
 | 21 | Grammar conformance, `grammar_doc_is_current`, bounded parser verifier; `KNOWN_DRIFT` remains empty |
@@ -57,30 +57,35 @@ The original fact buffer remains owned by the transaction, so retained snapshots
 do not cause staging to clone prior facts. Promotion and rollback replace the
 cache; retained snapshots continue to hold the old one.
 
-Catch-up is discovery work: an update charges one `:max-work` unit before copying
-or indexing each source record. Exhaustion stops before the next record and
-stages no delta. Successfully cached progress survives, so a later read resumes
-at the first unindexed source position. Subsequent scans charge their ordinary
-record/candidate costs separately. The cache is retained transaction storage,
-excluded from `:query-memory-limit`; its newly copied entries are bounded by
-charged catch-up work. Other discovery temporaries remain bounded in entries,
-not bytes; the memory meter estimates retained query state, not total memory.
-Ordinary queries use the same cache without a work cap. Incoming-reference
-lookup uses `RefPositions` and does not trigger query-cache catch-up.
+Catch-up is uncharged transaction maintenance, as for ordinary queries. It
+indexes already-accepted data at most once per source record, so unrelated
+staged volume does not consume an update's `:max-work`. One update may make
+one unbudgeted pass over facts staged since the last read. Subsequent discovery
+scans charge their ordinary record/candidate costs. The cache is retained
+transaction storage, excluded from both `:max-work` and `:query-memory-limit`;
+its newly copied entries are not bounded by either budget. Discovery temporaries
+remain bounded in entries, not bytes; the memory meter estimates retained query
+state, not total memory. Incoming-reference lookup uses `RefPositions` and does not trigger query-cache catch-up.
 
 - **AC18:** `update_unrelated_growth` compares fixed-budget cascade discovery
-  after the staged prefix has been indexed once. Adding 100,000 other-attribute
-  facts changes neither the delta nor the work/enumeration counts of the update
-  or its repeats. Durable and working-tree same-attribute growth stays local.
+  with no staged warm-up read. Adding 100,000 other-attribute facts changes
+  neither the delta nor charged work on the first update or its repeats.
+  Independent events count the first update's 100,000 additional catch-up
+  records; discovery events and enumeration excluding catch-up stay unchanged.
+  Durable and working-tree same-attribute growth stays local.
+  `update_unrelated_staged_catch_up_does_not_consume_work` stages 100,000
+  `[:uN :other N]` facts, then `[:t :a 1]`, and derives `[:t :b 1]` with
+  `:max-work 1000` and `:max-writes 5` before any read. Charged work equals
+  the runs where unrelated facts are absent or committed.
   Pending/staged same-attribute probes may examine that attribute's records
   (#762), checked by `update_unrelated_growth_attribute_overlay`.
 - **AC19:** `staged_reads_incremental` checks memory/file and borrowed/owned
   transactions with 100,000 unrelated staged facts. The first read enumerates
   the unindexed prefix once; repeats pay no catch-up. After two new facts,
   catch-up enumerates exactly two additional source records.
-  `update_staged_catch_up_is_lazy_and_charged` independently checks charged
-  catch-up, a partial-budget stop, continuation without rescanning, repeats,
-  and one later staged record.
+  `update_staged_catch_up_is_lazy_and_uncharged` independently checks full
+  catch-up with a zero work cap, zero catch-up on repeats, and only the new
+  suffix after another statement.
 - `staged_snapshot_keeps_its_prefix_and_defaults` checks same-statement duplicate
   reduction, synthetic default times, and a retained snapshot traversed on
   another thread while staging and cache extension proceed. The old snapshot
@@ -164,8 +169,10 @@ the largest staging increase is **+2.50%**, and the largest commit increase is
 
 ## Verification environment
 
-All native and cross-target checks use Rust 1.100.1 and `CARGO_BUILD_JOBS=6`.
-Full suites use `RUST_TEST_THREADS=6` and the test profile.
+The uncharged catch-up checks use Rust 1.100.0 and `CARGO_BUILD_JOBS=6`.
+Earlier measurements and checks below use Rust 1.100.1. Full suites use
+`RUST_TEST_THREADS=6` and the test profile. The browser build uses an isolated
+Rust 1.100.0 toolchain and target directory under the worktree.
 The bound-4 structural verifier uses `CARGO_PROFILE_TEST_OPT_LEVEL=2` and
 `CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true`, with a separate test target directory.
 This preserves test-profile assertions while accelerating exhaustive enumeration.
@@ -173,16 +180,27 @@ The ordinary suite and default-bound verifier retain the default test profile.
 
 ## Commands and results
 
-Commands use `cargo +1.100.1`; the environment is described above.
+Commands use the toolchain named for each run; the environment is described above.
 
-2026-12-11, including the rollback cache reset:
+2026-12-11, with uncharged staged catch-up (Rust 1.100.0):
 
 | Command | Result |
 |---|---|
 | `cargo build` | Passed |
-| `cargo test` | 2,252 passed, 23 ignored, 0 failed; 2,275 total |
+| `cargo test` | 2,253 passed, 23 ignored, 0 failed; 2,276 total |
+| `cargo test --features test-hooks` | 2,293 passed, 32 ignored, 0 failed; 2,325 total |
 | `cargo clippy --all-targets -- -D warnings` | Passed |
 | `cargo fmt --check` | Passed |
+| `cargo build --tests --target wasm32-unknown-unknown --features browser` | Passed; nine test-only unused-import/dead-code warnings |
+
+Focused checks (Rust 1.89): `cargo test --lib catch_up` (2 passed), and
+`cargo test --lib update_unrelated_growth` (2 passed). The QRY-016 registry/reference check passes
+in the full suite. The manifest still warns that the bench profile's `panic`
+setting is ignored.
+
+Size and staging/commit benchmarks were not repeated for this change: production
+code removes one catch-up charge call and updates the QRY-016 text. The earlier
+measurements retain their original revision and toolchain scope.
 
 2026-12-10, before the rollback cache reset:
 
