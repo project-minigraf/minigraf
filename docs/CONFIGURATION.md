@@ -132,7 +132,7 @@ updates; `execute_with` accepts queries and updates with typed bindings, parsing
 each call. Updates are unavailable through autocommit, `prepare`, the REPL or
 browser APIs (`API-028`); `Minigraf::query` returns `API-012`, and read-only
 autocommit returns `API-014`. Bindings follow separately (#1015). See the
-[`execute_with` contract and executable example](https://docs.rs/minigraf/latest/minigraf/db/struct.WriteTransaction.html#method.execute_with)
+[`execute_with` contract and executable example](https://docs.rs/minigraf/^3.0.0-alpha/minigraf/db/struct.WriteTransaction.html#method.execute_with)
 and [Update reference](https://project-minigraf.github.io/minigraf-docs/v3.0.0/datalog-reference/#update).
 
 Both `:max-work` and `:max-writes` are required non-negative integers. They are
@@ -183,8 +183,10 @@ sections obey [`allow_overrides`](#allow_overrides); a disallowed override retur
 | `:valid-from`, `:valid-to` | `Timestamp`, Unix milliseconds |
 
 Names omit `$`; unused bindings are ignored and duplicate names use the last
-binding. Missing bindings are `API-022`, wrong types `API-024`, and negative
-work/write caps `PRS-115`. A `:where` attribute slot remains `API-023`.
+binding. Missing bindings are `API-022`; wrong types, including non-integer
+work/write cap bindings, are `API-024`. A negative or non-integer cap literal,
+or a negative integer cap binding, is `PRS-115`. A `:where` attribute slot
+remains `API-023`.
 `execute_with` accepts only queries and updates (`API-029` for other commands,
 even with empty bindings); plain `execute` does not fill slots (`API-010`).
 

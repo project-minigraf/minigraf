@@ -2542,7 +2542,9 @@ impl<'a> WriteTransaction<'a> {
     /// # Errors
     ///
     /// - `API-022`: missing binding; `API-023`: a `:where` attribute slot;
-    ///   `API-024`: wrong binding type. A negative work/write cap is `PRS-115`.
+    ///   `API-024`: wrong binding type, including a non-integer work/write cap
+    ///   binding. A negative or non-integer cap literal, or a negative integer
+    ///   cap binding, is `PRS-115`.
     /// - `API-029`: a command other than `query` or `update`.
     /// - `PRS-126`: unsupported update syntax; `PRS-127`: missing/repeated section;
     ///   `PRS-128`: template not exactly `[E A V]`; `PRS-129`: template variable
