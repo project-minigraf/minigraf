@@ -5,7 +5,29 @@ use crate::query::datalog::types::{DatalogUpdate, EdnValue, FindSpec, PseudoAttr
 use crate::query::engine::meter::{HASH_ENTRY_OVERHEAD, Held, value_bytes};
 use std::collections::HashMap;
 
-pub(super) fn discover(
+pub(crate) fn prepare_delta(
+    mut executor: DatalogExecutor,
+    update: DatalogUpdate,
+    bindings: Option<&[(&str, crate::BindValue)]>,
+    overrides: &[Overridable],
+    snapshot: impl FnOnce(&crate::query::work::Work) -> Result<Snapshot>,
+) -> Result<Vec<Fact>> {
+    check_overrides(&update.query, overrides)?;
+    let update = if let Some(bindings) = bindings {
+        crate::query::datalog::prepared::substitute_update(&update, bindings)?
+    } else {
+        crate::query::datalog::prepared::reject_unbound_update_slots(&update)?;
+        update
+    };
+    let work = Arc::new(crate::query::work::Work::new(
+        update.max_work.literal(":max-work")?,
+    ));
+    executor.check_update_callbacks(&update.query)?;
+    executor.set_snapshot(snapshot(&work)?);
+    discover(&executor, update, work)
+}
+
+fn discover(
     executor: &DatalogExecutor,
     update: DatalogUpdate,
     work: Arc<crate::query::work::Work>,

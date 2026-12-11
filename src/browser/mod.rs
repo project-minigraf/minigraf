@@ -7,7 +7,7 @@
 
 /// The storage under a `BrowserDb`: page buffer or OPFS file.
 mod backend;
-/// Bind values read from JavaScript for prepared queries.
+/// Bind values read from JavaScript for prepared queries and transactions.
 mod binds;
 /// Synchronous in-memory page buffer with dirty-page tracking.
 pub mod buffer;
@@ -972,7 +972,7 @@ fn commit_stamped(
 
 /// A write transaction from `BrowserDb.beginWrite()` (#824).
 ///
-/// `execute` is synchronous: a `transact`/`retract` is staged and returns
+/// `execute` is synchronous: a `transact`/`retract`/`update` is staged and returns
 /// `{"ok":true}`; a `query` reads the committed facts plus the staged ones
 /// and returns `BrowserDb.execute`'s JSON; a `rule` is registered at once,
 /// and stays after a rollback. A statement that fails stages nothing and
@@ -982,7 +982,7 @@ fn commit_stamped(
 /// transaction (one `tx_count`) when it is called, and the promise resolves
 /// once they are stored in IndexedDB. `rollback()`, or freeing the object
 /// while open, discards them. After either, the transaction is finished:
-/// `execute`, `incomingRefs` and `commit` fail with `[API-018]`, and `rollback`
+/// `execute`, `executeWith`, `incomingRefs` and `commit` fail with `[API-018]`, and `rollback`
 /// does nothing. Calls back into this transaction from a user function of its
 /// own statement fail with `[INT-001]` before checking whether the transaction
 /// has finished or validating arguments.
@@ -1018,6 +1018,27 @@ impl BrowserWriteTransaction {
         };
         let _running = self.db.run();
         tx_execute(&self.db, staged, datalog)
+            .map(query_result_to_json)
+            .map_err(to_js_error)
+    }
+
+    /// Run a query or bounded update with the same bind values as prepared
+    /// queries. Returns JSON as `execute` does. Updates remain staged until
+    /// commit; a rejected statement leaves earlier staging intact.
+    /// Reentry is `[INT-001]`, then finished/closed is `[API-018]`, before
+    /// bindings are read. Other commands are `[API-029]`.
+    #[wasm_bindgen(js_name = executeWith)]
+    pub fn execute_with(
+        &self,
+        datalog: &str,
+        #[wasm_bindgen(unchecked_optional_param_type = "object | null")] bindings: JsValue,
+    ) -> Result<String, JsValue> {
+        let mut slot = self.borrow_staged()?;
+        self.db.admit()?;
+        let staged = slot.as_mut().ok_or_else(finished)?;
+        let _running = self.db.run();
+        let bindings = binds::read_bindings(&bindings)?;
+        tx_execute_command(&self.db, staged, datalog, Some(&as_slice(&bindings)))
             .map(query_result_to_json)
             .map_err(to_js_error)
     }
@@ -1203,7 +1224,6 @@ fn tx_execute(
     staged: &mut crate::db::Staged,
     datalog: &str,
 ) -> anyhow::Result<QueryResult> {
-    use crate::error::{ErrorCode, bail_coded};
     use crate::query::datalog::parser::statement;
 
     if let Some(kind) = statement::kind_of(datalog) {
@@ -1214,7 +1234,22 @@ fn tx_execute(
         staged.stage(facts);
         return Ok(QueryResult::Ok);
     }
+    tx_execute_command(db, staged, datalog, None)
+}
+
+fn tx_execute_command(
+    db: &Db,
+    staged: &mut crate::db::Staged,
+    datalog: &str,
+    bindings: Option<&[(&str, BindValue)]>,
+) -> anyhow::Result<QueryResult> {
+    use crate::error::bail_coded;
+    use crate::query::datalog::prepared::{substitute, validate_no_attribute_slots};
+
     let cmd = parse_datalog_command(datalog)?;
+    if bindings.is_some() && !matches!(cmd, DatalogCommand::Query(_) | DatalogCommand::Update(_)) {
+        bail_coded!(ErrorCode::Api029);
+    }
     let inner = db.borrow();
     let mut executor = DatalogExecutor::new_with_rules_and_functions(
         inner.fact_storage.clone(),
@@ -1222,14 +1257,42 @@ fn tx_execute(
         inner.functions.clone(),
     );
     match cmd {
-        DatalogCommand::Update(_) => bail_coded!(ErrorCode::Api028),
+        DatalogCommand::Update(update) => {
+            let facts = crate::db::update::prepare_delta(
+                executor,
+                *update,
+                bindings,
+                crate::Overridable::DEFAULTS,
+                |work| {
+                    Ok(inner
+                        .fact_storage
+                        .snapshot()?
+                        .with_staged(staged.read_view(Some(work))?))
+                },
+            )?;
+            crate::graph::storage::check_valid_windows(&facts, staged.next_tx_id())?;
+            crate::graph::storage::check_one_window_per_triple(&facts)?;
+            if !facts.is_empty() {
+                staged.stage(facts);
+            }
+            Ok(QueryResult::Ok)
+        }
         DatalogCommand::Transact(_) | DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api002),
-        DatalogCommand::Query(ref q) => {
-            crate::overrides::check_overrides(q, crate::Overridable::DEFAULTS)?;
-            crate::query::datalog::prepared::reject_unbound_slots(q)?;
+        DatalogCommand::Query(mut query) => {
+            crate::overrides::check_overrides(&query, crate::Overridable::DEFAULTS)?;
+            if let Some(bindings) = bindings {
+                validate_no_attribute_slots(&query)?;
+                let bindings = bindings
+                    .iter()
+                    .map(|(name, value)| (*name, value))
+                    .collect();
+                query = substitute(&query, &bindings)?;
+            } else {
+                crate::query::datalog::prepared::reject_unbound_slots(&query)?;
+            }
             let snapshot = inner.fact_storage.snapshot()?;
             executor.set_snapshot(snapshot.with_staged(staged.read_view(None)?));
-            executor.execute(cmd)
+            executor.execute(DatalogCommand::Query(query))
         }
         DatalogCommand::Rule(_) => executor.execute(cmd),
     }

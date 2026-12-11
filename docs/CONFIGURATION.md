@@ -126,12 +126,17 @@ at the defaults (both 1,000,000) `max_derived_facts` is reached first, and
 ## Derived-write budgets
 
 Bounded `update` statements and transaction `execute_with` are public Rust APIs
-from the next 3.0.0-line release (#944, #1014). Use an explicit native
-`WriteTransaction` or `OwnedWriteTransaction`: `execute` accepts unslotted
-updates; `execute_with` accepts queries and updates with typed bindings, parsing
-each call. Updates are unavailable through autocommit, `prepare`, the REPL or
-browser APIs (`API-028`); `Minigraf::query` returns `API-012`, and read-only
-autocommit returns `API-014`. Bindings follow separately (#1015). See the
+from the next 3.0.0-line release (#944, #1014), with binding parity in #1015.
+Use an explicit `WriteTransaction`, `OwnedWriteTransaction` or binding transaction:
+`execute` accepts unslotted updates; `execute_with` (browser `executeWith`)
+accepts queries and updates with typed bindings, parsing each call. Browser
+transactions use the prepared-query bind forms and `Overridable::DEFAULTS`;
+execution is synchronous and staging performs no IndexedDB flush or OPFS write.
+Only commit persists the writes. After an IndexedDB flush fails, staging remains
+allowed but commit refuses with `STG-046`.
+Updates are unavailable through database/autocommit, `prepare` and the REPL
+(`API-028`); database `query` returns `API-012`, and read-only autocommit returns
+`API-014`. See the
 [`execute_with` contract and executable example](https://docs.rs/minigraf/^3.0.0-alpha/minigraf/db/struct.WriteTransaction.html#method.execute_with)
 and [Update reference](https://project-minigraf.github.io/minigraf-docs/v3.0.0/datalog-reference/#update).
 

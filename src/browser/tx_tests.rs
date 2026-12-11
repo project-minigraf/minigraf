@@ -470,16 +470,24 @@ async fn user_function_calling_the_database_inside_a_transaction() {
 /// reference: an exclusive receiver otherwise fails in the generated glue.
 #[wasm_bindgen_test]
 async fn transaction_reentry_through_js_is_int001() {
-    for method in ["execute", "commit", "rollback", "incomingRefs"] {
-        let db = setup().await;
-        let state = js_sys::Object::new();
-        let predicate = js_sys::Function::new_with_args(
+    for outer in ["execute", "executeWith"] {
+        for method in [
+            "execute",
+            "executeWith",
+            "commit",
+            "rollback",
+            "incomingRefs",
+        ] {
+            let db = setup().await;
+            let state = js_sys::Object::new();
+            let predicate = js_sys::Function::new_with_args(
             "state,method",
             r#"return () => {
                 try {
                     const result = method === 'incomingRefs'
                         ? state.tx.incomingRefs(null, 'invalid', NaN)
                         : method === 'execute' ? state.tx.execute('invalid')
+                        : method === 'executeWith' ? state.tx.executeWith('invalid', {bad: Symbol()})
                         : state.tx[method]();
                     state.result = Promise.resolve(result).then(
                         () => 'unexpected success', e => String(e));
@@ -489,41 +497,44 @@ async fn transaction_reentry_through_js_is_int001() {
         )
         .call2(&JsValue::NULL, &state, &method.into())
         .unwrap();
-        db.register_predicate("reenter?", predicate).unwrap();
-        let tx = JsValue::from(db.begin_write().unwrap());
-        let run = js_sys::Function::new_with_args(
-            "tx,state",
-            r#"state.tx = tx;
-                tx.execute('(query [:find ?n :where [?e :person/name ?n] [(reenter? ?n)] :limit 1])');
+            db.register_predicate("reenter?", predicate).unwrap();
+            let tx = JsValue::from(db.begin_write().unwrap());
+            let run = js_sys::Function::new_with_args(
+                "tx,state,outer",
+                r#"state.tx = tx;
+                tx[outer]('(query [:find ?n :where [?e :person/name ?n] [(reenter? ?n)] :limit 1])');
                 return new Promise((resolve, reject) => {
                     const timer = setTimeout(() => reject('reentry hung'), 1500);
                     state.result.then(value => { clearTimeout(timer); resolve(value); },
                         error => { clearTimeout(timer); reject(error); });
                 });"#,
-        );
-        let result = run.call2(&JsValue::NULL, &tx, &state).unwrap();
-        let message = JsFuture::from(result.unchecked_into::<js_sys::Promise>())
-            .await
-            .unwrap()
-            .as_string()
-            .unwrap();
-        assert!(message.starts_with("[INT-001]"), "{method}: {message}");
-        let finish = js_sys::Function::new_with_args(
-            "tx",
-            "tx.execute('(transact [[:after :n 1]])'); return tx.commit();",
-        );
-        JsFuture::from(
-            finish
-                .call1(&JsValue::NULL, &tx)
+            );
+            let result = run
+                .call3(&JsValue::NULL, &tx, &state, &outer.into())
+                .unwrap();
+            let message = JsFuture::from(result.unchecked_into::<js_sys::Promise>())
+                .await
                 .unwrap()
-                .unchecked_into::<js_sys::Promise>(),
-        )
-        .await
-        .unwrap();
-        js_sys::Function::new_with_args("tx", "tx.free()")
-            .call1(&JsValue::NULL, &tx)
+                .as_string()
+                .unwrap();
+            assert!(message.starts_with("[INT-001]"), "{method}: {message}");
+            let finish = js_sys::Function::new_with_args(
+                "tx",
+                "tx.execute('(transact [[:after :n 1]])'); return tx.commit();",
+            );
+            JsFuture::from(
+                finish
+                    .call1(&JsValue::NULL, &tx)
+                    .unwrap()
+                    .unchecked_into::<js_sys::Promise>(),
+            )
+            .await
             .unwrap();
-        assert_eq!(db.inner.borrow().fact_storage.current_tx_count(), 2);
+            js_sys::Function::new_with_args("tx", "tx.free()")
+                .call1(&JsValue::NULL, &tx)
+                .unwrap();
+            assert_eq!(db.inner.borrow().fact_storage.current_tx_count(), 2);
+        }
     }
 }
 
@@ -561,9 +572,9 @@ async fn transaction_callback_close_is_busy_and_js_free_discards() {
 }
 
 #[wasm_bindgen_test]
-async fn update_entry_points_reject() {
+async fn update_entry_points() {
     let db = setup().await;
-    let input = "(update [:where [?e :person/name ?n] :retract [[?e :person/name ?n]] :max-work 10 :max-writes 10])";
+    let input = "(update [:where [?e :person/name ?n] :retract [[?e :person/name ?n]] :max-work 100 :max-writes 10])";
     assert_eq!(
         code_of(&db.execute(input.to_string()).await.unwrap_err()),
         "API-028"
@@ -571,10 +582,12 @@ async fn update_entry_points_reject() {
     assert_eq!(code_of(&db.prepare(input).err().unwrap()), "API-028");
     assert_eq!(code_of(&db.query(input).err().unwrap()), "API-012");
     let tx = db.begin_write().unwrap();
-    assert_eq!(code_of(&tx.execute(input).unwrap_err()), "API-028");
+    assert_eq!(tx.execute(input).unwrap(), r#"{"ok":true}"#);
     assert_eq!(
         sorted_rows(&tx.execute(NAMES).unwrap()),
-        vec![r#"["Alice"]"#, r#"["Bob"]"#, r#"["Carol"]"#]
+        Vec::<String>::new()
     );
     tx.rollback().unwrap();
 }
+
+mod update;
