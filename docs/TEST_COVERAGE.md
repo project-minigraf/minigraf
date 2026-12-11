@@ -5,7 +5,7 @@
 **#1015 browser update and typed execution:** 12 new `wasm_bindgen_test` cases
 in `src/browser/tx_tests/update.rs`, wired through `tx_tests.rs`, bring the
 browser inventory to **117 main-thread / 150 dedicated-worker tests**.
-Both complete suites pass locally in headless Chrome. The cases cover typed
+Both complete suites pass in headless Chrome and Firefox. The cases cover typed
 values and budgets, atomic errors and retry, lifecycle/getter reentry,
 10,000 unrelated staged facts, differential statement sequences against
 `OwnedWriteTransaction`, staging without persistence, rollback/drop,
