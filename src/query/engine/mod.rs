@@ -429,7 +429,7 @@ pub(crate) fn build(
 
 impl Stream {
     /// A stream of `root`'s batches, projecting slot 0 as `?x`.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn for_test(snapshot: Snapshot, root: Box<dyn Operator>) -> Self {
         let meter = Meter::unlimited();
         let bound_held = meter::Held::new(&meter, "AsOf");
@@ -516,7 +516,7 @@ impl Stream {
 
     /// The most bytes the query's holders counted at once, in total or for
     /// one tracked op (`Window`, `Aggregate`, `IdSpace`) (#863).
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(any(all(test, not(target_arch = "wasm32")), feature = "test-hooks"))]
     pub(crate) fn memory_peak(&self, op: Option<&str>) -> usize {
         match op {
             Some(op) => self.meter.peak_for(op),

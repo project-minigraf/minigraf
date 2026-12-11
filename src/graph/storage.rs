@@ -1463,7 +1463,7 @@ fn pending_fact(p: &PendingStore, pos: usize) -> Result<Fact> {
 
 impl FactStorage {
     /// [`Snapshot::live_facts_of_scans`] for one scan of a new snapshot (tests).
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn get_live_facts(
         &self,
         scan: crate::storage::Scan<'_>,

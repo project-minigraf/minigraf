@@ -1522,7 +1522,7 @@ impl Minigraf {
     }
 
     /// One state of the store, for tests that open the engine directly.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn snapshot(&self) -> Result<Snapshot> {
         self.inner.fact_storage.snapshot()
     }
@@ -2557,7 +2557,7 @@ impl<'a> WriteTransaction<'a> {
     }
 
     /// This transaction's chunk size after the clamp, for tests.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn chunk(&self) -> usize {
         statement::tx_chunk_facts(self.state.chunk_facts)
     }

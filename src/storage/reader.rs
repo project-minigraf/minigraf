@@ -673,7 +673,7 @@ impl<B: StorageBackend + 'static> CommittedReader for OnDiskReader<B> {
 }
 
 /// Every fact in `root`'s tree of kind `index`, in key order (tests, verify).
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub fn all_entries_as_facts(
     index: Index,
     root: u64,

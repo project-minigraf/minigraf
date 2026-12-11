@@ -50,7 +50,7 @@ pub enum SlotState {
 
 impl SlotState {
     /// True if this slot holds a valid meta of `generation`.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub fn is_valid_generation(&self, generation: u64) -> bool {
         matches!(self, SlotState::Valid(m) if m.generation == generation)
     }

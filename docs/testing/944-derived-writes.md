@@ -169,7 +169,8 @@ the largest staging increase is **+2.50%**, and the largest commit increase is
 
 ## Verification environment
 
-The uncharged catch-up checks use Rust 1.100.0 and `CARGO_BUILD_JOBS=6`.
+The uncharged catch-up checks use Rust 1.100.0 for full suites and Rust 1.89
+for focused `catch_up`/`update_unrelated_growth` runs, with `CARGO_BUILD_JOBS=6`.
 Earlier measurements and checks below use Rust 1.100.1. Full suites use
 `RUST_TEST_THREADS=6` and the test profile. The browser build uses an isolated
 Rust 1.100.0 toolchain and target directory under the worktree.
@@ -191,9 +192,9 @@ Commands use the toolchain named for each run; the environment is described abov
 | `cargo test --features test-hooks` | 2,293 passed, 32 ignored, 0 failed; 2,325 total |
 | `cargo clippy --all-targets -- -D warnings` | Passed |
 | `cargo fmt --check` | Passed |
-| `cargo build --tests --target wasm32-unknown-unknown --features browser` | Passed; nine test-only unused-import/dead-code warnings |
+| `cargo build --tests --target wasm32-unknown-unknown --features browser` | Passed; no code warnings |
 
-Focused checks (Rust 1.89): `cargo test --lib catch_up` (2 passed), and
+Focused checks: `cargo test --lib catch_up` (2 passed), and
 `cargo test --lib update_unrelated_growth` (2 passed). The QRY-016 registry/reference check passes
 in the full suite. The manifest still warns that the bench profile's `panic`
 setting is ignored.

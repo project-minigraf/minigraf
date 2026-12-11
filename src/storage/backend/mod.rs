@@ -6,7 +6,7 @@ pub mod file;
 
 #[cfg(test)]
 pub mod fault_inject;
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub use fault_inject::FaultInjectingBackend;
 
 // Future: WASM backend

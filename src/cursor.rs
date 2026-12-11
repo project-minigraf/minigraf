@@ -97,7 +97,7 @@ impl Cursor {
     }
 
     /// The engine stream, while it has rows to give.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn stream_mut(&mut self) -> Option<&mut Stream> {
         self.stream.as_deref_mut()
     }
@@ -114,7 +114,7 @@ impl Cursor {
 
     /// The engine's operator counters (spec §6.3); empty once the stream is
     /// done or for an answer computed at open.
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn counters(&self) -> Vec<crate::query::engine::Counters> {
         self.stream
             .as_ref()
