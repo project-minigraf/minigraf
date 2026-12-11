@@ -35,7 +35,7 @@ pub(crate) fn set_reorder(on: bool) -> ReorderGuard {
     ReorderGuard(REORDER.with(|r| r.replace(on)))
 }
 
-/// Restores the previous [`set_reorder`] setting on drop.
+/// Restores the previous `set_reorder` setting on drop.
 #[cfg(any(test, feature = "test-hooks"))]
 #[must_use = "reordering is restored when the guard drops"]
 pub struct ReorderGuard(bool);
@@ -87,7 +87,7 @@ pub(crate) fn set_subplans(mode: Subplans) -> SubplansGuard {
     SubplansGuard(SUBPLANS.with(|s| s.replace(mode)))
 }
 
-/// Restores the previous [`set_subplans`] setting on drop.
+/// Restores the previous `set_subplans` setting on drop.
 #[cfg(any(test, feature = "test-hooks"))]
 #[must_use = "the setting is restored when the guard drops"]
 pub struct SubplansGuard(Subplans);

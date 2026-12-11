@@ -45,7 +45,7 @@ pub(crate) fn set_tx_chunk_facts(n: Option<usize>) -> TxChunkGuard {
     TxChunkGuard(CHUNK_FACTS.with(|c| c.replace(n)))
 }
 
-/// Restores the previous [`set_tx_chunk_facts`] setting on drop.
+/// Restores the previous `set_tx_chunk_facts` setting on drop.
 #[cfg(any(test, feature = "test-hooks"))]
 #[must_use = "the chunk size is restored when the guard drops"]
 pub struct TxChunkGuard(Option<usize>);

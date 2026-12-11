@@ -2438,11 +2438,13 @@ impl TxState {
 impl<'a> WriteTransaction<'a> {
     /// Execute a Datalog command within this transaction.
     ///
-    /// - **Writes** (transact / retract): staged; not durable until `commit()`.
+    /// - **Writes** (transact / retract / update): staged; not durable until `commit()`.
     ///   Returns `Ok(QueryResult::Ok)` immediately (not `Transacted`/`Retracted`).
     /// - **Reads** (query): see committed facts in `FactStorage` **plus** all facts
     ///   buffered in this transaction (read-your-own-writes).
     /// - **Rules**: registered immediately into the shared rule registry.
+    ///
+    /// Use [`Self::execute_with`] for queries or updates with typed bind slots.
     ///
     /// # Errors
     ///
@@ -2453,60 +2455,144 @@ impl<'a> WriteTransaction<'a> {
             .map_err(MinigrafError::from)
     }
 
-    // Execute a query or derived `update` with typed `$slot` bindings.
-    //
-    // Updates require an explicit write transaction and return [`QueryResult::Ok`].
-    // Matching uses one pre-statement view, including earlier statements. The
-    // complete delta is validated before staging; discovery errors stage nothing.
-    // Templates preserve stored value types. Attributes must resolve to a keyword
-    // other than a pseudo-attribute: a constant, a `$slot`, or a bound variable,
-    // including a variable bound to a Keyword in a value position.
-    // Duplicate triples collapse; a triple both asserted and retracted is an error.
-    // Retractions withdraw whole triples;
-    // assertion windows use `:valid-from`/`:valid-to`, defaulting to transaction
-    // time and forever. A transaction containing only empty matches takes no
-    // transaction counter. Query matching is unchanged: a keyword can join a Ref
-    // naming the same entity. To select stored Ref edges, bind the edge's value
-    // to its own variable and guard it with `ref?` before comparing to the target.
-    //
-    // Both `:max-work` and `:max-writes` are required. `:max-writes` counts distinct
-    // assertions plus retractions, including absent retractions. It is checked
-    // after discovery, so any discovered assert/retract conflict takes precedence
-    // over write exhaustion. Work, memory and other discovery errors can still
-    // stop discovery first. `:max-work` charges each inspected stored version
-    // (including dead versions, lookahead,
-    // setup and cost probes), examined intermediate candidate (including rejected
-    // candidates and repeated probes), and template attempt before deduplication.
-    // Dictionary enumeration counts; index routing, exact dictionary lookups and
-    // fixed prefix-end probes do not. One counter covers every operator, rewound
-    // subplan and recursive round. Exhaustion stops discovery before staging;
-    // applying the accepted delta and promotion are outside the work budget.
-    // `:query-memory-limit` (else the database limit) estimates retained operator
-    // state, bindings, delta and deduplication state in bytes; it is not a total
-    // memory ceiling. Discovery temporaries charge records before retention, bounding
-    // their entry counts by charged work. Their bytes also depend on payload size,
-    // simultaneous representations, container overhead and fixed-batch exclusions.
-    // Already-resident staging indexes and working trees are not query memory.
-    // Registered callbacks are rejected, including those in called rules.
-    //
-    // The first read lazily indexes only facts staged since the last read.
-    // Catch-up is uncharged transaction maintenance, as for ordinary queries:
-    // one update may make one unbudgeted pass over that suffix. Repeats do no
-    // catch-up. Cache population is outside :max-work and the byte meter;
-    // discovery scans remain charged. Snapshots retain their captured prefix.
-    // Bound-value probes in pending/staged data may inspect all facts of the
-    // selected attribute ([#762](https://github.com/project-minigraf/minigraf/issues/762));
-    // durable and large working-tree value probes remain target-local. The optional
-    // `:query-memory-limit`, `:max-derived-facts` and `:max-iterations` keywords
-    // obey [`OpenOptions::allow_overrides`]. Memory is unlimited by default.
-    // Queries through this method return their ordinary [`QueryResult::QueryResults`].
-    //
-    // # Errors
-    // Binding errors retain API-022/023/024. Other commands return API-029.
-    // Work exhaustion is QRY-016, write exhaustion QRY-017, conflicts QRY-018, callbacks QRY-019,
-    // invalid templates QRY-020 and memory exhaustion QRY-012. Storage failures
-    // during application retain the existing failed-handle semantics.
-    #[doc(hidden)]
+    /// Execute a `query` or bounded `update` with typed `$slot` bindings.
+    ///
+    /// Each call parses the input and substitutes bindings; this is not a prepared
+    /// statement. Supply slot names without `$`. Unused bindings are ignored; the
+    /// last binding wins if a name repeats. Other commands return `API-029`, even
+    /// with empty bindings. Use [`Self::execute`] for literal writes and rules;
+    /// it also accepts updates without slots. Unfilled slots there are `API-010`.
+    ///
+    /// # Semantics
+    ///
+    /// Updates require an explicit native Rust [`WriteTransaction`] or
+    /// [`OwnedWriteTransaction`]. Autocommit [`Minigraf::execute`],
+    /// [`Minigraf::prepare`], the REPL and browser APIs reject updates (`API-028`).
+    /// [`Minigraf::query`] returns `API-012`; read-only autocommit returns `API-014`.
+    /// Language bindings do not expose updates yet.
+    ///
+    /// An update reads one pre-statement view, including earlier statements in
+    /// this transaction but never its own writes. It returns [`QueryResult::Ok`];
+    /// its writes are staged and are not durable until [`Self::commit`]. Queries
+    /// return their ordinary [`QueryResult::QueryResults`].
+    ///
+    /// Templates are exactly `[E A V]` and preserve stored value types. An
+    /// attribute must resolve to a real Keyword: a constant, a slot bound to
+    /// `BindValue::Val(Value::Keyword(...))`, or a variable bound to a Keyword
+    /// (including from a value position). Pseudo-attributes are rejected with
+    /// `QRY-020`. Attribute slots in `:where` patterns remain `API-023`.
+    ///
+    /// Duplicate exact triples collapse. An assertion and retraction of the same
+    /// triple conflict (`QRY-018`), taking precedence over write exhaustion
+    /// (`QRY-017`); a work, memory or other discovery error can stop discovery
+    /// first. There is no implicit replacement: retract the old value and assert
+    /// the new one explicitly. Retractions withdraw whole triples. Assertions use
+    /// `:valid-from` / `:valid-to`, defaulting to transaction time / forever;
+    /// `:valid-at` and `:any-valid-time` only select matched data, not assertion
+    /// windows. An empty match stages nothing, and an otherwise empty transaction
+    /// takes no transaction count. Asserting an existing triple creates history,
+    /// as `transact` does.
+    ///
+    /// Keyword/Ref matching is unchanged. `ref?` and `keyword?` test the
+    /// representative value, not every stored value that joined it. To select
+    /// exact Ref edges, bind the edge's value to its own variable, guard it with
+    /// `ref?`, then compare it to the target. Registered user-defined functions,
+    /// including those in called rules, are rejected in updates (`QRY-019`), but
+    /// are permitted in queries through this method.
+    ///
+    /// # Budgets
+    ///
+    /// Both `:max-work` and `:max-writes` are required non-negative integers (or
+    /// slots bound to `BindValue::Val(Value::Integer(n))`, `n >= 0`). Zero is a
+    /// real limit. A zero-work update can succeed if discovery inspects nothing;
+    /// an empty match can still exhaust work.
+    ///
+    /// `:max-work` charges each inspected stored version (including dead
+    /// versions, lookahead, setup and cost probes), examined intermediate
+    /// candidate (including rejected candidates and repeated probes), dictionary
+    /// enumeration entry, and template attempt before deduplication. One counter
+    /// covers all operators, rewound subplans and recursive rounds. Index routing,
+    /// exact dictionary lookups, fixed prefix-end probes, applying the accepted
+    /// delta, promotion and commit are not charged. Counts can differ by plan,
+    /// representation and release; this is not a time, CPU or I/O limit.
+    ///
+    /// The first read lazily indexes only facts staged since the last read. This
+    /// catch-up is outside both `:max-work` and the byte meter: one update may make
+    /// one unbudgeted pass over that suffix. Repeated reads reuse the cache;
+    /// discovery scans remain charged, and snapshots keep their captured prefix.
+    /// Pending/staged same-attribute value probes may inspect all of that
+    /// attribute's pending/staged facts
+    /// ([#762](https://github.com/project-minigraf/minigraf/issues/762)); durable
+    /// and large working-tree value probes remain target-local.
+    ///
+    /// `:max-writes` counts distinct assertions plus retractions after exact-triple
+    /// deduplication, including absent retractions. It is checked after discovery,
+    /// so it is neither an early-stop nor a memory bound.
+    ///
+    /// `:query-memory-limit` (else the database limit, unlimited by default) is an
+    /// estimate in bytes over retained operator state, bindings, delta and
+    /// deduplication state, not a total memory ceiling. Discovery temporaries are
+    /// bounded in entries by charged work, not bytes: payload sizes, simultaneous
+    /// representations, container overhead and fixed-batch exclusions also matter.
+    /// Already-resident staging indexes and working trees are not query memory.
+    /// Optional `:query-memory-limit`, `:max-derived-facts` and `:max-iterations`
+    /// obey [`OpenOptions::allow_overrides`] (`API-025` if disallowed); the two
+    /// required budgets are not overrides.
+    ///
+    /// # Errors
+    ///
+    /// - `API-022`: missing binding; `API-023`: a `:where` attribute slot;
+    ///   `API-024`: wrong binding type, including a non-integer work/write cap
+    ///   binding. A negative or non-integer cap literal, or a negative integer
+    ///   cap binding, is `PRS-115`.
+    /// - `API-029`: a command other than `query` or `update`.
+    /// - `PRS-126`: unsupported update syntax; `PRS-127`: missing/repeated section;
+    ///   `PRS-128`: template not exactly `[E A V]`; `PRS-129`: template variable
+    ///   not bound in the outer `:where` scope. Other query parse errors can apply.
+    /// - `QRY-012`: memory estimate exhausted; `QRY-016`: work exhausted;
+    ///   `QRY-017`: write budget exhausted; `QRY-018`: assert/retract conflict;
+    ///   `QRY-019`: registered callback; `QRY-020`: invalid instantiated template.
+    /// - `API-019`: invalid assertion window.
+    ///
+    /// Binding, validation and discovery failures stage no fact effects; lazy
+    /// read-cache catch-up may still have occurred. Storage failures during delta
+    /// application, promotion or finalization retain failed-handle semantics:
+    /// a failed handle refuses commit, rollback remains available, and no partial
+    /// statement is committed. Do not assume every error leaves a usable handle.
+    ///
+    /// # Examples
+    ///
+    /// Replace a task's status, read it through a slotted query, then check the
+    /// committed data:
+    ///
+    /// ```
+    /// use minigraf::{BindValue, Minigraf, QueryResult, Value};
+    ///
+    /// let db = Minigraf::in_memory()?;
+    /// let mut tx = db.begin_write()?;
+    /// tx.execute("(transact [[:task :status :draft]])")?;
+    /// tx.execute_with(
+    ///     "(update [:where [?e :status :draft]
+    ///               :retract [[?e :status :draft]] :assert [[?e :status $next]]
+    ///               :max-work 100 :max-writes 2])",
+    ///     &[("next", BindValue::Val(Value::Keyword(":ready".into())))],
+    /// )?;
+    /// let QueryResult::QueryResults { results, .. } = tx.execute_with(
+    ///     "(query [:find ?status :where [?e :status ?status] [(= ?status $wanted)]])",
+    ///     &[("wanted", BindValue::Val(Value::Keyword(":ready".into())))],
+    /// )? else {
+    ///     panic!("expected query results");
+    /// };
+    /// assert!(results == vec![vec![Value::Keyword(":ready".into())]]);
+    /// tx.commit()?;
+    /// let QueryResult::QueryResults { results, .. } =
+    ///     db.execute("(query [:find ?status :where [:task :status ?status]])")?
+    /// else {
+    ///     panic!("expected query results");
+    /// };
+    /// assert!(results == vec![vec![Value::Keyword(":ready".into())]]);
+    /// # Ok::<(), minigraf::MinigrafError>(())
+    /// ```
     pub fn execute_with(
         &mut self,
         input: &str,
@@ -2864,8 +2950,8 @@ impl OwnedWriteTransaction {
     ///
     /// # Errors
     ///
-    /// As [`WriteTransaction::execute`]; a failed statement stages nothing and
-    /// leaves the transaction open. `API-001` if the write lock is poisoned.
+    /// As [`WriteTransaction::execute`]; update failures follow
+    /// [`WriteTransaction::execute_with`]. `API-001` if the write lock is poisoned.
     pub fn execute(&mut self, input: &str) -> Result<QueryResult, MinigrafError> {
         // The write lock is this transaction's (`WriteSlot::owned`): no other
         // caller holds the mutex for longer than it takes to see that.
@@ -2884,13 +2970,16 @@ impl OwnedWriteTransaction {
             .map_err(MinigrafError::from)
     }
 
-    // Execute a query or derived update with typed bindings, with the semantics,
-    // budgets, memory estimates and errors of [`WriteTransaction::execute_with`].
-    // May execute on any thread; callbacks cannot reenter the database.
-    //
-    // # Errors
-    // As [`WriteTransaction::execute_with`]; API-001 if the write lock is poisoned.
-    #[doc(hidden)]
+    /// Execute a query or bounded update with typed bindings.
+    ///
+    /// See [`WriteTransaction::execute_with`] for the shared semantics, budgets,
+    /// errors and runnable example. This method may run on any thread; callbacks
+    /// that reenter the database receive `INT-001`.
+    ///
+    /// # Errors
+    ///
+    /// As [`WriteTransaction::execute_with`], plus `API-001` if the write lock
+    /// is poisoned.
     pub fn execute_with(
         &mut self,
         input: &str,

@@ -123,6 +123,93 @@ at the defaults (both 1,000,000) `max_derived_facts` is reached first, and
 `max_iterations` matters only when lowered. `0` fails every rule query with
 `INT-020`.
 
+## Derived-write budgets
+
+Bounded `update` statements and transaction `execute_with` are public Rust APIs
+from the next 3.0.0-line release (#944, #1014). Use an explicit native
+`WriteTransaction` or `OwnedWriteTransaction`: `execute` accepts unslotted
+updates; `execute_with` accepts queries and updates with typed bindings, parsing
+each call. Updates are unavailable through autocommit, `prepare`, the REPL or
+browser APIs (`API-028`); `Minigraf::query` returns `API-012`, and read-only
+autocommit returns `API-014`. Bindings follow separately (#1015). See the
+[`execute_with` contract and executable example](https://docs.rs/minigraf/^3.0.0-alpha/minigraf/db/struct.WriteTransaction.html#method.execute_with)
+and [Update reference](https://project-minigraf.github.io/minigraf-docs/v3.0.0/datalog-reference/#update).
+
+Both `:max-work` and `:max-writes` are required non-negative integers. They are
+statement budgets, not `OpenOptions` overrides. Zero is a real limit, not
+unlimited: zero work can succeed if discovery inspects nothing, while an empty
+match can still exhaust work; zero writes permits only an empty delta.
+
+`:max-work` charges discovery only:
+
+- Every inspected stored version, including dead versions, lookahead, setup
+  and cost probes.
+- Every examined intermediate candidate, including rejected candidates and
+  repeated probes; dictionary enumeration entries; template attempts before
+  deduplication.
+- One counter shared across operators, rewound subplans and recursive rounds.
+
+Index routing, exact dictionary lookups and fixed prefix-end probes are excluded,
+as are applying the accepted delta, promotion and commit. Lazy staged-read
+catch-up is also excluded from work and the byte meter: the first read may make
+one unbudgeted pass over facts staged since the last read. Repeated reads reuse
+the cache; discovery scans are still charged. Counts can differ by plan,
+representation and release. This is not a time, CPU or I/O limit.
+
+`:max-writes` counts distinct assertions plus retractions after exact-triple
+deduplication, including retractions of absent triples. It is checked after
+discovery, not as an early-stop or memory bound. An assert/retract conflict
+(`QRY-018`) takes precedence over write exhaustion (`QRY-017`); work, memory or
+other discovery errors may stop discovery first.
+
+`:query-memory-limit` uses the database limit if omitted, unlimited by default.
+It estimates retained operator state, bindings, the delta and deduplication state;
+it is not a total memory ceiling. Discovery temporaries are bounded in entries
+by charged work, not bytes. Payload sizes, simultaneous representations, container
+overhead and fixed-batch exclusions also matter. Already-resident staging indexes
+and working trees are not query memory. Pending/staged value probes can inspect
+all pending/staged facts of the selected attribute
+([#762](https://github.com/project-minigraf/minigraf/issues/762)); durable and
+large working-tree value probes remain target-local.
+
+The optional `:query-memory-limit`, `:max-derived-facts` and `:max-iterations`
+sections obey [`allow_overrides`](#allow_overrides); a disallowed override returns
+`API-025`. In particular, `:query-memory-limit` is not allowed by default.
+
+| Update slot position | `BindValue` |
+|---|---|
+| `:max-work`, `:max-writes` | `Val(Value::Integer(n))`, `n >= 0` |
+| Template attribute | `Val(Value::Keyword(...))`, a real attribute |
+| `:valid-from`, `:valid-to` | `Timestamp`, Unix milliseconds |
+
+Names omit `$`; unused bindings are ignored and duplicate names use the last
+binding. Missing bindings are `API-022`; wrong types, including non-integer
+work/write cap bindings, are `API-024`. A negative or non-integer cap literal,
+or a negative integer cap binding, is `PRS-115`. A `:where` attribute slot
+remains `API-023`.
+`execute_with` accepts only queries and updates (`API-029` for other commands,
+even with empty bindings); plain `execute` does not fill slots (`API-010`).
+
+Discovery reads one pre-statement view including earlier statements, never its
+own delta. Templates preserve stored types and must be exactly `[E A V]`.
+Attribute variables may be bound to Keywords in value positions; pseudo-attributes
+are invalid (`QRY-020`). There is no implicit replacement: use explicit retract
+and assert templates. Retractions withdraw whole triples; assertions use
+`:valid-from` / `:valid-to`, defaulting to transaction time / forever.
+`:valid-at` / `:any-valid-time` select matched data only. An empty match stages
+nothing, and an otherwise empty transaction takes no transaction count. Asserting
+an existing triple creates history as `transact` does.
+
+Binding, parse, validation and discovery failures stage no fact effects; lazy
+cache catch-up may still have occurred. These include `PRS-126`–`PRS-129`,
+`QRY-012` (memory), `QRY-016` (work), `QRY-017` (writes), `QRY-018` (conflict),
+`QRY-019` (registered callbacks, also through rules), `QRY-020` (invalid template)
+and `API-019` (invalid window). Queries through `execute_with` may use callbacks.
+Storage failures during application, promotion or finalization retain the
+failed-handle rules: a failed handle refuses commit, rollback remains available,
+and no partial statement is committed. Successful statements remain staged until
+`commit()`. See the [error reference](ERROR_REFERENCE.md).
+
 ## `PreparedQuery` setters
 
 `PreparedQuery::with_max_derived_facts(n)`,

@@ -2,9 +2,15 @@
 
 ## Coverage Summary
 
-**#944 bounded derived writes: 2,280 native default tests** (2,257 passed,
-23 ignored, 0 failed). The undocumented preview uses lazy staged read catch-up. `transaction_execute_with_example` is an integration test; both
-transaction binding methods are hidden from rustdoc. Tests cover uncharged
+**#1014 public derived-write API: 2,283 native default tests** (2,260 passed,
+23 ignored, 0 failed). The API uses lazy staged read catch-up. The borrowed
+`execute_with` rustdoc runs a typed update, a slotted query and a committed-data
+assertion; the owned method links to it. `transaction_execute_with_example`
+checks both typed and literal mixed updates and their resulting data.
+`transaction_update_cascade_example` executes the docs-site recipe and checks
+the complete surviving fact set. `update_typed_bindings` exercises the owned
+method on another thread, and `transaction_execute_with_keeps_owned_reentry_guard`
+checks callback reentry. Tests cover uncharged
 first-read catch-up with a zero work cap, suffix-only continuation, repeated
 reads without catch-up, retained concurrent snapshot prefixes, rollback cache reset, and unchanged
 incoming-reference reads. Four additional storage unit tests cover captured-prefix
@@ -938,9 +944,10 @@ python3 scripts/coverage_gates.py coverage-thresholds.toml coverage.json
 
 ### Derived-write work accounting (#944)
 
-The transaction API example runs in `tests/update_test.rs`; native test counts
-and command results, including feature-gated checks, are recorded in the
-[verification report](testing/944-derived-writes.md).
+The public API example runs as a doctest on `WriteTransaction::execute_with`.
+`tests/update_test.rs` also covers the literal and typed guide examples and the
+cookbook cascade. The [#944 verification report](testing/944-derived-writes.md)
+records the original work-accounting checks and feature-gated results.
 
 - `src/db/update_tests.rs`: `update_work_budget_paths` checks committed, pending,
   WAL-recovered, staged and working-tree discovery with independent examination

@@ -759,16 +759,106 @@ fn update_execute_rejects_unbound_slots() {
 
 #[test]
 fn transaction_execute_with_example() -> Result<(), minigraf::MinigrafError> {
+    for typed in [false, true] {
+        let db = Minigraf::in_memory()?;
+        let mut tx = db.begin_write()?;
+        tx.execute("(transact [[:task :status :draft]])")?;
+        let result = if typed {
+            tx.execute_with(
+                "(update [:where [?e :status :draft]
+                          :retract [[?e :status :draft]] :assert [[?e :status $next]]
+                          :max-work 100 :max-writes 2])",
+                &[("next", BindValue::Val(Value::Keyword(":ready".into())))],
+            )?
+        } else {
+            tx.execute(
+                "(update [:where [?e :status :draft]
+                          :retract [[?e :status :draft]] :assert [[?e :status :ready]]
+                          :max-work 100 :max-writes 2])",
+            )?
+        };
+        assert!(matches!(result, QueryResult::Ok));
+        assert_eq!(
+            rows(tx.execute_with(
+                "(query [:find ?status :where [?e :status ?status] [(= ?status $wanted)]])",
+                &[("wanted", BindValue::Val(Value::Keyword(":ready".into())))],
+            )?),
+            vec![vec![Value::Keyword(":ready".into())]]
+        );
+        tx.commit()?;
+        assert_eq!(
+            rows(db.execute("(query [:find ?status :where [:task :status ?status]])")?),
+            vec![vec![Value::Keyword(":ready".into())]]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn transaction_update_cascade_example() -> Result<(), Box<dyn std::error::Error>> {
+    use uuid::Uuid;
+
     let db = Minigraf::in_memory()?;
-    let mut tx = db.begin_write()?;
-    tx.execute("(transact [[:task :status :draft]])")?;
-    let result = tx.execute_with(
-        "(update [:where [?e :status :draft]
-                  :retract [[?e :status :draft]] :assert [[?e :status $next]]
-                  :max-work 100 :max-writes 2])",
-        &[("next", BindValue::Val(Value::Keyword(":ready".into())))],
+    let root = Uuid::new_v5(&Uuid::NAMESPACE_OID, b":root");
+    let child = Uuid::new_v5(&Uuid::NAMESPACE_OID, b":child");
+    db.execute(&format!(
+        r#"(transact {{:valid-from "2000-01-01" :valid-to "2001-01-01"}} [
+            [:root :kind :message] [:root :text "post"]
+            [:child :kind :message] [:child :reply-of #uuid "{root}"]
+            [:leaf :kind :message] [:leaf :reply-of #uuid "{child}"]
+            [:alias :kind :message] [:alias :reply-of :root]
+            [:fan :likes #uuid "{root}"] [:fan :likes :root]
+            [:tag :tags #uuid "{child}"] [:tag :tags :child]
+            [:outside :text "unrelated"]
+            [:audit :mentions #uuid "{root}"]])"#
+    ))?;
+    db.execute("(rule [(reach ?p ?p) [?p :kind :message]])")?;
+    db.execute(
+        "(rule [(reach ?p ?m) [?p :kind :message]
+                [?c :reply-of ?edge] [(ref? ?edge)] [(= ?edge ?p)]
+                (reach ?c ?m)])",
     )?;
-    assert!(matches!(result, QueryResult::Ok));
+    let mut tx = db.begin_write()?;
+    tx.execute_with(
+        "(update [:where (reach $root ?m)
+            (or
+                (and [?m ?a ?v] [(ref? ?m)] [?e :kind :message] [(= ?e ?m)])
+                (and [?e :likes ?v] [(ref? ?v)] [(= ?v ?m)]
+                     [?e ?a ?v] [(= ?a :likes)])
+                (and [?e :tags ?v] [(ref? ?v)] [(= ?v ?m)]
+                     [?e ?a ?v] [(= ?a :tags)]))
+            :retract [[?e ?a ?v]] :any-valid-time
+            :max-work 10000 :max-writes 100])",
+        &[("root", BindValue::Entity(root))],
+    )?;
     tx.commit()?;
+    let QueryResult::QueryResults { mut results, .. } =
+        db.execute("(query [:find ?e ?a ?v :where [?e ?a ?v] :any-valid-time])")?
+    else {
+        panic!("expected query results");
+    };
+    let mut expected: Vec<_> = [
+        (":alias", ":kind", Value::Keyword(":message".into())),
+        (":alias", ":reply-of", Value::Keyword(":root".into())),
+        (":fan", ":likes", Value::Keyword(":root".into())),
+        (":tag", ":tags", Value::Keyword(":child".into())),
+        (":outside", ":text", Value::String("unrelated".into())),
+        (":audit", ":mentions", Value::Ref(root)),
+    ]
+    .into_iter()
+    .map(|(e, a, v)| {
+        vec![
+            Value::Ref(Uuid::new_v5(&Uuid::NAMESPACE_OID, e.as_bytes())),
+            Value::Keyword(a.into()),
+            v,
+        ]
+    })
+    .collect();
+    results.sort();
+    expected.sort();
+    assert!(
+        results == expected,
+        "cascade must preserve exactly the six listed facts"
+    );
     Ok(())
 }
