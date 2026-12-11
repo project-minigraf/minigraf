@@ -1,17 +1,17 @@
 # Bounded derived writes verification (#944)
 
-Updated 2026-12-10. This is an undocumented preview. Both transaction
+Updated 2026-12-11. This is an undocumented preview. Both transaction
 `execute_with` methods are hidden from rustdoc; `transaction_execute_with_example`
-in `tests/update_test.rs` preserves the former executable example. README,
-CONFIGURATION and ROADMAP no longer advertise derived writes. Grammar and
-CHANGELOG retain the public syntax record. No documentation-site files changed.
+in `tests/update_test.rs` covers the binding API. Grammar and CHANGELOG
+record the syntax; README, CONFIGURATION, ROADMAP and the documentation site
+do not document the preview.
 
 ## Acceptance mapping
 
 | AC | Tests or verification |
 |---|---|
 | 1 | `update_syntax_accept_reject`, `update_syntax_errors` |
-| 2 | `update_entry_points`, `update_typed_bindings`, `update_read_only_rejected`, `update_repl_rejects`, `update_execute_rejects_unbound_slots`, `transaction_execute_with_keeps_owned_reentry_guard` |
+| 2 | `update_entry_points`, `update_typed_bindings`, `update_read_only_rejected`, `update_repl_rejects`, `update_execute_rejects_unbound_slots`, `transaction_execute_with_keeps_owned_reentry_guard`, browser `update_entry_points_reject` |
 | 3 | `update_rejects_udfs`, `update_rejects_nested_udfs_before_empty_discovery`, `update_rejects_aggregate_callback` |
 | 4 | `update_statement_snapshot` |
 | 5 | `update_query_parity`; `update_query_parity_across_plans_and_magic_sets` with `test-hooks` |
@@ -24,7 +24,7 @@ CHANGELOG retain the public syntax record. No documentation-site files changed.
 | 12 | `update_memory_budget`, `update_memory_budget_duplicate_bindings`, `update_history_run_bounded`, `update_committed_history_and_live_group_bounded`, `update_value_probe_setup_bounded` |
 | 13 | `update_limit_boundaries`, `work_counter_boundaries`, `update_bind_errors_and_overrides` |
 | 14 | `update_failed_statement_reusable`, `update_fault_atomicity` |
-| 15 | `update_commit_rollback_reopen`, `update_wal_replay` |
+| 15 | `update_commit_rollback_reopen`, `update_wal_replay`, `rollback_resets_staged_read_cache` |
 | 16 | `type_predicates_ref_keyword` and its representative, reserved-name, textual/expression/imported-binder cases |
 | 17 | `update_message_cascade` |
 | 18 | `update_unrelated_growth`, `update_unrelated_growth_attribute_overlay`, `ref_probe_preserves_edge_representatives` |
@@ -33,8 +33,8 @@ CHANGELOG retain the public syntax record. No documentation-site files changed.
 | 21 | Grammar conformance, `grammar_doc_is_current`, bounded parser verifier; `KNOWN_DRIFT` remains empty |
 | 22 | Native build/test/Clippy/fmt below; file/WAL formats unchanged; additive transaction API |
 | 23 | Registry/reference tests cover all 11 new codes: PRS-126–129, QRY-016–020, API-028/029; no codes removed or reused |
-| 24 | Distribution measurement below: gate passes with 7,920 bytes of headroom |
-| 25 | Hidden API with plain maintainer comments; executable integration example; no documentation-site changes |
+| 24 | Distribution measurement before the rollback reset: gate passes with 7,920 bytes of headroom |
+| 25 | Partial: hidden API with plain maintainer comments and an executable integration example; public rustdoc and documentation-site coverage are absent for the preview |
 
 The integration tests live in `tests/update_test.rs`, `tests/update_model_test.rs`,
 `tests/update_plan_test.rs` and `tests/type_predicates_test.rs`; internal discovery
@@ -49,14 +49,13 @@ no staged query-index maintenance. The first query or update lazily extends a
 separate append-only `PendingStore` cache, using its existing EAVT/AEVT indexes
 and duplicate handling. A source-position cursor advances once per staged
 record, including duplicates. Catch-up never walks already-indexed source facts.
-No geometric merge or tiny-statement index-maintenance path remains.
 
 The transaction extends the cache under its write lock before taking a snapshot.
 Snapshots share the cache and capture their own fact-prefix length. Read guards
 protect each traversal; later extensions cannot change the captured prefix.
 The original fact buffer remains owned by the transaction, so retained snapshots
-do not cause staging to clone prior facts. Promotion replaces the cache; retained
-snapshots continue to hold the old one. No unsafe code or new dependency is used.
+do not cause staging to clone prior facts. Promotion and rollback replace the
+cache; retained snapshots continue to hold the old one.
 
 Catch-up is discovery work: an update charges one `:max-work` unit before copying
 or indexing each source record. Exhaustion stops before the next record and
@@ -88,6 +87,8 @@ lookup uses `RefPositions` and does not trigger query-cache catch-up.
   sees only its assertion; the later snapshot also sees the retraction.
   `update_staging_keeps_cached_prefix` checks that applying an update does not
   copy unrelated cached facts.
+  `rollback_resets_staged_read_cache` checks that a read after internal rollback
+  is empty and later staging exposes only the new facts (AC15).
 
 ## Distribution size
 
@@ -99,16 +100,16 @@ one codegen unit, symbol stripping and aborting panics.
 | Revision | Bytes | Headroom |
 |---|---:|---:|
 | Base `de068550d` | 1,255,120 | 24,880 |
-| Lazy staged cache | 1,272,080 | 7,920 |
+| Lazy staged cache, before rollback reset | 1,272,080 | 7,920 |
 | Feature − base | +16,960 | |
 
-The base was rebuilt from a disposable source archive; its sources and build
-artifacts were removed after measurement. These builds use the
-same compiler and profile; they do not reproduce every CI linker detail.
+The base build uses a source archive of `de068550d`. Both measurements use
+the same compiler and profile; they do not reproduce every CI linker detail.
 
 ## Staging cost
 
-Both earlier harnesses are rebuilt against `de068550d` and the changed code.
+The measurements compare `de068550d` with the lazy staged cache before the
+rollback reset.
 Inputs are constructed before timing. Staging and commit are timed separately;
 close/checkpoint-on-drop is excluded. File databases disable auto-checkpoint,
 and the transaction promotion threshold is 1,000,000 facts. No reads occur
@@ -116,17 +117,13 @@ between staging and commit, so the lazy query cache is never populated.
 
 Many one-fact statements use 45 alternating base/feature process pairs per
 case, scalar/Ref values, memory/file storage and `opt-level = 3`. Single large
-statements use the earlier owned-transaction harness with full LTO and one
+statements use an owned-transaction harness with full LTO and one
 codegen unit, 31 alternating pairs per case and one untimed warmup transaction
-per process. Compilation and tests finish before sampling. All Cargo builds
-use Rust 1.100.1 and `CARGO_BUILD_JOBS=6`.
+per process. All Cargo builds use Rust 1.100.1 and `CARGO_BUILD_JOBS=6`.
 
-An initial 15-pair sample put the 1,000-statement memory/scalar staging case
-at +5.30%; extending every many-statement case to 45 pairs reduced that case
-to +0.82%. After the checked-access changes, both binaries were rebuilt and the
-entire matrix was sampled again. The final-code table below uses 45 fresh pairs
-for each many-statement case and 31 for each large-statement case, with no
-samples discarded. All 24 staging/commit cases meet the ≤5% regression limit:
+The tables use 45 pairs for each many-statement case and 31 for each
+large-statement case, with no samples discarded. All 24 staging/commit cases
+meet the ≤5% regression limit:
 the largest staging increase is **+2.50%**, and the largest commit increase is
 **+4.16%**. These results apply to these fixtures, not every workload.
 
@@ -165,27 +162,29 @@ the largest staging increase is **+2.50%**, and the largest commit increase is
 | 100,000 | file/ref | 91.434 → 89.186 | -2.46% | 195.593 → 203.729 | +4.16% |
 
 
-## Verification procedure
+## Verification environment
 
 All native and cross-target checks use Rust 1.100.1 and `CARGO_BUILD_JOBS=6`.
-Full suites use `RUST_TEST_THREADS=6`. No release-profile tests are run.
+Full suites use `RUST_TEST_THREADS=6` and the test profile.
 The bound-4 structural verifier uses `CARGO_PROFILE_TEST_OPT_LEVEL=2` and
 `CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true`, with a separate test target directory.
 This preserves test-profile assertions while accelerating exhaustive enumeration.
 The ordinary suite and default-bound verifier retain the default test profile.
 
-The new catch-up test failed first against eager staging: a two-unit budget
-incorrectly succeeded because indexing had already happened outside discovery.
-After lazy catch-up, it verifies two charged records before failure, one on
-resumption, none on a repeat and one after another statement. Existing tests
-that explicitly constructed an uncached read view were updated to account for
-that first read; they continue to check unchanged lookup results and cached
-repeats. Two direct slices introduced during implementation were rejected by
-bounds-safety Clippy and replaced with checked accesses.
-
 ## Commands and results
 
-Commands below use `cargo +1.100.1`; the environment is described above.
+Commands use `cargo +1.100.1`; the environment is described above.
+
+2026-12-11, including the rollback cache reset:
+
+| Command | Result |
+|---|---|
+| `cargo build` | Passed |
+| `cargo test` | 2,252 passed, 23 ignored, 0 failed; 2,275 total |
+| `cargo clippy --all-targets -- -D warnings` | Passed |
+| `cargo fmt --check` | Passed |
+
+2026-12-10, before the rollback cache reset:
 
 | Command | Result |
 |---|---|
@@ -205,34 +204,20 @@ Commands below use `cargo +1.100.1`; the environment is described above.
 | `cargo build --profile dist` | Base and feature passed; measured sizes above |
 | `cargo build --release --manifest-path <harness manifest>` | Both earlier harnesses built against base and feature |
 
-`KNOWN_DRIFT` is empty. All semantic-only witnesses pass; this change adds no
-syntax or new semantic-only rejection. Parser, grammar source and generated
-grammar remain in sync. Error codes were neither added, removed nor recycled;
-QRY-016's reference now covers lazy catch-up and links to the current evidence.
+`KNOWN_DRIFT` is empty. All semantic-only witnesses pass. Parser, grammar
+source and generated grammar are in sync. The lazy-cache revision added no
+error codes; the 11 codes added by #944 are listed under AC23. QRY-016's
+reference covers lazy catch-up.
 
-The initial unoptimized bound-4 enumeration was stopped for runtime and replaced
-by the completed optimized test-profile run above. The only persistent Cargo
-warning is that the bench profile's `panic` setting is ignored. Browser and WASI
-runtime tests were not run; their build/lint results are listed above. Ordinary
-query latency was not remeasured. The performance claim is limited to the
-specified staging/commit fixtures without intervening reads.
+The Cargo warning is that the bench profile's `panic` setting is ignored.
+Runtime verification on the lazy-cache revision also passed:
 
-No commit, push, branch switch or documentation-site change was made.
+| Runtime | Passed | Failed | Ignored |
+|---|---:|---:|---:|
+| Firefox headless, main thread | 105 | 0 | 0 |
+| Firefox headless, dedicated worker (`RUSTFLAGS=--cfg minigraf_browser_worker`, `--lib`) | 138 | 0 | 0 |
+| WASI (`wasm32-wasip1`, Wasmtime) | 1,245 | 0 | 7 |
 
-## Changed files
-
-- `src/graph/storage/staged.rs`, `src/graph/storage.rs`: lazy append-only read
-  cache, captured prefixes and locked readers; geometric merging removed.
-- `src/db.rs`, `src/db/update.rs`, `src/query/datalog/executor.rs`,
-  `src/browser/mod.rs`: base staging path, charged catch-up before snapshots,
-  callback rejection before catch-up, and hidden native binding methods.
-- `src/db/update_tests.rs`, `src/db/update_tests/cascade.rs`,
-  `src/db/incoming_tests.rs`, `src/query/engine/order_tests.rs`,
-  `tests/update_test.rs`, plus tests in `src/db.rs`: catch-up accounting,
-  retained/concurrent prefixes, growth assertions and the moved API example.
-- `CHANGELOG.md`, `CLAUDE.md`, `docs/TEST_COVERAGE.md`,
-  `docs/ERROR_REFERENCE.md`, this report and
-  `docs/superpowers/specs/2026-12-09-944-derived-writes-design.md`: current
-  behavior, acceptance criteria, accounting, counts and evidence.
-- `README.md`, `ROADMAP.md`, `docs/CONFIGURATION.md`: derived-write advertising
-  removed for the undocumented preview.
+Chrome and Safari runtime verification is left to CI. Ordinary query latency
+was not remeasured. The performance claim is limited to the specified staging/commit
+fixtures without intervening reads.

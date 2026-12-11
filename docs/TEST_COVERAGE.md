@@ -2,11 +2,14 @@
 
 ## Coverage Summary
 
-**#944 bounded derived writes: 2,274 native default tests** (2,251 passed,
+**#944 bounded derived writes: 2,275 native default tests** (2,252 passed,
 23 ignored, 0 failed). The undocumented preview uses lazy staged read catch-up. `transaction_execute_with_example` is an integration test; both
 transaction binding methods are hidden from rustdoc. Tests cover first-read
 catch-up, budget exhaustion and continuation, repeated reads without catch-up,
-retained concurrent snapshot prefixes, and unchanged incoming-reference reads.
+retained concurrent snapshot prefixes, rollback cache reset, and unchanged
+incoming-reference reads.
+#944 adds one browser test (`update_entry_points_reject`) to each configuration,
+bringing the totals to **105 main-thread / 138 dedicated-worker** tests.
 See the [acceptance mapping, commands, measurements and limitations](testing/944-derived-writes.md).
 Earlier inventories below are tied to their named issues and revisions.
 

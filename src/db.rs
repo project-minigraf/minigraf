@@ -2431,6 +2431,7 @@ impl TxState {
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
         self.staged.pending_facts.clear();
+        self.staged.read_indexes = Default::default();
     }
 }
 
@@ -3063,6 +3064,28 @@ mod tests {
         assert_eq!(retained.len(), 1);
         assert!(retained[0].asserted);
         reader.join().unwrap();
+    }
+
+    #[test]
+    fn rollback_resets_staged_read_cache() {
+        let db = Minigraf::in_memory().unwrap();
+        let mut tx = db.begin_write().unwrap();
+        let query = "(query [:find ?v :where [?e :a ?v]])";
+        tx.execute("(transact [[:e :a 1]])").unwrap();
+        let result = tx.execute(query).unwrap();
+        assert!(
+            matches!(result, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(1)]])
+        );
+
+        tx.state.rollback(&mut tx.guard.ctx);
+        let result = tx.execute(query).unwrap();
+        assert!(matches!(result, QueryResult::QueryResults { results, .. } if results.is_empty()));
+
+        tx.execute("(transact [[:e :a 2]])").unwrap();
+        let result = tx.execute(query).unwrap();
+        assert!(
+            matches!(result, QueryResult::QueryResults { results, .. } if results == vec![vec![Value::Integer(2)]])
+        );
     }
 
     #[test]
