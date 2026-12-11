@@ -1500,29 +1500,20 @@ fn pending_facts_of_scan(
         }
         Scan::Entity(entity) => {
             for entry in view.eavt(Included(&EavtKey::entity_start(*entity)), scan) {
-                let (key, pos) = entry?;
-                if key.entity != *entity {
-                    break;
-                }
+                let (_, pos) = entry?;
                 push(pos)?;
             }
         }
         Scan::EntityAttribute(entity, attribute) => {
             let start = EavtKey::entity_attribute_start(*entity, attribute);
             for entry in view.eavt(Included(&start), scan) {
-                let (key, pos) = entry?;
-                if key.entity != *entity || key.attribute != attribute {
-                    break;
-                }
+                let (_, pos) = entry?;
                 push(pos)?;
             }
         }
         Scan::Attribute(attribute) => {
             for entry in view.aevt(Included(&AevtKey::attribute_start(attribute)), scan) {
-                let (key, pos) = entry?;
-                if key.attribute != attribute {
-                    break;
-                }
+                let (_, pos) = entry?;
                 push(pos)?;
             }
         }
@@ -2662,6 +2653,204 @@ mod tests {
                 snap.pending_attribute_count(":a", None, cap).unwrap(),
                 expected
             );
+        }
+    }
+
+    #[test]
+    fn staged_snapshot_scans_and_ranges_keep_the_captured_prefix() {
+        use crate::storage::Scan;
+
+        let storage = FactStorage::new();
+        let (e, other) = (EntityId::from_u128(1), EntityId::from_u128(2));
+        let a = make_assert(e, ":a", Value::Integer(1), 1, 0, VALID_TIME_FOREVER);
+        let b = make_assert(e, ":b", Value::Integer(2), 1, 0, VALID_TIME_FOREVER);
+        storage.load_facts(vec![a.clone(), b.clone()]).unwrap();
+        let c = make_assert(e, ":a", Value::Integer(3), 2, 0, VALID_TIME_FOREVER);
+        let d = make_assert(other, ":a", Value::Integer(4), 2, 0, VALID_TIME_FOREVER);
+        let mut staged = vec![c.clone(), d.clone()];
+        let mut indexes = StagedIndexes::default();
+        let snap = storage
+            .snapshot()
+            .unwrap()
+            .with_staged(indexes.snapshot(&staged, None).unwrap());
+        storage.load_fact(fact_at(9, 3, 3)).unwrap();
+        staged.push(make_retract(e, ":a", Value::Integer(3), 3));
+        indexes.snapshot(&staged, None).unwrap();
+
+        for (from, to, expected) in [
+            (
+                0,
+                usize::MAX,
+                vec![a.clone(), b.clone(), c.clone(), d.clone()],
+            ),
+            (1, 3, vec![b.clone(), c.clone()]),
+            (2, 4, vec![c.clone(), d.clone()]),
+            (3, usize::MAX, vec![d.clone()]),
+            (4, usize::MAX, vec![]),
+            (3, 1, vec![]),
+        ] {
+            assert_eq!(snap.pending_range(from, to).unwrap(), expected);
+        }
+        for (scan, expected) in [
+            (Scan::All, vec![a.clone(), b.clone(), c.clone(), d.clone()]),
+            (Scan::Entity(&e), vec![a.clone(), b.clone(), c.clone()]),
+            (Scan::EntityAttribute(&e, ":a"), vec![a.clone(), c.clone()]),
+            (Scan::Attribute(":a"), vec![a, c, d]),
+            (Scan::EntityAttribute(&other, ":b"), vec![]),
+            (Scan::Attribute(":absent"), vec![]),
+        ] {
+            let mut records = snap.pending_records(scan, &TxBound::All).unwrap();
+            let mut expected = expected;
+            records.sort_by_key(|f| encode_value(&f.value));
+            expected.sort_by_key(|f| encode_value(&f.value));
+            assert_eq!(records, expected);
+            let mut resume = None;
+            let mut live = Vec::new();
+            while snap
+                .pending_live(scan, &TxBound::All, &mut resume, 1, &mut live)
+                .unwrap()
+            {}
+            live.sort_by_key(|f| encode_value(&f.value));
+            assert_eq!(live, expected);
+            assert!(resume.is_none());
+        }
+    }
+
+    #[test]
+    fn pending_and_staged_reads_propagate_work_exhaustion() {
+        use crate::query::work::Work;
+        use crate::storage::Scan;
+
+        let f = fact_at(0, 1, 100);
+        for staged in [false, true] {
+            let storage = FactStorage::new();
+            let snap = if staged {
+                storage
+                    .snapshot()
+                    .unwrap()
+                    .with_staged(StagedStore::of(vec![f.clone()]))
+            } else {
+                storage.load_fact(f.clone()).unwrap();
+                storage.snapshot().unwrap()
+            };
+            for scan in [
+                Scan::All,
+                Scan::Entity(&f.entity),
+                Scan::EntityAttribute(&f.entity, &f.attribute),
+                Scan::Attribute(&f.attribute),
+            ] {
+                for cap in [0, 1] {
+                    let mut metered = snap.clone();
+                    metered.set_work(Some(Arc::new(Work::new(cap)))).unwrap();
+                    let mut resume = None;
+                    let mut out = Vec::new();
+                    let err = metered
+                        .pending_live(scan, &TxBound::All, &mut resume, 1, &mut out)
+                        .unwrap_err();
+                    assert_eq!(crate::MinigrafError::from(err).code(), "QRY-016");
+                    assert_eq!(out, Vec::<Fact>::new());
+                }
+                let mut metered = snap.clone();
+                metered.set_work(Some(Arc::new(Work::new(0)))).unwrap();
+                let err = metered.pending_records(scan, &TxBound::All).unwrap_err();
+                assert_eq!(crate::MinigrafError::from(err).code(), "QRY-016");
+                metered.set_work(Some(Arc::new(Work::new(2)))).unwrap();
+                assert_eq!(
+                    metered.pending_records(scan, &TxBound::All).unwrap(),
+                    vec![f.clone()]
+                );
+            }
+            let mut metered = snap;
+            metered.set_work(Some(Arc::new(Work::new(0)))).unwrap();
+            assert_eq!(
+                metered
+                    .pending_attribute_count(&f.attribute, None, 0)
+                    .unwrap(),
+                0
+            );
+            let err = metered
+                .pending_attribute_count(&f.attribute, None, 1)
+                .unwrap_err();
+            assert_eq!(crate::MinigrafError::from(err).code(), "QRY-016");
+        }
+    }
+
+    #[test]
+    fn staged_fact_lookup_rejects_positions_beyond_its_prefix() {
+        let storage = FactStorage::new();
+        let pending = fact_at(0, 1, 100);
+        let staged = fact_at(1, 2, 200);
+        storage.load_fact(pending.clone()).unwrap();
+        let snap = storage.snapshot().unwrap();
+        let mut indexes = StagedIndexes::default();
+        let with_staged = snap.clone().with_staged(
+            indexes
+                .snapshot(std::slice::from_ref(&staged), None)
+                .unwrap(),
+        );
+        indexes
+            .snapshot(&[staged.clone(), fact_at(2, 3, 300)], None)
+            .unwrap();
+        let p = snap.read_pending().unwrap();
+        let view = with_staged.view(&p).unwrap();
+        assert_eq!(view.fact(0).unwrap(), pending);
+        assert_eq!(view.fact(1).unwrap(), staged);
+        for pos in [2, usize::MAX] {
+            assert_eq!(
+                crate::MinigrafError::from(view.fact(pos).unwrap_err()).code(),
+                "INT-045"
+            );
+        }
+        assert_eq!(
+            crate::MinigrafError::from(snap.view(&p).unwrap().fact(1).unwrap_err()).code(),
+            "INT-045"
+        );
+    }
+
+    #[test]
+    fn staged_timestamp_bounds_keep_the_captured_prefix_when_time_moves_backwards() {
+        use crate::storage::Scan;
+
+        for (pending_time, cases) in [
+            (
+                100,
+                [
+                    (99, vec![]),
+                    (100, vec![1]),
+                    (200, vec![1, 2]),
+                    (400, vec![1, 2]),
+                ],
+            ),
+            (
+                300,
+                [
+                    (99, vec![]),
+                    (200, vec![2]),
+                    (300, vec![1, 2]),
+                    (400, vec![1, 2]),
+                ],
+            ),
+        ] {
+            let storage = FactStorage::new();
+            storage.load_fact(fact_at(0, 1, pending_time)).unwrap();
+            let mut staged = vec![fact_at(1, 2, 200)];
+            let mut indexes = StagedIndexes::default();
+            let snap = storage
+                .snapshot()
+                .unwrap()
+                .with_staged(indexes.snapshot(&staged, None).unwrap());
+            staged.push(fact_at(2, 3, 400));
+            indexes.snapshot(&staged, None).unwrap();
+            for (timestamp, expected) in cases {
+                let bound = snap.tx_bound(timestamp).unwrap();
+                let counts: Vec<_> = snap
+                    .pending_records(Scan::All, &bound)
+                    .unwrap()
+                    .into_iter()
+                    .map(|f| f.tx_count)
+                    .collect();
+                assert_eq!(counts, expected);
+            }
         }
     }
 

@@ -183,7 +183,55 @@ The ordinary suite and default-bound verifier retain the default test profile.
 
 Commands use the toolchain named for each run; the environment is described above.
 
-2026-12-11, with uncharged staged catch-up (Rust 1.100.0):
+2026-12-11, per-module coverage follow-up (four additional storage unit tests):
+
+Coverage uses `nightly-2026-10-01` with `llvm-tools-preview` and
+`cargo-llvm-cov 0.9.1`, matching `.github/workflows/coverage-gates.yml`.
+All builds use `CARGO_BUILD_JOBS=6`. Coverage uses
+`CARGO_TARGET_DIR=target/coverage-944`; both test runs use
+`MINIGRAF_PID_NS_HELPER=/tmp/minigraf-lock-test-examples/debug/examples/pid_ns_helper`.
+The nightly was installed with `RUSTUP_HOME=/tmp/minigraf-944-rustup` because
+the normal Rustup directory is outside the writable workspace. Normal tests, Clippy and
+formatting use Rust 1.100.0.
+
+| Command | Result |
+|---|---|
+| `cargo +nightly-2026-10-01 build --examples --target-dir /tmp/minigraf-lock-test-examples` | Passed |
+| `cargo +nightly-2026-10-01 llvm-cov --branch --no-report` | Passed: 2,234 tests, 19 ignored, 0 failed; this command excludes doctests |
+| `cargo +nightly-2026-10-01 llvm-cov report --branch --json --summary-only --output-path /tmp/minigraf-944-after.json` | Passed |
+| `cargo +nightly-2026-10-01 llvm-cov report --branch --text` | Inspected storage branch outcomes before and after |
+| `python3 scripts/coverage_gates.py coverage-thresholds.toml /tmp/minigraf-944-after.json` | All gates pass; storage branches 92.07%, lines 97.66% |
+| `cargo +1.100.0 test --lib graph::storage::tests::` | 55 passed, 0 failed |
+| `cargo +1.100.0 test` | 2,257 passed, 23 ignored, 0 failed; 2,280 total |
+| `cargo +1.100.0 clippy --all-targets -- -D warnings` | Passed; no code warnings |
+| `cargo +1.100.0 fmt --check` | Passed |
+
+The unchanged HEAD `372b5a969` reproduced **88.10% (148/168)** storage branch
+coverage; storage was the only failing gate. The final result is
+**92.07% (151/164)**, 1.07 percentage points above the unchanged 91% floor.
+The four tests in `src/graph/storage.rs` exercise:
+
+- `staged_snapshot_scans_and_ranges_keep_the_captured_prefix`: range reads
+  crossing into staged facts, all scan kinds, exact entity/attribute boundaries,
+  and resumed live scans after pending and staged stores grow.
+- `pending_and_staged_reads_propagate_work_exhaustion`: metering without a
+  committed reader, pending/staged index and fact-read exhaustion (`QRY-016`),
+  sufficient budgets, and zero-cap attribute counting.
+- `staged_fact_lookup_rejects_positions_beyond_its_prefix`: `INT-045` for a
+  position present in the enlarged cache but outside the captured prefix,
+  and for missing staged storage.
+- `staged_timestamp_bounds_keep_the_captured_prefix_when_time_moves_backwards`:
+  counter and timestamp filtering over captured staged prefixes, including
+  nonmonotonic time without a committed reader.
+
+Three checks in `pending_facts_of_scan` had four unreachable branch outcomes:
+entity mismatch, entity/attribute mismatch, and attribute mismatch. Both pending
+and staged EAVT/AEVT iterators already stop at those same boundaries before
+merging. Removing the duplicate checks preserves behavior. The scan tests passed
+before and after their removal. No API, dependency or coverage floor changed.
+Cargo retains its existing warning that the bench profile ignores `panic`.
+
+2026-12-11, with uncharged staged catch-up, before the coverage follow-up (Rust 1.100.0):
 
 | Command | Result |
 |---|---|

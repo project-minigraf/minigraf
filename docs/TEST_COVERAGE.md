@@ -2,12 +2,17 @@
 
 ## Coverage Summary
 
-**#944 bounded derived writes: 2,276 native default tests** (2,253 passed,
+**#944 bounded derived writes: 2,280 native default tests** (2,257 passed,
 23 ignored, 0 failed). The undocumented preview uses lazy staged read catch-up. `transaction_execute_with_example` is an integration test; both
 transaction binding methods are hidden from rustdoc. Tests cover uncharged
 first-read catch-up with a zero work cap, suffix-only continuation, repeated
 reads without catch-up, retained concurrent snapshot prefixes, rollback cache reset, and unchanged
-incoming-reference reads.
+incoming-reference reads. Four additional storage unit tests cover captured-prefix
+ranges and indexed scans, work-budget failures, out-of-prefix lookups, and
+timestamp bounds when staged time moves backwards. Storage branch coverage is
+**92.07%** (151/164), up from 88.10% (148/168), with the 91% floor unchanged;
+all per-module gates pass. Three redundant scan-exit checks were removed because
+the input iterators already enforce the same boundaries.
 #944 adds one browser test (`update_entry_points_reject`) to each configuration,
 bringing the totals to **105 main-thread / 138 dedicated-worker** tests.
 See the [acceptance mapping, commands, measurements and limitations](testing/944-derived-writes.md).
