@@ -126,7 +126,7 @@ struct Committed {
     /// The value constant when the ranges do not fix it.
     test: Option<KeyTest>,
     shadow: Shadow,
-    fill: Option<Box<crate::storage::reader::Fill>>,
+    fill: crate::storage::reader::Fill,
 }
 
 enum Shadow {
@@ -342,7 +342,7 @@ impl Scan {
                 resume: None,
                 test: None,
                 shadow: Shadow::Triples(shadow),
-                fill: None,
+                fill: Default::default(),
             })
         };
         Ok(true)
@@ -894,7 +894,7 @@ fn open(
         resume: None,
         test,
         shadow: Shadow::for_scan(range(spec, probe), keys, ctx)?,
-        fill: None,
+        fill: Default::default(),
     }))
 }
 

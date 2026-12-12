@@ -583,7 +583,7 @@ pub trait KeySource: Send + Sync {
         resume: Option<&[u8]>,
         max: usize,
         out: &mut Vec<keys::KeyFact>,
-        _fill: &mut Option<Box<reader::Fill>>,
+        _fill: &mut reader::Fill,
     ) -> Result<Option<Vec<u8>>> {
         self.live_keys(keys::Index::Eavt, prefix, resume, &TxBound::All, max, out)
     }

@@ -33,8 +33,8 @@ const PER_RECORD: usize = 80;
 
 #[derive(Default)]
 pub(crate) struct Fill {
-    examined: usize,
-    live: Live,
+    dead: usize,
+    bytes: usize,
 }
 
 #[derive(Default)]
@@ -610,7 +610,7 @@ impl KeySource for OnDiskReader {
         resume: Option<&[u8]>,
         max: usize,
         out: &mut Vec<KeyFact>,
-        fill: &mut Option<Box<Fill>>,
+        fill: &mut Fill,
     ) -> Result<Option<Vec<u8>>> {
         let mut r = keys::Reader::new(prefix);
         r.uint()?;
@@ -624,12 +624,12 @@ impl KeySource for OnDiskReader {
         if let Some(live) = hit {
             return live.read(prefix, resume, max, out);
         }
-        if prefix != key || (resume.is_some() && fill.is_none()) {
+        if prefix != key || fill.bytes > LIMIT {
             return self.live_keys(Index::Eavt, prefix, resume, &TxBound::All, max, out);
         }
 
-        let mut candidate = fill.take().unwrap_or_default();
-        let live = &mut candidate.live;
+        let start = out.len();
+        let mut examined = 0;
         let next = self.live_walk(
             Index::Eavt,
             self.eavt_root,
@@ -637,22 +637,46 @@ impl KeySource for OnDiskReader {
             resume,
             &TxBound::All,
             max,
-            &mut candidate.examined,
+            &mut examined,
             &mut |k| {
                 out.push(KeyFact::decode(Index::Eavt, &k)?);
-                live.push(k, LIMIT);
+                fill.bytes += PER_RECORD + k.len();
                 Ok(())
             },
         )?;
-        if next.is_some() {
-            // The first entry of the next triple will be counted again on resume.
-            candidate.examined -= 1;
-            *fill = Some(candidate);
-        } else if candidate.examined >= live.keys.len() + MIN_DEAD && live.bytes <= LIMIT {
+        let batch = out.split_at(start).1;
+        // A resume boundary includes one lookahead entry from the next batch.
+        fill.dead += examined - batch.len() - usize::from(next.is_some());
+        if next.is_none() && fill.dead >= MIN_DEAD && fill.bytes <= LIMIT {
+            let mut live = Live::default();
+            if resume.is_none() {
+                for fact in batch {
+                    let Some(k) = fact.key(Index::Eavt) else {
+                        return Ok(next);
+                    };
+                    live.push(k, LIMIT);
+                }
+            } else {
+                // Earlier batches have already been released. Only eligible keys
+                // pay for a second walk, and only after a complete lookup.
+                self.live_walk(
+                    Index::Eavt,
+                    self.eavt_root,
+                    prefix,
+                    None,
+                    &TxBound::All,
+                    usize::MAX,
+                    &mut 0,
+                    &mut |k| {
+                        live.push(k, LIMIT);
+                        Ok(())
+                    },
+                )?;
+            }
             self.remembered
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .insert(key, Arc::new(candidate.live));
+                .insert(key, Arc::new(live));
         }
         Ok(next)
     }

@@ -4,7 +4,7 @@ use super::{
 use crate::storage::Scan;
 use crate::storage::index::{AevtKey, EavtKey};
 use anyhow::Result;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Bound::{Included, Unbounded};
 
 #[derive(Default)]
@@ -47,14 +47,15 @@ enum Run {
 #[derive(Default)]
 struct Many {
     by_value: HashMap<Box<[u8]>, Decision>,
-    live: HashSet<usize>,
+    // Each live position links to the previous window of the same triple and transaction.
+    live: HashMap<usize, Option<usize>>,
 }
 
 struct Decision {
     // A snapshot prefix hides a checkpointed triple iff it includes its first pending write.
     first: usize,
     tx: u64,
-    windows: Vec<usize>,
+    head: Option<usize>,
 }
 
 impl Many {
@@ -62,24 +63,23 @@ impl Many {
         let d = self.by_value.entry(value).or_insert_with(|| Decision {
             first: pos,
             tx: 0,
-            windows: Vec::new(),
+            head: None,
         });
-        if tx < d.tx || (tx == d.tx && d.windows.is_empty()) {
+        if tx < d.tx || (tx == d.tx && d.head.is_none()) {
             return;
         }
         if tx > d.tx || !asserted {
-            for old in d.windows.drain(..) {
-                self.live.remove(&old);
+            while let Some(old) = d.head {
+                d.head = self.live.remove(&old).flatten();
             }
-            // Hash set iteration visits empty buckets too. Bound them after mass retractions.
+            // Iteration visits empty buckets too. Bound them after mass retractions.
             if self.live.capacity() > 4 * self.live.len().max(8) {
                 self.live.shrink_to_fit();
             }
             d.tx = tx;
         }
         if asserted {
-            d.windows.push(pos);
-            self.live.insert(pos);
+            self.live.insert(pos, d.head.replace(pos));
         }
     }
 }
@@ -209,7 +209,7 @@ impl PendingStore {
             Some(Run::One {
                 pos, live: true, ..
             }) => append(pos),
-            Some(Run::Many(m)) => m.live.iter().try_for_each(&mut append),
+            Some(Run::Many(m)) => m.live.keys().try_for_each(&mut append),
             _ => Ok(()),
         }
     }
