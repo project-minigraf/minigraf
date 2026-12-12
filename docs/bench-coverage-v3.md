@@ -49,6 +49,15 @@ at Tier 2 and is an explicit exclusion carried to v3.next; the profiler (#185)
 and rule persistence (#241) are still unshipped and carried forward. No nightly
 ID, route or gate changes.
 
+**#1017 follow-up (2026-12-12).** The eight
+`retired_value_lookup/{pending,checkpointed}/{hot,control}/{1000,10000}`
+cases in [history.rs](../benches/minigraf_bench/history.rs) are manual only.
+No nightly route or existing ID changes. The fixture check in
+`point_query_chain_depth/churned_attr` now warms the key before sampling
+at depths 500 and 2000, where the walk passes at least eight dead entries.
+Depth 1 remains uncached. The attribute scan and `:as-of` cases still walk
+checkpointed history.
+
 ## Revisions and method
 
 | Input | Revision |

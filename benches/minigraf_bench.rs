@@ -2163,6 +2163,7 @@ criterion_group!(
     bench_btree_lookup,
     bench_predicate_pushdown,
     history::bench_point_query_chain_depth, // Issue #323
+    history::bench_retired_value_lookup,    // Issue #1017
     bench_simd,                             // Issue #229
 );
 // Expanded `criterion_main!` so the shared file fixtures are removed at exit.

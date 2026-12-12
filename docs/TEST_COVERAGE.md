@@ -2,6 +2,29 @@
 
 ## Coverage Summary
 
+**#1017 current reads after repeated updates.** The default native suite
+passes **2,283 tests, 23 ignored, 0 failed** (**2,306 total**). The headless
+Firefox suites pass all **117 main-thread and 150 dedicated-worker tests**,
+including IndexedDB and worker OPFS.
+
+- `src/graph/storage/retired.rs` counts ordinary reads at 1,000 and 10,000
+  updates, including WAL replay, both transaction types and automatic
+  checkpoints. Historical reads check that the counter sees retired versions.
+- An independent randomized event log checks point, scan and join answers
+  across both timelines, reopens and index rebuilds. Additional tests cover
+  time passing without writes, partial reads, snapshot isolation, concurrent
+  checkpoints, rollback and publication failures.
+- Capacity tests cover 128 competing keys, a key with 100,000 live values and
+  release of an older generation. `src/storage/reader.rs` checks that a
+  checkpoint merge retains all winning windows unless a retraction wins.
+- On `c4a46fd51` and the #1017 implementation, the fixture in
+  `update_charge_is_independent_of_prior_points` examines 33 checkpointed
+  entries and charges 36 work units with or without prior point reads.
+  A cap of 36 stages one assertion. A cap of 35 returns `QRY-016` and
+  stages nothing.
+
+The counts below describe their respective revisions.
+
 **#1015 browser update and typed execution:** 12 new `wasm_bindgen_test` cases
 in `src/browser/tx_tests/update.rs`, wired through `tx_tests.rs`, bring the
 browser inventory to **117 main-thread / 150 dedicated-worker tests**.

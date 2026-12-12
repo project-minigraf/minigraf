@@ -2,6 +2,22 @@
 
 This document records reproducible local benchmark snapshots. Completed release-performance history belongs in the [CHANGELOG](../CHANGELOG.md); continuous CI history is available on [Bencher](https://bencher.dev/perf/minigraf/plots).
 
+## Current point lookups after repeated updates (#1017, unreleased)
+
+`cargo bench --bench minigraf_bench -- retired_value_lookup` compares two
+keys in the same file. Each starts with one checkpointed integer. Each of
+1,000 or 10,000 transactions retracts the hot key's previous value and
+asserts a new one. The control key stays at the final value throughout.
+Automatic checkpoints are disabled. One fixture leaves the updates pending,
+and the other checkpoints them and warms the key with a complete lookup.
+Each sample times individual queries inside a write transaction. Setup,
+transaction boundaries and checking each returned value are outside the timer.
+
+The first complete point lookup after opening a file can still walk all
+retired values for the key. Checkpointed entity and attribute scans,
+`:as-of` reads and `update` discovery over checkpointed data also retain
+history-dependent costs. See [when a key stays warm](CONFIGURATION.md#current-point-lookups).
+
 ## Nightly JVM and WASI benchmarks (#858, unreleased)
 
 The core workflow runs 14 JVM cases with Temurin 17.0.17+10 and three WASI

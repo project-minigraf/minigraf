@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Current point lookups and entity and attribute scans skip retired pending and staged values ([#1017](https://github.com/project-minigraf/minigraf/issues/1017)). Repeated point lookups can reuse live checkpointed values across ordinary checkpoints within a [1 MiB bound](docs/CONFIGURATION.md#current-point-lookups). Historical reads and `update` work charges are unchanged.
 - Staged query indexes are built on demand rather than during statement acceptance (#944). Distribution size and staging/commit medians against `de068550d` are recorded in the [verification report](docs/testing/944-derived-writes.md).
 
 ## v3.0.0-alpha — 2026-12-08

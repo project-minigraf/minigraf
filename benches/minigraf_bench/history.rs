@@ -74,3 +74,65 @@ pub(super) fn bench_point_query_chain_depth(c: &mut Criterion) {
         group.finish();
     }
 }
+
+pub(super) fn bench_retired_value_lookup(c: &mut Criterion) {
+    use minigraf::{OpenOptions, QueryResult, SyncMode, Value};
+    use std::time::{Duration, Instant};
+
+    for state in ["pending", "checkpointed"] {
+        let mut group = c.benchmark_group(format!("retired_value_lookup/{state}"));
+        for n in [1_000_i64, 10_000] {
+            let fixture = std::sync::OnceLock::new();
+            for key in ["hot", "control"] {
+                let query = format!("(query [:find ?v :where [:{key} :next-vid ?v]])");
+                group.bench_function(BenchmarkId::new(key, n), |b| {
+                    let (db, _dir) = fixture.get_or_init(|| {
+                        let dir = tempfile::tempdir().unwrap();
+                        let db = OpenOptions::new()
+                            .synchronous(SyncMode::Normal)
+                            .wal_checkpoint_threshold(usize::MAX)
+                            .path(dir.path().join("churn.graph"))
+                            .open()
+                            .unwrap();
+                        db.execute(&format!(
+                            "(transact [[:hot :next-vid 0] [:control :next-vid {n}]])"
+                        ))
+                        .unwrap();
+                        db.checkpoint().unwrap();
+                        for v in 1..=n {
+                            let mut tx = db.begin_write().unwrap();
+                            tx.execute(&format!("(retract [[:hot :next-vid {}]])", v - 1))
+                                .unwrap();
+                            tx.execute(&format!("(transact [[:hot :next-vid {v}]])"))
+                                .unwrap();
+                            tx.commit().unwrap();
+                        }
+                        if state == "checkpointed" {
+                            db.checkpoint().unwrap();
+                        }
+                        (db, dir)
+                    });
+                    let check = |answer| {
+                        let QueryResult::QueryResults { results, .. } = answer else {
+                            panic!("expected point query rows");
+                        };
+                        assert_eq!(results, [[Value::Integer(n)]]);
+                    };
+                    let mut tx = db.begin_write().unwrap();
+                    check(tx.execute(&query).unwrap());
+                    b.iter_custom(|iterations| {
+                        let mut elapsed = Duration::ZERO;
+                        for _ in 0..iterations {
+                            let start = Instant::now();
+                            let answer = tx.execute(&query).unwrap();
+                            elapsed += start.elapsed();
+                            check(answer);
+                        }
+                        elapsed
+                    });
+                    tx.rollback();
+                });
+            }
+        }
+    }
+}
