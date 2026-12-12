@@ -162,9 +162,9 @@ impl Remembered {
 }
 
 /// [`CommittedReader`] over one committed meta's trees.
-pub struct OnDiskReader<B: StorageBackend + 'static> {
+pub struct OnDiskReader {
     work: Option<Arc<crate::query::work::Work>>,
-    backend: MutexStorageBackend<B>,
+    backend: MutexStorageBackend,
     cache: Arc<PageCache>,
     eavt_root: u64,
     aevt_root: u64,
@@ -180,8 +180,12 @@ pub struct OnDiskReader<B: StorageBackend + 'static> {
     tx_order: OnceLock<TxOrder>,
 }
 
-impl<B: StorageBackend + 'static> OnDiskReader<B> {
-    pub fn new(backend: Arc<Mutex<B>>, cache: Arc<PageCache>, meta: &MetaPage) -> Self {
+impl OnDiskReader {
+    pub fn new(
+        backend: Arc<Mutex<dyn StorageBackend>>,
+        cache: Arc<PageCache>,
+        meta: &MetaPage,
+    ) -> Self {
         OnDiskReader {
             work: None,
             backend: MutexStorageBackend(backend),
@@ -223,9 +227,7 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
             .map(|(k, _)| dict.fact(&KeyFact::decode(index, k)?))
             .collect()
     }
-}
 
-impl<B: StorageBackend + 'static> OnDiskReader<B> {
     /// Visit the DICT's transactions `(tx_count, tx_id)` in `tx_count` order,
     /// from `from` on (all when `None`), until `visit` returns false.
     fn dict_txs(
@@ -476,7 +478,7 @@ impl TxGroup {
     }
 }
 
-impl<B: StorageBackend + 'static> KeySource for OnDiskReader<B> {
+impl KeySource for OnDiskReader {
     fn next_ids(&self) -> (u64, u32) {
         (self.next_eid, self.next_iid)
     }
@@ -671,7 +673,7 @@ impl<B: StorageBackend + 'static> KeySource for OnDiskReader<B> {
     }
 }
 
-impl<B: StorageBackend + 'static> LogSource for OnDiskReader<B> {
+impl LogSource for OnDiskReader {
     fn last_tx(&self) -> u64 {
         self.last_tx
     }
@@ -717,7 +719,7 @@ impl<B: StorageBackend + 'static> LogSource for OnDiskReader<B> {
     }
 }
 
-impl<B: StorageBackend + 'static> CommittedReader for OnDiskReader<B> {
+impl CommittedReader for OnDiskReader {
     fn with_work(&self, work: Arc<crate::query::work::Work>) -> Result<Arc<dyn CommittedReader>> {
         Ok(Arc::new(Self {
             work: Some(work),

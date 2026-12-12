@@ -4,12 +4,13 @@ use super::{
 use crate::storage::Scan;
 use crate::storage::index::{AevtKey, EavtKey};
 use anyhow::Result;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{HashMap, HashSet};
+use std::ops::Bound::{Included, Unbounded};
 
 #[derive(Default)]
 pub(super) struct Current {
-    runs: HashMap<String, BTreeMap<EntityId, Run>>,
-    collisions: HashMap<(EntityId, String, Vec<u8>, bool), usize>,
+    runs: HashMap<String, HashMap<EntityId, Run>>,
+    collisions: HashMap<Vec<u8>, usize>,
 }
 
 // Pending net-assert groups NaN with one subnormal (#688). Checkpointed keys
@@ -22,6 +23,14 @@ fn collision(value: &Value) -> Option<bool> {
         Value::Set(s) if s.contains(&Value::Float(SUBNORMAL)) => Some(false),
         _ => None,
     }
+}
+
+fn collision_key(e: &EntityId, a: &str, mut value: Vec<u8>, nan: bool) -> Vec<u8> {
+    value.extend_from_slice(a.as_bytes());
+    value.extend_from_slice(&a.len().to_ne_bytes());
+    value.extend_from_slice(e.as_bytes());
+    value.push(u8::from(nan));
+    value
 }
 
 enum Run {
@@ -37,7 +46,7 @@ enum Run {
 #[derive(Default)]
 struct Many {
     by_value: HashMap<Box<[u8]>, Decision>,
-    live: BTreeSet<usize>,
+    live: HashSet<usize>,
 }
 
 struct Decision {
@@ -61,6 +70,10 @@ impl Many {
             for old in d.windows.drain(..) {
                 self.live.remove(&old);
             }
+            // Hash set iteration visits empty buckets too. Bound them after mass retractions.
+            if self.live.capacity() > 4 * self.live.len().max(8) {
+                self.live.shrink_to_fit();
+            }
             d.tx = tx;
         }
         if asserted {
@@ -72,11 +85,11 @@ impl Many {
 
 impl Current {
     pub(super) fn insert(&mut self, f: &Fact, pos: usize) {
-        use std::collections::btree_map::Entry;
+        use std::collections::hash_map::Entry;
         let value = encode_value(&f.value).into_boxed_slice();
         if let Some(nan) = collision(&f.value) {
             self.collisions
-                .entry((f.entity, f.attribute.clone(), value.to_vec(), nan))
+                .entry(collision_key(&f.entity, &f.attribute, value.to_vec(), nan))
                 .or_insert(pos);
         }
         let runs = self.runs.entry(f.attribute.clone()).or_default();
@@ -109,13 +122,6 @@ impl Current {
         }
     }
 
-    fn entities(&self, a: &str, from: EntityId) -> impl Iterator<Item = EntityId> {
-        self.runs
-            .get(a)
-            .into_iter()
-            .flat_map(move |m| m.range(from..).map(|(e, _)| *e))
-    }
-
     fn run(&self, e: &EntityId, a: &str) -> Option<&Run> {
         self.runs.get(a)?.get(e)
     }
@@ -133,7 +139,7 @@ impl Current {
         let first = match collision(value) {
             Some(nan) => self
                 .collisions
-                .get(&(*e, a.to_owned(), bytes, nan))
+                .get(&collision_key(e, a, bytes, nan))
                 .copied(),
             None => self.first(e, a, &bytes),
         };
@@ -145,11 +151,24 @@ impl Current {
 }
 
 impl PendingStore {
-    fn next_attribute(&self, e: EntityId, from: &str) -> Option<&str> {
-        let start = EavtKey::entity_attribute_start(e, from);
-        let (key, _) = self.indexes.eavt.range(start..).next()?;
+    fn next_attribute(&self, from: &EavtKey) -> Option<&str> {
+        let (key, _) = self
+            .indexes
+            .eavt
+            .range((Included(from), Unbounded))
+            .next()?;
         crate::incoming::enumerated();
-        (key.entity == e).then_some(&key.attribute)
+        (key.entity == from.entity).then_some(&key.attribute)
+    }
+
+    fn next_entity(&self, from: &AevtKey) -> Option<EntityId> {
+        let (key, _) = self
+            .indexes
+            .aevt
+            .range((Included(from), Unbounded))
+            .next()?;
+        crate::incoming::enumerated();
+        (key.attribute == from.attribute).then_some(key.entity)
     }
 
     fn append_live(
@@ -216,58 +235,47 @@ impl PendingView<'_> {
             Scan::EntityAttribute(e, a) => self.append_run(e, a, out)?,
             Scan::Entity(e) => {
                 let mut from = match resume.take() {
-                    Some(PendingResume::Eavt(k)) => k.attribute,
-                    _ => String::new(),
+                    Some(PendingResume::Eavt(k)) => k,
+                    _ => EavtKey::entity_start(*e),
                 };
                 loop {
-                    let pending = self.p.next_attribute(*e, &from);
+                    let pending = self.p.next_attribute(&from);
                     let staged = self
                         .staged
                         .as_ref()
-                        .and_then(|(s, _)| s.next_attribute(*e, &from));
+                        .and_then(|(s, _)| s.next_attribute(&from));
                     let Some(a) = pending.into_iter().chain(staged).min() else {
                         break;
                     };
                     self.append_run(e, a, out)?;
-                    from.clear();
-                    from.push_str(a);
+                    from.attribute.clear();
+                    from.attribute.push_str(a);
                     // The smallest string after a, even if another attribute starts with a.
-                    from.push('\0');
+                    from.attribute.push('\0');
                     if out.len() - start >= max {
-                        *resume = Some(PendingResume::Eavt(EavtKey::entity_attribute_start(
-                            *e, &from,
-                        )));
+                        *resume = Some(PendingResume::Eavt(from));
                         return Ok(Some(true));
                     }
                 }
             }
             Scan::Attribute(a) => {
-                let from = match resume.take() {
-                    Some(PendingResume::Aevt(k)) => k.entity,
-                    _ => EntityId::nil(),
+                let mut from = match resume.take() {
+                    Some(PendingResume::Aevt(k)) => k,
+                    _ => AevtKey::attribute_start(a),
                 };
-                let mut pending = self.p.current.entities(a, from).peekable();
-                let mut staged = self
-                    .staged
-                    .iter()
-                    .flat_map(|(s, _)| s.current.entities(a, from))
-                    .peekable();
-                while let Some(e) = pending
-                    .peek()
-                    .into_iter()
-                    .chain(staged.peek())
-                    .min()
-                    .copied()
-                {
-                    pending.next_if_eq(&e);
-                    staged.next_if_eq(&e);
+                loop {
+                    let pending = self.p.next_entity(&from);
+                    let staged = self.staged.as_ref().and_then(|(s, _)| s.next_entity(&from));
+                    let Some(e) = pending.into_iter().chain(staged).min() else {
+                        break;
+                    };
                     self.append_run(&e, a, out)?;
-                    if out.len() - start >= max
-                        && let Some(next) = e.as_u128().checked_add(1)
-                    {
-                        let mut key = AevtKey::attribute_start(a);
-                        key.entity = EntityId::from_u128(next);
-                        *resume = Some(PendingResume::Aevt(key));
+                    let Some(next) = e.as_u128().checked_add(1) else {
+                        break;
+                    };
+                    from.entity = EntityId::from_u128(next);
+                    if out.len() - start >= max {
+                        *resume = Some(PendingResume::Aevt(from));
                         return Ok(Some(true));
                     }
                 }

@@ -874,12 +874,11 @@ pub fn stream_all_entries(
 
 // ─── MutexStorageBackend ─────────────────────────────────────────────────────
 
-/// Read-only [`StorageBackend`] adapter that locks `Arc<Mutex<B>>` only for the
-/// duration of one [`StorageBackend::read_page`] call, so readers hold the
-/// backend lock only while a cold page is read. Every other method fails.
-pub(crate) struct MutexStorageBackend<B>(pub(crate) Arc<Mutex<B>>);
+/// Erase the backend type at the lock so all readers share one set of index walks.
+/// The lock covers a single backend operation, never a whole scan.
+pub(crate) struct MutexStorageBackend(pub(crate) Arc<Mutex<dyn StorageBackend>>);
 
-impl<B: StorageBackend> StorageBackend for MutexStorageBackend<B> {
+impl StorageBackend for MutexStorageBackend {
     fn read_page(&self, page_id: u64) -> Result<Vec<u8>> {
         self.0
             .lock()
