@@ -16,7 +16,7 @@ use crate::storage::cache::PageCache;
 use crate::storage::dict::{DictReader, Encoded, Encoder};
 use crate::storage::meta::{MetaPage, SlotState, slot_page};
 use crate::storage::page::PageAllocator;
-use crate::storage::reader::OnDiskReader;
+use crate::storage::reader::{OnDiskReader, Remembered};
 #[cfg(any(not(target_arch = "wasm32"), feature = "browser"))]
 use crate::storage::verify;
 use crate::storage::{LegacyHeaderV7, PAGE_SIZE, StorageBackend, freelist, page};
@@ -42,6 +42,7 @@ pub struct PersistentFactStorage<B: StorageBackend + 'static> {
     backend: Arc<Mutex<B>>,
     page_cache: Arc<PageCache>,
     storage: FactStorage,
+    remembered: Arc<Mutex<Remembered>>,
     dirty: bool,
     /// A commit (`save` or `rebuild_indexes`) failed after it may have
     /// written. Every later commit is refused with STG-046 (#390): after a
@@ -205,6 +206,7 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
             backend: Arc::new(Mutex::new(backend)),
             page_cache: Arc::new(PageCache::new(page_cache_capacity)),
             storage: FactStorage::new(),
+            remembered: Arc::default(),
             dirty: false,
             failed: false,
             meta: MetaPage::empty(1),
@@ -355,11 +357,9 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
     fn activate(&mut self, meta: MetaPage) -> Arc<dyn crate::storage::CommittedReader> {
         self.meta = meta;
         self.page_cache.set_generation_bound(meta.generation);
-        Arc::new(OnDiskReader::new(
-            self.backend.clone(),
-            self.page_cache.clone(),
-            &meta,
-        ))
+        let reader = OnDiskReader::new(self.backend.clone(), self.page_cache.clone(), &meta);
+        self.remembered = reader.remembered.clone();
+        Arc::new(reader)
     }
 
     /// Migrate a format v7 file to v8 (spec §9).
@@ -513,6 +513,11 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
             &mut *backend,
             &self.page_cache,
         )?;
+        let remembered = self
+            .remembered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .advance(&encoded.index[0])?;
         let added =
             u64::try_from(encoded.index[0].len()).map_err(|_| err_coded!(ErrorCode::Stg024))?;
         let (next_eid, next_iid) = (encoded.next_eid, encoded.next_iid);
@@ -563,6 +568,7 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
         self.dirty = false;
         self.failed = false;
         let reader = self.activate(new_meta);
+        *self.remembered.lock().unwrap_or_else(|e| e.into_inner()) = remembered;
         // `listed` includes quarantined ids; the browser layer withholds
         // those in force from release (`pins::split_released`).
         #[cfg(all(target_arch = "wasm32", feature = "browser"))]

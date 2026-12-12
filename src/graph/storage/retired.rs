@@ -137,7 +137,17 @@ fn pending_reads_skip_retired_values() {
         let dir = tempfile::tempdir().unwrap();
         let db = database(&dir, placement);
         let last = churn(n, alternate, |old, new| commit(&db, old, new));
-        shapes(|q| db.execute(q).unwrap(), last, n + 1, 0)
+        let before = shapes(|q| db.execute(q).unwrap(), last, n + 1, 0);
+        if !matches!(placement, Placement::Memory) {
+            db.kill();
+            let db = OpenOptions::new()
+                .wal_checkpoint_threshold(usize::MAX)
+                .path(dir.path().join("churn.graph"))
+                .open()
+                .unwrap();
+            assert_eq!(shapes(|q| db.execute(q).unwrap(), last, n + 1, 0), before);
+        }
+        before
     });
 }
 
@@ -166,10 +176,27 @@ fn staged_reads_skip_retired_values() {
 fn read_after_each_commit_is_linear_without_auto_checkpoints() {
     let dir = tempfile::tempdir().unwrap();
     let db = database(&dir, Placement::CheckpointedSeed);
+    check_linear(&db);
+}
+
+#[test]
+fn read_after_each_commit_is_linear_with_default_auto_checkpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = OpenOptions::new()
+        .synchronous(SyncMode::Normal)
+        .path(dir.path().join("auto.graph"))
+        .open()
+        .unwrap();
+    seed(&db);
+    db.checkpoint().unwrap();
+    check_linear(&db);
+}
+
+fn check_linear(db: &Minigraf) {
     let mut total = 0;
     let mut limit = usize::MAX;
     for i in 1..=10_000 {
-        commit(&db, i - 1, i);
+        commit(db, i - 1, i);
         let (examined, caught_up) = read(|| db.execute(POINT).unwrap(), i);
         total += examined + caught_up;
         if i == 1_000 {
@@ -278,4 +305,565 @@ fn pending_subnormal_does_not_hide_checkpointed_nan_or_walk_history() {
         db.execute(&format!("(retract [[:e :a {i}]])")).unwrap();
     }
     assert_eq!(examined(), before);
+}
+
+fn hot(dir: &tempfile::TempDir, threshold: usize) -> Minigraf {
+    let db = OpenOptions::new()
+        .wal_checkpoint_threshold(threshold)
+        .transaction_chunk_facts(100_000)
+        .synchronous(SyncMode::Normal)
+        .page_cache_size(1)
+        .path(dir.path().join("hot.graph"))
+        .open()
+        .unwrap();
+    let dead: String = (1..=32).map(|i| format!("[:e :a -{i}]")).collect();
+    db.execute(&format!("(retract [{dead}])")).unwrap();
+    seed(&db);
+    db.checkpoint().unwrap();
+    db
+}
+
+fn warm(db: &Minigraf) {
+    assert_eq!(read(|| db.execute(POINT).unwrap(), 0), (33, 0));
+    assert_eq!(read(|| db.execute(POINT).unwrap(), 0), (1, 0));
+}
+
+#[test]
+fn read_only_handle_warms_from_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(hot(&dir, usize::MAX));
+    let db = OpenOptions::new()
+        .read_only(true)
+        .page_cache_size(1)
+        .path(dir.path().join("hot.graph"))
+        .open()
+        .unwrap();
+    warm(&db);
+}
+
+#[test]
+fn repeated_points_skip_checkpointed_history() {
+    for alternate in [false, true] {
+        for n in [1_000, 10_000] {
+            let dir = tempfile::tempdir().unwrap();
+            let db = database(&dir, Placement::File);
+            let last = churn(n, alternate, |old, new| commit(&db, old, new));
+            db.checkpoint().unwrap();
+            let cold = read(|| db.execute(POINT).unwrap(), last);
+            let again = read(|| db.execute(POINT).unwrap(), last);
+            assert!(cold.0 > again.0);
+            assert_eq!(again, (1, 0));
+            let q = format!(
+                "(query [:find ?t :any-valid-time :where [:e :a {last}] [:e :db/tx-count ?t]])"
+            );
+            assert_eq!(read(|| db.execute(&q).unwrap(), n + 1), (1, 0));
+        }
+    }
+}
+
+#[test]
+fn first_point_after_manual_or_automatic_checkpoint_stays_warm() {
+    for threshold in [usize::MAX, 1] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = hot(&dir, threshold);
+        warm(&db);
+        let mut cursor = db.query(POINT).unwrap();
+        let old = std::sync::Arc::downgrade(db.snapshot().unwrap().committed.as_ref().unwrap());
+        let before = db.generation();
+        commit(&db, 0, 1);
+        if threshold == usize::MAX {
+            db.checkpoint().unwrap();
+        }
+        assert_eq!(db.generation(), before + 1);
+        assert_eq!(read(|| db.execute(POINT).unwrap(), 1), (1, 0));
+        assert!(old.upgrade().is_some());
+        assert_eq!(
+            cursor.next_batch(2).unwrap().unwrap().into_rows(),
+            [[Value::Integer(0)]]
+        );
+        assert!(cursor.next_batch(1).unwrap().is_none());
+        drop(cursor);
+        assert_eq!(old.strong_count(), 0);
+    }
+}
+
+fn values(result: QueryResult) -> Vec<Value> {
+    let QueryResult::QueryResults { results, .. } = result else {
+        panic!("expected rows")
+    };
+    let mut values: Vec<_> = results.into_iter().flatten().collect();
+    values.sort();
+    values
+}
+
+fn check_published(db: &Minigraf, want: i64) {
+    read(|| db.execute(POINT).unwrap(), want);
+    let full = "(query [:find ?v :where [?e ?a ?v]])";
+    assert_eq!(values(db.execute(full).unwrap()), [Value::Integer(want)]);
+}
+
+#[test]
+fn failed_checkpoint_keeps_the_pending_override() {
+    use crate::storage::fault::{self, Fault, Site};
+    for automatic in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = hot(&dir, if automatic { 2 } else { usize::MAX });
+        warm(&db);
+        let generation = db.generation();
+        db.execute("(retract [[:e :a -99]])").unwrap();
+        let mut tx = db.begin_write().unwrap();
+        change(|s| tx.execute(s).unwrap(), 0, 1);
+        let result = if automatic {
+            fault::arm(Fault::SyncEio, 0);
+            tx.commit()
+        } else {
+            tx.commit().unwrap();
+            fault::arm(Fault::SyncEio, 0);
+            db.checkpoint()
+        };
+        assert_eq!(fault::disarm(), Some(Site::PageSync));
+        assert_eq!(result.unwrap_err().code(), "INT-000");
+        assert_eq!(db.generation(), generation);
+        check_published(&db, 1);
+        db.kill();
+        let replay = Minigraf::open(dir.path().join("hot.graph")).unwrap();
+        check_published(&replay, 1);
+    }
+}
+
+#[test]
+fn large_commit_is_visible_even_if_wal_delete_fails() {
+    use crate::storage::fault::{self, Fault, Site};
+    let mut writes = u64::MAX;
+    for inject in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = hot(&dir, usize::MAX);
+        warm(&db);
+        db.execute("(retract [[:e :a -99]])").unwrap();
+        let mut tx = db
+            .begin_write_with(crate::TxOptions::new().chunk_facts(1))
+            .unwrap();
+        change(|s| tx.execute(s).unwrap(), 0, 2);
+        read(|| tx.execute(POINT).unwrap(), 2);
+        fault::arm(Fault::Eio, writes);
+        let result = tx.commit();
+        let calls = fault::count();
+        let site = fault::disarm();
+        if inject {
+            assert_eq!(site, Some(Site::WalRemove));
+            assert_eq!(result.unwrap_err().code(), "WAL-006");
+        } else {
+            result.unwrap();
+            writes = calls.checked_sub(1).unwrap();
+        }
+        check_published(&db, 2);
+    }
+}
+
+fn add_live(db: &Minigraf, n: i64) {
+    let facts: String = (1..=n).map(|i| format!("[:e :a {i}]")).collect();
+    db.execute(&format!("(transact [{facts}])")).unwrap();
+    db.checkpoint().unwrap();
+}
+
+#[test]
+fn partial_points_never_publish_a_prefix() {
+    for mode in ["constant", "limited", "closed", "error"] {
+        use crate::storage::fault::{self, Fault, Site};
+        let dir = tempfile::tempdir().unwrap();
+        let db = hot(&dir, usize::MAX);
+        add_live(&db, 2_048);
+        match mode {
+            "constant" => {
+                let q = "(query [:find ?t :any-valid-time :where [:e :a 3] [:e :db/tx-count ?t]])";
+                read(|| db.execute(q).unwrap(), 3);
+            }
+            "limited" => {
+                let q = "(query [:find ?v :where [:e :a ?v] :limit 1])";
+                assert_eq!(values(db.execute(q).unwrap()).len(), 1);
+            }
+            _ => {
+                let mut cursor = db.query(POINT).unwrap();
+                assert_eq!(cursor.next_batch(1).unwrap().unwrap().len(), 1);
+                if mode == "error" {
+                    fault::arm(Fault::ReadEio, 0);
+                    let result = cursor.next_batch(3_000);
+                    assert_eq!(fault::disarm(), Some(Site::PageRead));
+                    let error = result.err().or_else(|| cursor.next_batch(1).err()).unwrap();
+                    assert_eq!(error.code(), "INT-000");
+                }
+                cursor.close();
+            }
+        }
+        let want: Vec<_> = (0..=2_048).map(Value::Integer).collect();
+        assert_eq!(values(db.execute(POINT).unwrap()), want);
+        counts();
+        assert_eq!(values(db.execute(POINT).unwrap()), want);
+        assert_eq!(counts(), (2_049, 0));
+    }
+}
+
+#[test]
+fn oversized_live_key_streams_without_being_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = hot(&dir, usize::MAX);
+    warm(&db);
+    add_live(&db, 99_999);
+    for limited in [false, true] {
+        counts();
+        if limited {
+            let q = "(query [:find ?v :where [:e :a ?v] :limit 1])";
+            assert_eq!(values(db.execute(q).unwrap()).len(), 1);
+        } else {
+            let mut cursor = db.query(POINT).unwrap();
+            assert_eq!(cursor.next_batch(1).unwrap().unwrap().len(), 1);
+            cursor.close();
+        }
+        assert_eq!(counts(), (32 + 1024 + 1, 0));
+    }
+    let want: Vec<_> = (0..100_000).map(Value::Integer).collect();
+    for _ in 0..2 {
+        counts();
+        assert_eq!(values(db.execute(POINT).unwrap()), want);
+        assert!(counts().0 >= 100_032);
+    }
+}
+
+#[test]
+fn update_charge_is_independent_of_prior_points() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = hot(&dir, usize::MAX);
+    let mut budget = None;
+    for warmed in [false, true] {
+        if warmed {
+            warm(&db);
+        }
+        for short in [false, false, true] {
+            let cap = budget.unwrap_or(1_000) - u64::from(short);
+            let q = format!(
+                "(update [:where [:e :a ?v] :assert [[:e :out ?v]] :max-work {cap} :max-writes 1])"
+            );
+            let mut tx = db.begin_write().unwrap();
+            counts();
+            let result = tx.execute(&q);
+            let events = crate::query::engine::take_path_events();
+            assert_eq!(events["examined_committed"], 33);
+            let cost = events["work_charged"];
+            if short {
+                assert_eq!(result.unwrap_err().code(), "QRY-016");
+                assert_eq!(cost, cap);
+            } else {
+                result.unwrap();
+                assert_eq!(cost, *budget.get_or_insert(cost));
+            }
+            let staged = values(
+                tx.execute("(query [:find ?v :where [:e :out ?v]])")
+                    .unwrap(),
+            );
+            assert_eq!(
+                staged,
+                if short {
+                    vec![]
+                } else {
+                    vec![Value::Integer(0)]
+                }
+            );
+            tx.rollback();
+        }
+    }
+}
+
+fn point_in(snapshot: super::Snapshot) -> QueryResult {
+    use crate::query::datalog::{executor::DatalogExecutor, parser::parse_datalog_command};
+    let mut executor = DatalogExecutor::new(super::FactStorage::new());
+    executor.set_snapshot(snapshot);
+    executor
+        .execute(parse_datalog_command(POINT).unwrap())
+        .unwrap()
+}
+
+#[test]
+fn time_alone_changes_pending_and_remembered_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = hot(&dir, usize::MAX);
+    warm(&db);
+    db.execute(
+        r#"(transact [[:e :a 0 {:valid-from "1990-01-01" :valid-to "2000-01-01"}]
+                             [:e :a 1 {:valid-from "2000-01-01" :valid-to "2100-01-01"}]])"#,
+    )
+    .unwrap();
+    for checkpointed in [false, true] {
+        if checkpointed {
+            db.checkpoint().unwrap();
+        }
+        for (date, want) in [("1999-12-31", 0), ("2000-01-01", 1)] {
+            let mut snapshot = db.snapshot().unwrap();
+            snapshot.now = crate::temporal::parse_timestamp(date).unwrap();
+            let examined = read(|| point_in(snapshot), want);
+            if checkpointed {
+                assert_eq!(examined, (2, 0));
+            }
+        }
+    }
+}
+
+#[test]
+fn staged_prefix_over_a_remembered_key_survives_later_changes() {
+    use super::{Fact, StagedIndexes};
+    let dir = tempfile::tempdir().unwrap();
+    let db = hot(&dir, usize::MAX);
+    warm(&db);
+    let e = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, b":e");
+    let mut retract = Fact::retract(e, ":a".into(), Value::Integer(0), 3);
+    retract.tx_count = 3;
+    let mut facts = vec![
+        retract,
+        Fact::with_valid_time(e, ":a".into(), Value::Integer(1), 3, 3, 0, i64::MAX),
+    ];
+    let mut indexes = StagedIndexes::default();
+    let snap = db
+        .snapshot()
+        .unwrap()
+        .with_staged(indexes.snapshot(&facts, None).unwrap());
+    facts.push(Fact::with_valid_time(
+        e,
+        ":a".into(),
+        Value::Integer(2),
+        4,
+        4,
+        0,
+        i64::MAX,
+    ));
+    indexes.snapshot(&facts, None).unwrap();
+    commit(&db, 0, 3);
+    db.checkpoint().unwrap();
+    read(|| point_in(snap), 1);
+    check_published(&db, 3);
+}
+
+#[test]
+fn rejected_statement_rollback_and_failed_append_leave_no_private_values() {
+    use crate::storage::fault::{self, Fault, Site};
+    let dir = tempfile::tempdir().unwrap();
+    let db = hot(&dir, usize::MAX);
+    warm(&db);
+    db.execute("(retract [[:e :a -99]])").unwrap();
+    for fail in [false, true] {
+        let mut tx = db.begin_write().unwrap();
+        change(|s| tx.execute(s).unwrap(), 0, 1);
+        let err = tx
+            .execute(r#"(transact [[:e :a 2 {:valid-from "2001-01-01" :valid-to "2000-01-01"}]])"#)
+            .unwrap_err();
+        assert_eq!(err.code(), "API-019");
+        read(|| tx.execute(POINT).unwrap(), 1);
+        if fail {
+            fault::arm(Fault::Eio, 0);
+            let result = tx.commit();
+            assert_eq!(fault::disarm(), Some(Site::WalWrite));
+            assert_eq!(result.unwrap_err().code(), "INT-000");
+        } else {
+            tx.rollback();
+        }
+        check_published(&db, 0);
+    }
+}
+
+#[test]
+fn concurrent_first_points_and_checkpoints_return_whole_transactions() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = hot(&dir, usize::MAX);
+    db.execute("(transact [[:e :b 0]])").unwrap();
+    let start = std::sync::Barrier::new(5);
+    let query = "(query [:find ?v :where [:e :a ?v] [:e :b ?v]])";
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                start.wait();
+                let first = db.execute(POINT);
+                start.wait();
+                read(|| first.unwrap(), 0);
+                for _ in 0..100 {
+                    assert!(matches!(
+                        values(db.execute(query).unwrap()).as_slice(),
+                        [Value::Integer(0..=20)]
+                    ));
+                }
+            });
+        }
+        start.wait();
+        start.wait();
+        for n in 1..=20 {
+            let mut tx = db.begin_write().unwrap();
+            tx.execute(&format!("(retract [[:e :a {0}] [:e :b {0}]])", n - 1))
+                .unwrap();
+            tx.execute(&format!("(transact [[:e :a {n}] [:e :b {n}]])"))
+                .unwrap();
+            tx.commit().unwrap();
+            db.checkpoint().unwrap();
+        }
+    });
+    assert_eq!(read(|| db.execute(POINT).unwrap(), 20), (1, 0));
+    read(|| db.execute(query).unwrap(), 20);
+}
+
+#[test]
+fn admission_requires_eight_dead_entries_and_stops_at_capacity() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(&dir, Placement::File);
+    let mut dead = String::new();
+    let mut live = String::new();
+    for k in 0..128 {
+        for v in 1..=if k == 0 { 7 } else { 8 } {
+            dead.push_str(&format!("[:k{k} :a -{v}]"));
+        }
+        for v in 0..128 {
+            live.push_str(&format!("[:k{k} :a {v}]"));
+        }
+    }
+    db.execute(&format!("(retract [{dead}])")).unwrap();
+    db.execute(&format!("(transact [{live}])")).unwrap();
+    db.checkpoint().unwrap();
+    let want: Vec<_> = (0..128).map(Value::Integer).collect();
+    let point = |k| {
+        counts();
+        let q = format!("(query [:find ?v :where [:k{k} :a ?v]])");
+        assert_eq!(values(db.execute(&q).unwrap()), want);
+        counts().0
+    };
+    for k in 0..128 {
+        point(k);
+    }
+    assert_eq!(point(0), 135);
+    assert_eq!(point(1), 128);
+    assert_eq!(point(127), 136);
+    db.execute("(retract [[:k127 :a 0]])").unwrap();
+    db.checkpoint().unwrap();
+    assert_eq!(point(1), 128);
+    let last = "(query [:find ?v :where [:k127 :a ?v]])";
+    assert_eq!(values(db.execute(last).unwrap()), &want[1..]);
+}
+
+fn model_db(path: &std::path::Path) -> Minigraf {
+    use crate::{FactRecord, LogWriter};
+    let mut writer = LogWriter::create(path, OpenOptions::new()).unwrap();
+    let id = |s: &[u8]| uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, s);
+    let mut fact = FactRecord {
+        entity: id(b":other"),
+        attribute: ":target".into(),
+        value: Value::Ref(id(b":e")),
+        tx_id: 1,
+        tx_count: 1,
+        valid_from: 0,
+        valid_to: i64::MAX,
+        asserted: true,
+    };
+    writer.append(&fact).unwrap();
+    fact.entity = id(b":e");
+    fact.attribute = ":a".into();
+    for v in -32..=0 {
+        fact.value = Value::Integer(v);
+        fact.asserted = v == 0;
+        writer.append(&fact).unwrap();
+    }
+    writer.finish().unwrap();
+    Minigraf::open(path).unwrap()
+}
+
+fn check_model(db: &Minigraf, pool: &[(&str, Value)], log: &[(usize, usize)]) {
+    let n = log.len();
+    let past = n.div_ceil(2);
+    let counter = format!(":as-of {past} :any-valid-time");
+    for (time, cutoff, window) in [
+        ("", n, 1),
+        (r#":valid-at "1999-01-01""#, n, 2),
+        (r#":valid-at "2026-01-01""#, n, 1),
+        (r#":valid-at "2100-01-01""#, n, 3),
+        (":any-valid-time", n, 0),
+        (&counter, past, 0),
+        (r#":as-of "2000-01-01" :any-valid-time"#, 1, 0),
+    ] {
+        let mut expected = Vec::new();
+        for (i, (_, value)) in pool.iter().enumerate() {
+            if let Some(&(_, w)) = log[..cutoff].iter().rev().find(|(v, _)| *v == i)
+                && w != 0
+                && (window == 0 || w == 1 || w == window)
+            {
+                expected.push(value.clone());
+            }
+        }
+        expected.sort();
+        let query = |pattern: &str| {
+            let q = format!("(query [:find ?v {time} :where {pattern}])");
+            values(db.execute(&q).unwrap())
+        };
+        for pattern in [
+            "[:e :a ?v]",
+            "[:e ?a ?v]",
+            "[?e :a ?v]",
+            "[:other :target ?e] [?e :a ?v]",
+        ] {
+            assert_eq!(query(pattern), expected, "step {n} {time} {pattern}");
+        }
+        let (literal, value) = &pool[log[n - 1].0];
+        let matches = query(&format!("[:e :a {literal}] [:e :a ?v]"));
+        assert_eq!(
+            matches,
+            if expected.contains(value) {
+                &expected[..]
+            } else {
+                &[]
+            },
+            "step {n} {time} {literal}"
+        );
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config { cases: 5, failure_persistence: None, ..Default::default() })]
+    #[test]
+    fn remembered_points_match_an_independent_event_log(
+        moves in proptest::collection::vec((0usize..9, 0usize..4), 12..24)
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.graph");
+        let mut db = model_db(&path);
+        warm(&db);
+        let long = "x".repeat(300);
+        let pool = [
+            ("0", Value::Integer(0)),
+            ("nil", Value::Null),
+            ("true", Value::Boolean(true)),
+            ("-0.0", Value::Float(-0.0)),
+            (":red", Value::Keyword(":red".into())),
+            (r#"#uuid "00000000-0000-0000-0000-000000000001""#, Value::Ref(uuid::Uuid::from_u128(1))),
+            (r#""abc""#, Value::String("abc".into())),
+            (&format!(r#""{long}""#), Value::String(long.clone())),
+            (&format!(r#"#{{1 "{long}"}}"#), Value::Set(crate::ValueSet::new([Value::Integer(1), Value::String(long)]).unwrap())),
+        ];
+        let mut log = vec![(0, 1)];
+        let setup = [(0, 0)].into_iter()
+            .chain((0..pool.len()).map(|i| (i, 1)))
+            .chain([(0, 2), (0, 3)]);
+        for (step, (i, w)) in setup.chain(moves).enumerate() {
+            let (op, window) = match w {
+                0 => ("retract", ""),
+                1 => ("transact", r#"{:valid-from "1990-01-01"}"#),
+                2 => ("transact", r#"{:valid-from "1990-01-01" :valid-to "2000-01-01"}"#),
+                _ => ("transact", r#"{:valid-from "2090-01-01"}"#),
+            };
+            db.execute(&format!("({op} [[:e :a {} {window}]])", pool[i].0)).unwrap();
+            log.push((i, w));
+            check_model(&db, &pool, &log);
+            match step % 8 {
+                0 | 2 | 5 => db.checkpoint().unwrap(),
+                3 => {
+                    db.kill();
+                    db = Minigraf::open(&path).unwrap();
+                }
+                6 => db.rebuild_indexes().unwrap(),
+                _ => continue,
+            }
+            check_model(&db, &pool, &log);
+        }
+    }
 }

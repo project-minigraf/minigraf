@@ -14,9 +14,152 @@ use crate::storage::cache::PageCache;
 use crate::storage::dict::{DictReader, SharedDictCache};
 use crate::storage::keys::{self, Index, KeyFact, ValueRef};
 use crate::storage::meta::MetaPage;
+use crate::storage::node::Entry;
 use crate::storage::{CommittedReader, KeySource, LogSource, StorageBackend, TxBound, TxOrder};
 use anyhow::Result;
 use std::sync::{Arc, Mutex, OnceLock};
+
+// Admit only complete walks that skipped at least eight dead versions.
+// When space runs out, decline the entire key, including on checkpoint growth.
+const MIN_DEAD: usize = 8;
+// Leave space for the generation header, mutex and in-progress fill.
+const LIMIT: usize = 1024 * 1024 - 512;
+
+// Raw EAVT bytes include inline strings and sets. Long payloads stay on disk.
+// Charge four slots for each growable Vec element (including the initial
+// four-slot allocation), plus the boxed bytes and allocation overhead.
+const PER_KEY: usize = 256;
+const PER_RECORD: usize = 80;
+
+#[derive(Default)]
+pub(crate) struct Fill {
+    examined: usize,
+    live: Live,
+}
+
+#[derive(Default)]
+struct Live {
+    keys: Vec<Box<[u8]>>,
+    bytes: usize,
+}
+
+impl Live {
+    fn push(&mut self, k: &[u8], budget: usize) {
+        if self.bytes > budget {
+            return;
+        }
+        self.bytes += PER_RECORD + k.len();
+        if self.bytes <= budget {
+            self.keys.push(k.into());
+        } else {
+            self.keys = Vec::new();
+        }
+    }
+
+    // Checkpoint entries are sorted by triple, then newest transaction first.
+    fn updated(&self, mut changes: &[Entry], budget: usize) -> Result<Self> {
+        let mut next = Self::default();
+        let mut old = self.keys.iter().peekable();
+        while let Some((key, _)) = changes.first() {
+            let n = keys::triple_len(Index::Eavt, key)?;
+            let (triple, rest) = key.split_at(n);
+            while let Some(k) = old.next_if(|k| k.as_ref() < triple) {
+                next.push(k, budget);
+            }
+            while old.next_if(|k| k.starts_with(triple)).is_some() {}
+
+            let mut r = keys::Reader::new(rest);
+            r.tx_desc()?;
+            let newest = key.split_at(n + r.position()).0;
+            let end = changes.partition_point(|(k, _)| k.starts_with(triple));
+            let (versions, tail) = changes.split_at(end);
+            let kept = versions.partition_point(|(k, _)| k.starts_with(newest));
+            let winners = versions.split_at(kept).0;
+            if !winners.iter().any(|(k, _)| k.last() == Some(&0)) {
+                for (k, _) in winners {
+                    next.push(k, budget);
+                }
+            }
+            changes = tail;
+        }
+        for k in old {
+            next.push(k, budget);
+        }
+        Ok(next)
+    }
+
+    fn read(
+        &self,
+        prefix: &[u8],
+        resume: Option<&[u8]>,
+        max: usize,
+        out: &mut Vec<KeyFact>,
+    ) -> Result<Option<Vec<u8>>> {
+        let start = self.keys.partition_point(|k| match resume {
+            Some(after) => &**k < after || k.starts_with(after),
+            None => &**k < prefix,
+        });
+        let (_, rest) = self.keys.split_at(start);
+        let mut boundary: Option<Vec<u8>> = None;
+        for k in rest.iter().take_while(|k| k.starts_with(prefix)) {
+            if let Some(last) = &boundary
+                && !k.starts_with(last)
+            {
+                return Ok(boundary);
+            }
+            crate::incoming::enumerated();
+            out.push(KeyFact::decode(Index::Eavt, k)?);
+            if out.len() == max {
+                boundary = Some(k.split_at(keys::triple_len(Index::Eavt, k)?).0.to_vec());
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Remembered {
+    entries: Vec<(Box<[u8]>, Arc<Live>)>,
+    bytes: usize,
+}
+
+impl Remembered {
+    pub(super) fn advance(&self, entries: &[Entry]) -> Result<Self> {
+        let mut next = Self::default();
+        for (prefix, live) in &self.entries {
+            let start = entries.partition_point(|(k, _)| k.as_slice() < prefix.as_ref());
+            let rest = entries.split_at(start).1;
+            let end = rest.partition_point(|(k, _)| k.starts_with(prefix));
+            let live = if end == 0 {
+                live.clone()
+            } else {
+                Arc::new(live.updated(rest.split_at(end).0, LIMIT - next.bytes)?)
+            };
+            next.insert(prefix, live);
+        }
+        Ok(next)
+    }
+
+    fn find(&self, key: &[u8]) -> std::result::Result<usize, usize> {
+        self.entries.binary_search_by(|(k, _)| k.as_ref().cmp(key))
+    }
+
+    fn get(&self, key: &[u8]) -> Option<Arc<Live>> {
+        self.entries
+            .get(self.find(key).ok()?)
+            .map(|(_, live)| live.clone())
+    }
+
+    fn insert(&mut self, key: &[u8], live: Arc<Live>) {
+        let bytes = self.bytes + PER_KEY + key.len() + live.bytes;
+        if bytes <= LIMIT
+            && let Err(at) = self.find(key)
+        {
+            self.entries.insert(at, (key.into(), live));
+            self.bytes = bytes;
+        }
+    }
+}
 
 /// [`CommittedReader`] over one committed meta's trees.
 pub struct OnDiskReader<B: StorageBackend + 'static> {
@@ -32,6 +175,7 @@ pub struct OnDiskReader<B: StorageBackend + 'static> {
     next_iid: u32,
     last_tx: u64,
     shared: Arc<SharedDictCache>,
+    pub(super) remembered: Arc<Mutex<Remembered>>,
     /// How the generation's `tx_id`s run, read on first use (#551).
     tx_order: OnceLock<TxOrder>,
 }
@@ -51,6 +195,7 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
             next_iid: meta.next_iid,
             last_tx: meta.last_checkpointed_tx_count,
             shared: Arc::new(SharedDictCache::default()),
+            remembered: Arc::default(),
             tx_order: OnceLock::new(),
         }
     }
@@ -123,10 +268,19 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
     ) -> Result<Vec<Fact>> {
         let mut out = Vec::new();
         let bound = TxBound::of(as_of);
-        self.live_walk(index, root, prefix, None, &bound, usize::MAX, &mut |k| {
-            out.push(dict.fact(&KeyFact::decode(index, k)?)?);
-            Ok(())
-        })?;
+        self.live_walk(
+            index,
+            root,
+            prefix,
+            None,
+            &bound,
+            usize::MAX,
+            &mut 0,
+            &mut |k| {
+                out.push(dict.fact(&KeyFact::decode(index, k)?)?);
+                Ok(())
+            },
+        )?;
         Ok(out)
     }
 
@@ -165,6 +319,7 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
         resume: Option<&[u8]>,
         bound: &TxBound,
         max: usize,
+        examined: &mut usize,
         visit: &mut dyn FnMut(&[u8]) -> Result<()>,
     ) -> Result<Option<Vec<u8>>> {
         if root == 0 {
@@ -199,6 +354,7 @@ impl<B: StorageBackend + 'static> OnDiskReader<B> {
             let step = match cursor.next_ref()? {
                 Some((k, _)) if k.starts_with(prefix) => {
                     crate::incoming::enumerated();
+                    *examined += 1;
                     if dead && k.starts_with(&triple) {
                         Step::Pass(Seek::Triple)
                     } else {
@@ -444,6 +600,59 @@ impl<B: StorageBackend + 'static> KeySource for OnDiskReader<B> {
         Ok(present)
     }
 
+    fn live_point(
+        &self,
+        prefix: &[u8],
+        resume: Option<&[u8]>,
+        max: usize,
+        out: &mut Vec<KeyFact>,
+        fill: &mut Option<Box<Fill>>,
+    ) -> Result<Option<Vec<u8>>> {
+        let mut r = keys::Reader::new(prefix);
+        r.uint()?;
+        r.uint()?;
+        let key = prefix.split_at(r.position()).0;
+        let hit = self
+            .remembered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key);
+        if let Some(live) = hit {
+            return live.read(prefix, resume, max, out);
+        }
+        if prefix != key || (resume.is_some() && fill.is_none()) {
+            return self.live_keys(Index::Eavt, prefix, resume, &TxBound::All, max, out);
+        }
+
+        let mut candidate = fill.take().unwrap_or_default();
+        let live = &mut candidate.live;
+        let next = self.live_walk(
+            Index::Eavt,
+            self.eavt_root,
+            prefix,
+            resume,
+            &TxBound::All,
+            max,
+            &mut candidate.examined,
+            &mut |k| {
+                out.push(KeyFact::decode(Index::Eavt, k)?);
+                live.push(k, LIMIT);
+                Ok(())
+            },
+        )?;
+        if next.is_some() {
+            // The first entry of the next triple will be counted again on resume.
+            candidate.examined -= 1;
+            *fill = Some(candidate);
+        } else if candidate.examined >= live.keys.len() + MIN_DEAD && live.bytes <= LIMIT {
+            self.remembered
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key, Arc::new(candidate.live));
+        }
+        Ok(next)
+    }
+
     fn live_keys(
         &self,
         index: Index,
@@ -454,7 +663,7 @@ impl<B: StorageBackend + 'static> KeySource for OnDiskReader<B> {
         out: &mut Vec<KeyFact>,
     ) -> Result<Option<Vec<u8>>> {
         let root = self.root(index);
-        self.live_walk(index, root, prefix, resume, bound, max, &mut |k| {
+        self.live_walk(index, root, prefix, resume, bound, max, &mut 0, &mut |k| {
             out.push(KeyFact::decode(index, k)?);
             crate::query::engine::temporary(self.work.as_deref(), "temporary_live_keys", out.len());
             Ok(())
@@ -523,6 +732,7 @@ impl<B: StorageBackend + 'static> CommittedReader for OnDiskReader<B> {
             next_iid: self.next_iid,
             last_tx: self.last_tx,
             shared: self.shared.clone(),
+            remembered: Arc::default(),
             tx_order: self.tx_order.clone(),
         }))
     }
@@ -697,6 +907,31 @@ mod order_probe_tests {
     use crate::storage::btree::{build_btree, tests::CountingBackend};
     use crate::storage::keys::{KeyValue, ValueKind};
     use crate::storage::page::PageAllocator;
+
+    #[test]
+    fn checkpoint_merge_keeps_all_winning_windows_unless_retracted() {
+        let entry = |tx_count, vf, asserted| {
+            let fact = KeyFact {
+                e: 1,
+                a: 1,
+                v: KeyValue::Int(1),
+                tx_count,
+                vf,
+                vt: vf + 1,
+                asserted,
+            };
+            (fact.key(Index::Eavt).unwrap(), Vec::new())
+        };
+        let mut changes = vec![entry(2, 1, true), entry(2, 2, true), entry(1, 0, true)];
+        changes.sort();
+        let live = Live::default().updated(&changes, LIMIT).unwrap();
+        let mut out = Vec::new();
+        assert_eq!(live.read(&[], None, 1, &mut out).unwrap(), None);
+        assert_eq!(out.iter().map(|f| f.vf).collect::<Vec<_>>(), [1, 2]);
+        changes.push(entry(2, 3, false));
+        changes.sort();
+        assert!(live.updated(&changes, LIMIT).unwrap().keys.is_empty());
+    }
 
     #[test]
     fn raw_kind_probe_sees_retractions_without_walking_them() {

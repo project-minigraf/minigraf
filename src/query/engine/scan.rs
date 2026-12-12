@@ -126,6 +126,7 @@ struct Committed {
     /// The value constant when the ranges do not fix it.
     test: Option<KeyTest>,
     shadow: Shadow,
+    fill: Option<Box<crate::storage::reader::Fill>>,
 }
 
 enum Shadow {
@@ -341,6 +342,7 @@ impl Scan {
                 resume: None,
                 test: None,
                 shadow: Shadow::Triples(shadow),
+                fill: None,
             })
         };
         Ok(true)
@@ -565,21 +567,35 @@ impl Operator for Scan {
                         continue;
                     };
                     self.keys_buf.clear();
-                    c.resume = keys.live_keys(
-                        *index,
-                        prefix,
-                        c.resume.as_deref(),
-                        ctx.bound,
-                        BATCH_ROWS,
-                        &mut self.keys_buf,
-                    )?;
+                    let scan = range(&self.spec, self.probe.as_ref());
+                    c.resume = if *index == Index::Eavt
+                        && matches!(scan, Range::EntityAttribute(..))
+                        && matches!(ctx.bound, crate::storage::TxBound::All)
+                        && ctx.snapshot.work.is_none()
+                    {
+                        keys.live_point(
+                            prefix,
+                            c.resume.as_deref(),
+                            BATCH_ROWS,
+                            &mut self.keys_buf,
+                            &mut c.fill,
+                        )?
+                    } else {
+                        keys.live_keys(
+                            *index,
+                            prefix,
+                            c.resume.as_deref(),
+                            ctx.bound,
+                            BATCH_ROWS,
+                            &mut self.keys_buf,
+                        )?
+                    };
                     if c.resume.is_none() {
                         c.next += 1;
                     }
                     self.counters.rows_in += self.keys_buf.len() as u64;
                     let valid = valid_at(self.spec.valid, ctx);
                     let mut row = vec![None; self.spec.width];
-                    let scan = range(&self.spec, self.probe.as_ref());
                     for kf in &self.keys_buf {
                         ctx.examine("examined_scan")?;
                         if !visible(valid, kf.vf, kf.vt) || c.shadow.hides(kf, scan, keys, ctx)? {
@@ -878,6 +894,7 @@ fn open(
         resume: None,
         test,
         shadow: Shadow::for_scan(range(spec, probe), keys, ctx)?,
+        fill: None,
     }))
 }
 
