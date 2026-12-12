@@ -1,3 +1,6 @@
+mod current;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod retired;
 mod staged;
 use crate::error::{ErrorCode, bail_coded, err_coded};
 use crate::graph::types::{
@@ -68,6 +71,7 @@ struct PendingStore {
     /// fact sets (e.g. 1M-fact benchmark setup).
     keys: HashSet<PendingKey>,
     indexes: Indexes,
+    current: current::Current,
     incoming: crate::incoming::RefPositions,
     /// The first position whose fact's `tx_count` or `tx_id` is below the
     /// previous fact's, or whose `tx_id` differs from it within one
@@ -82,6 +86,7 @@ impl PendingStore {
             facts: Vec::with_capacity(capacity),
             keys: HashSet::new(),
             indexes: Indexes::new(),
+            current: current::Current::default(),
             incoming: crate::incoming::RefPositions::default(),
             first_irregular: usize::MAX,
         }
@@ -110,6 +115,7 @@ impl PendingStore {
         if INCOMING {
             self.incoming.insert(&fact, self.facts.len());
         }
+        self.current.insert(&fact, self.facts.len());
         self.indexes.insert(&fact, self.facts.len());
         self.facts.push(fact);
         true
@@ -140,7 +146,9 @@ impl PendingStore {
             if self.first_irregular == usize::MAX && prev.is_some_and(|p| out_of_order(p, fact)) {
                 self.first_irregular = base + i;
             }
-            self.keys.insert(pending_key(fact));
+            if self.keys.insert(pending_key(fact)) {
+                self.current.insert(fact, base + i);
+            }
             self.incoming.insert(fact, base + i);
             self.indexes.insert(fact, base + i);
         }
@@ -689,8 +697,8 @@ impl Snapshot {
     }
 }
 
-/// Where a pending walk ([`Snapshot::pending_live`]) resumes: after this
-/// index key, the last of the last whole run it returned.
+/// A boundary between whole runs. A cursor can switch to the historical
+/// walk after a write, so both walks must resume strictly after this key.
 #[derive(Debug, Clone)]
 pub(crate) enum PendingResume {
     Eavt(crate::storage::index::EavtKey),
@@ -740,6 +748,12 @@ impl Snapshot {
         }
         let p = self.read_pending()?;
         let view = self.view(&p)?;
+        if matches!(bound, TxBound::All)
+            && self.work.is_none()
+            && let Some(more) = view.current_live(scan, resume, max, out)?
+        {
+            return Ok(more);
+        }
         let walk = RunWalk {
             view: &view,
             bound,
