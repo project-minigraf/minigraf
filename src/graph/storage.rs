@@ -31,12 +31,6 @@ use std::sync::{
 #[cfg(all(test, minigraf_shuttle, not(target_arch = "wasm32")))]
 mod deterministic;
 
-/// Compact key for O(1) duplicate detection in `PendingStore::keys`.
-///
-/// Mirrors the equality predicate used by `load_fact`:
-/// (entity, attribute, encoded_value, valid_from, valid_to, tx_count, asserted).
-/// `encode_value` is used for the value field because `Value` contains `f64`
-/// and therefore cannot implement `Hash` directly.
 type PendingKey = (EntityId, String, Vec<u8>, i64, i64, u64, bool);
 
 fn pending_key(f: &Fact) -> PendingKey {
@@ -55,20 +49,14 @@ fn pending_key(f: &Fact) -> PendingKey {
 // Datalog Fact Storage (Phase 3+)
 // ============================================================================
 
-/// The facts written since the last checkpoint, with their duplicate-check set
-/// and indexes, always updated together under one lock.
+/// The facts written since the last checkpoint and their indexes, updated
+/// together under one lock.
 ///
 /// Append-only while it is the active store: a checkpoint publishes a new
 /// empty one ([`FactStorage::publish`]) instead of clearing it, so a reader
 /// holding this one keeps its positions.
 struct PendingStore {
     facts: Vec<Fact>,
-    /// O(1) duplicate-detection set for `load_fact`.
-    ///
-    /// Maintained in sync with `facts` by every method that appends to `facts`.
-    /// Replaces the O(n) linear scan that made `load_fact` O(n²) for large
-    /// fact sets (e.g. 1M-fact benchmark setup).
-    keys: HashSet<PendingKey>,
     indexes: Indexes,
     current: current::Current,
     incoming: crate::incoming::RefPositions,
@@ -83,7 +71,6 @@ impl PendingStore {
     fn empty(capacity: usize) -> Self {
         PendingStore {
             facts: Vec::with_capacity(capacity),
-            keys: HashSet::new(),
             indexes: Indexes::new(),
             current: current::Current::default(),
             incoming: crate::incoming::RefPositions::default(),
@@ -103,7 +90,7 @@ impl PendingStore {
     fn push_indexed<const INCOMING: bool>(&mut self, fact: Fact) -> bool {
         #[cfg(any(test, feature = "test-hooks"))]
         crate::incoming::enumerated_many(1);
-        if !self.keys.insert(pending_key(&fact)) {
+        if !self.indexes.insert(&fact, self.facts.len()) {
             return false;
         }
         if self.first_irregular == usize::MAX
@@ -115,7 +102,6 @@ impl PendingStore {
             self.incoming.insert(&fact, self.facts.len());
         }
         self.current.insert(&fact, self.facts.len());
-        self.indexes.insert(&fact, self.facts.len());
         self.facts.push(fact);
         true
     }
@@ -131,8 +117,7 @@ impl PendingStore {
         store
     }
 
-    /// Append `facts` without the duplicate check (fresh writes: each has a
-    /// new tx_count, so none can repeat a stored one).
+    /// Fresh writes keep all log entries, even repeats within a batch.
     fn extend(&mut self, facts: Vec<Fact>) {
         #[cfg(any(test, feature = "test-hooks"))]
         crate::incoming::enumerated_many(facts.len());
@@ -145,11 +130,10 @@ impl PendingStore {
             if self.first_irregular == usize::MAX && prev.is_some_and(|p| out_of_order(p, fact)) {
                 self.first_irregular = base + i;
             }
-            if self.keys.insert(pending_key(fact)) {
+            if self.indexes.insert(fact, base + i) {
                 self.current.insert(fact, base + i);
             }
             self.incoming.insert(fact, base + i);
-            self.indexes.insert(fact, base + i);
         }
         self.facts.extend(facts);
     }
@@ -686,7 +670,11 @@ impl Snapshot {
         }
         let p = self.read_pending()?;
         let view = self.view(&p)?;
-        if matches!(bound, TxBound::All)
+        // With one assertion per triple the index is already in live order,
+        // even for a historical prefix. Staging may override a pending triple.
+        let direct = !p.current.has_history && view.staged.is_none() && self.work.is_none();
+        if !direct
+            && matches!(bound, TxBound::All)
             && self.work.is_none()
             && let Some(more) = view.current_live(scan, resume, max, out)?
         {
@@ -696,6 +684,7 @@ impl Snapshot {
             view: &view,
             bound,
             max,
+            direct,
         };
         let stopped = match scan {
             Scan::Attribute(attribute) => {
@@ -737,6 +726,7 @@ struct RunWalk<'a> {
     view: &'a PendingView<'a>,
     bound: &'a TxBound,
     max: usize,
+    direct: bool,
 }
 
 impl<'a> RunWalk<'a> {
@@ -752,22 +742,28 @@ impl<'a> RunWalk<'a> {
     ) -> Result<Option<K>> {
         let mut run = Vec::new();
         let mut last: Option<&K> = None;
-        let mut emitted = 0usize;
+        let start = out.len();
         for entry in entries {
             let (k, pos) = entry?;
             if let Some(prev) = last
                 && run_of(prev) != run_of(k)
             {
-                emitted += flush_run(&mut run, out);
-                if emitted >= self.max {
+                if !self.direct {
+                    flush_run(&mut run, out);
+                }
+                if out.len() - start >= self.max {
                     return Ok(Some(prev.clone()));
                 }
             }
             last = Some(k);
             let f = self.view.fact(pos)?;
             if self.bound.keeps_fact(&f) {
-                run.push(f);
-                crate::query::engine::temporary(self.view.work, "temporary_history", run.len());
+                if self.direct {
+                    out.push(f);
+                } else {
+                    run.push(f);
+                    crate::query::engine::temporary(self.view.work, "temporary_history", run.len());
+                }
             }
         }
         flush_run(&mut run, out);
@@ -775,12 +771,8 @@ impl<'a> RunWalk<'a> {
     }
 }
 
-/// Move the net-asserted facts of `run` onto `out`; returns how many.
-fn flush_run(run: &mut Vec<Fact>, out: &mut Vec<Fact>) -> usize {
-    let live = net_asserted_facts(std::mem::take(run));
-    let n = live.len();
-    out.extend(live);
-    n
+fn flush_run(run: &mut Vec<Fact>, out: &mut Vec<Fact>) {
+    out.extend(net_asserted_facts(std::mem::take(run)));
 }
 
 impl Default for FactStorage {

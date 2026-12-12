@@ -11,6 +11,7 @@ use std::ops::Bound::{Included, Unbounded};
 pub(super) struct Current {
     runs: HashMap<String, HashMap<EntityId, Run>>,
     collisions: HashMap<Vec<u8>, usize>,
+    pub(super) has_history: bool,
 }
 
 // Pending net-assert groups NaN with one subnormal (#688). Checkpointed keys
@@ -86,13 +87,17 @@ impl Many {
 impl Current {
     pub(super) fn insert(&mut self, f: &Fact, pos: usize) {
         use std::collections::hash_map::Entry;
+        self.has_history |= !f.asserted || f.tx_count == 0;
         let value = encode_value(&f.value).into_boxed_slice();
         if let Some(nan) = collision(&f.value) {
             self.collisions
                 .entry(collision_key(&f.entity, &f.attribute, value.to_vec(), nan))
                 .or_insert(pos);
         }
-        let runs = self.runs.entry(f.attribute.clone()).or_default();
+        let runs = match self.runs.get_mut(&f.attribute) {
+            Some(runs) => runs,
+            None => self.runs.entry(f.attribute.clone()).or_default(),
+        };
         match runs.entry(f.entity) {
             Entry::Vacant(v) => {
                 v.insert(Run::One {
@@ -105,18 +110,28 @@ impl Current {
             Entry::Occupied(mut o) => {
                 let run = o.get_mut();
                 if let Run::One {
-                    value,
+                    value: previous,
                     pos,
                     tx,
                     live,
                 } = run
                 {
+                    if !f.asserted && *previous == value {
+                        // Keep the first position for snapshots predating this retraction.
+                        if f.tx_count >= *tx {
+                            *tx = f.tx_count;
+                            *live = false;
+                        }
+                        return;
+                    }
                     let mut many = Box::<Many>::default();
-                    many.update(std::mem::take(value), *pos, *tx, *live);
+                    many.update(std::mem::take(previous), *pos, *tx, *live);
                     *run = Run::Many(many);
                 }
                 if let Run::Many(m) = run {
+                    let before = m.by_value.len();
                     m.update(value, pos, f.tx_count, f.asserted);
+                    self.has_history |= m.by_value.len() == before;
                 }
             }
         }

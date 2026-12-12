@@ -44,11 +44,11 @@ struct Live {
 }
 
 impl Live {
-    fn push(&mut self, k: &[u8], budget: usize) {
+    fn push(&mut self, k: impl AsRef<[u8]> + Into<Box<[u8]>>, budget: usize) {
         if self.bytes > budget {
             return;
         }
-        self.bytes += PER_RECORD + k.len();
+        self.bytes += PER_RECORD + k.as_ref().len();
         if self.bytes <= budget {
             self.keys.push(k.into());
         } else {
@@ -64,7 +64,7 @@ impl Live {
             let n = keys::triple_len(Index::Eavt, key)?;
             let (triple, rest) = key.split_at(n);
             while let Some(k) = old.next_if(|k| k.as_ref() < triple) {
-                next.push(k, budget);
+                next.push(&k[..], budget);
             }
             while old.next_if(|k| k.starts_with(triple)).is_some() {}
 
@@ -77,13 +77,13 @@ impl Live {
             let winners = versions.split_at(kept).0;
             if !winners.iter().any(|(k, _)| k.last() == Some(&0)) {
                 for (k, _) in winners {
-                    next.push(k, budget);
+                    next.push(&k[..], budget);
                 }
             }
             changes = tail;
         }
         for k in old {
-            next.push(k, budget);
+            next.push(&k[..], budget);
         }
         Ok(next)
     }
@@ -279,7 +279,7 @@ impl OnDiskReader {
             usize::MAX,
             &mut 0,
             &mut |k| {
-                out.push(dict.fact(&KeyFact::decode(index, k)?)?);
+                out.push(dict.fact(&KeyFact::decode(index, &k)?)?);
                 Ok(())
             },
         )?;
@@ -322,7 +322,7 @@ impl OnDiskReader {
         bound: &TxBound,
         max: usize,
         examined: &mut usize,
-        visit: &mut dyn FnMut(&[u8]) -> Result<()>,
+        visit: &mut dyn FnMut(Vec<u8>) -> Result<()>,
     ) -> Result<Option<Vec<u8>>> {
         if root == 0 {
             return Ok(None);
@@ -466,15 +466,17 @@ struct TxGroup {
 impl TxGroup {
     /// Visit the group's assertions unless it holds a retraction, and reset
     /// it. Returns the number visited.
-    fn flush(&mut self, visit: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<usize> {
-        let group = std::mem::take(self);
-        if group.retracted {
+    fn flush(&mut self, visit: &mut dyn FnMut(Vec<u8>) -> Result<()>) -> Result<usize> {
+        self.tx = None;
+        if std::mem::take(&mut self.retracted) {
+            self.assertions.clear();
             return Ok(0);
         }
-        for key in &group.assertions {
+        let n = self.assertions.len();
+        for key in self.assertions.drain(..) {
             visit(key)?;
         }
-        Ok(group.assertions.len())
+        Ok(n)
     }
 }
 
@@ -637,7 +639,7 @@ impl KeySource for OnDiskReader {
             max,
             &mut candidate.examined,
             &mut |k| {
-                out.push(KeyFact::decode(Index::Eavt, k)?);
+                out.push(KeyFact::decode(Index::Eavt, &k)?);
                 live.push(k, LIMIT);
                 Ok(())
             },
@@ -666,7 +668,7 @@ impl KeySource for OnDiskReader {
     ) -> Result<Option<Vec<u8>>> {
         let root = self.root(index);
         self.live_walk(index, root, prefix, resume, bound, max, &mut 0, &mut |k| {
-            out.push(KeyFact::decode(index, k)?);
+            out.push(KeyFact::decode(index, &k)?);
             crate::query::engine::temporary(self.work.as_deref(), "temporary_live_keys", out.len());
             Ok(())
         })
