@@ -152,6 +152,114 @@ fn pending_reads_skip_retired_values() {
 }
 
 #[test]
+fn sparse_writes_do_not_probe_pending_for_each_checkpointed_row() {
+    use crate::query::engine::take_path_events;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(&dir, Placement::CheckpointedSeed);
+    let rows: String = (0..10_000)
+        .map(|i| format!("[:k{i} :wide {i}][:m :tag {i}]"))
+        .collect();
+    db.execute(&format!("(transact [{rows}])")).unwrap();
+    let pad = "x".repeat(300);
+    let long: String = (0..128)
+        .map(|i| format!(r#"[:s :text "{pad}{i}"]"#))
+        .collect();
+    db.execute(&format!("(transact [{long}])")).unwrap();
+    db.checkpoint().unwrap();
+    let queries = [
+        "(query [:find ?v :where [?e :wide ?v]])",
+        "(query [:find ?v :where [:m ?a ?v]])",
+        "(query [:find ?v :where [:m :tag ?v]])",
+    ];
+    let check = |execute: &mut dyn FnMut(&str) -> QueryResult, first: i64| {
+        let expected: Vec<_> = (first..10_000).map(Value::Integer).collect();
+        for q in queries {
+            take_path_events();
+            let actual = values(execute(q));
+            assert!(actual == expected, "{q}, first value {first}");
+            assert_eq!(take_path_events().get("current_shadow_probe"), None, "{q}");
+        }
+    };
+    let mut run = |q: &str| db.execute(q).unwrap();
+    check(&mut run, 0);
+    db.execute("(transact [[:z :other 1]])").unwrap();
+    check(&mut run, 0);
+    let mut tx = db.begin_write().unwrap();
+    let dead: String = (1..=10_000).map(|i| format!("[:k0 :wide -{i}]")).collect();
+    tx.execute(&format!("(retract [[:k0 :wide 0]{dead}])"))
+        .unwrap();
+    take_path_events();
+    let actual = values(tx.execute(queries[0]).unwrap());
+    assert!(actual.into_iter().eq((1..10_000).map(Value::Integer)));
+    let events = take_path_events();
+    assert_eq!(events.get("current_shadow_key"), Some(&1));
+    assert_eq!(events.get("current_shadow_probe"), Some(&1));
+    tx.rollback();
+
+    let count = "(query [:find (count ?v) :where [:s :text ?v]])";
+    take_path_events();
+    assert_eq!(values(run(count)), [Value::Integer(128)]);
+    assert_eq!(take_path_events().get("current_shadow_probe"), None);
+    db.execute(&format!(r#"(retract [[:s :text "{pad}0"]])"#))
+        .unwrap();
+    assert_eq!(values(run(count)), [Value::Integer(127)]);
+    assert_eq!(take_path_events().get("current_shadow_probe"), None);
+    db.execute("(retract [[:k0 :wide 0] [:m :tag 0]])").unwrap();
+    check(&mut run, 1);
+
+    let mut old = db.query(queries[0]).unwrap();
+    let unrelated: String = (0..100).map(|i| format!("[:z :other {i}]")).collect();
+    db.execute(&format!("(transact [{unrelated}])")).unwrap();
+    db.execute("(retract [[:k1 :wide 1] [:m :tag 1]])").unwrap();
+    check(&mut run, 2);
+    let mut tx = db.begin_write().unwrap();
+    tx.execute("(retract [[:k2 :wide 2] [:m :tag 2]])").unwrap();
+    check(&mut |q| tx.execute(q).unwrap(), 3);
+    tx.rollback();
+    check(&mut run, 2);
+    let mut rows = Vec::new();
+    while let Some(batch) = old.next_batch(1024).unwrap() {
+        rows.extend(batch.into_rows().into_iter().flatten());
+    }
+    rows.sort();
+    assert!(rows == (1..10_000).map(Value::Integer).collect::<Vec<_>>());
+
+    let retract = |lo, hi| {
+        let facts: String = (lo..hi).map(|i| format!("[:k{i} :wide {i}]")).collect();
+        db.execute(&format!("(retract [{facts}])")).unwrap();
+    };
+    let wide = |first: i64, probes: u64| {
+        counts();
+        let actual = values(db.execute(queries[0]).unwrap());
+        assert!(actual.into_iter().eq((first..10_000).map(Value::Integer)));
+        let events = take_path_events();
+        assert_eq!(
+            events.get("current_shadow_key"),
+            Some(&first.cast_unsigned())
+        );
+        assert_eq!(
+            events.get("current_shadow_probe").copied().unwrap_or(0),
+            probes
+        );
+        counts()
+    };
+    retract(2, 17);
+    wide(17, 0);
+    retract(17, 2_048);
+    wide(2_048, 0);
+    let retire = |from, to| {
+        let dead: String = (from..=to).map(|i| format!("[:k0 :wide -{i}]")).collect();
+        db.execute(&format!("(retract [{dead}])")).unwrap();
+        wide(2_048, 1)
+    };
+    let thousand = retire(1, 1_000);
+    assert_eq!(retire(1_001, 10_000), thousand);
+    retract(2_048, 10_000);
+    wide(10_000, 1);
+}
+
+#[test]
 fn staged_reads_skip_retired_values() {
     for owned in [false, true] {
         compare(|placement, alternate, n| {
@@ -298,6 +406,10 @@ fn pending_subnormal_does_not_hide_checkpointed_nan_or_walk_history() {
         };
         assert_eq!(results.len(), 1);
         assert!(matches!(results[0].as_slice(), [Value::Float(f)] if f.is_nan()));
+        assert_eq!(
+            crate::query::engine::take_path_events().get("current_shadow_probe"),
+            Some(&1)
+        );
         counts()
     };
     let before = examined();
@@ -707,7 +819,7 @@ fn concurrent_first_points_and_checkpoints_return_whole_transactions() {
 }
 
 #[test]
-fn admission_requires_eight_dead_entries_and_stops_at_capacity() {
+fn admission_requires_eight_dead_entries_and_makes_room_at_capacity() {
     let dir = tempfile::tempdir().unwrap();
     let db = database(&dir, Placement::File);
     let mut dead = String::new();
@@ -730,17 +842,26 @@ fn admission_requires_eight_dead_entries_and_stops_at_capacity() {
         assert_eq!(values(db.execute(&q).unwrap()), want);
         counts().0
     };
-    for k in 0..128 {
-        point(k);
+    assert_eq!(point(0), 135);
+    for k in 1..128 {
+        assert_eq!(point(k), 136);
+        assert_eq!(point(k), 128);
     }
     assert_eq!(point(0), 135);
-    assert_eq!(point(1), 128);
-    assert_eq!(point(127), 136);
     db.execute("(retract [[:k127 :a 0]])").unwrap();
     db.checkpoint().unwrap();
-    assert_eq!(point(1), 128);
     let last = "(query [:find ?v :where [:k127 :a ?v]])";
+    counts();
     assert_eq!(values(db.execute(last).unwrap()), &want[1..]);
+    assert_eq!(counts(), (127, 0));
+    let mut evicted = false;
+    for k in 1..127 {
+        let first = point(k);
+        assert!(matches!(first, 128 | 136));
+        evicted |= first == 136;
+        assert_eq!(point(k), 128);
+    }
+    assert!(evicted);
 }
 
 fn model_db(path: &std::path::Path) -> Minigraf {
@@ -769,7 +890,18 @@ fn model_db(path: &std::path::Path) -> Minigraf {
     Minigraf::open(path).unwrap()
 }
 
-fn check_model(db: &Minigraf, pool: &[(&str, Value)], log: &[(usize, usize)]) {
+fn model_order(a: &Value, b: &Value) -> std::cmp::Ordering {
+    match (a, b) {
+        (Value::Float(a), Value::Float(b)) => a.total_cmp(b),
+        _ => a.cmp(b),
+    }
+}
+
+fn check_model(
+    mut execute: impl FnMut(&str, &[(&str, crate::BindValue)]) -> QueryResult,
+    pool: &[(&str, Value)],
+    log: &[(usize, usize)],
+) {
     let n = log.len();
     let past = n.div_ceil(2);
     let counter = format!(":as-of {past} :any-valid-time");
@@ -791,10 +923,30 @@ fn check_model(db: &Minigraf, pool: &[(&str, Value)], log: &[(usize, usize)]) {
                 expected.push(value.clone());
             }
         }
-        expected.sort();
-        let query = |pattern: &str| {
+        expected.sort_by(model_order);
+        let mut check = |pattern: &str, copies: usize| {
             let q = format!("(query [:find ?v {time} :where {pattern}])");
-            values(db.execute(&q).unwrap())
+            let nan = [("nan", crate::BindValue::Val(Value::Float(f64::NAN)))];
+            let bindings = if pattern.contains("$nan") {
+                &nan[..]
+            } else {
+                &[]
+            };
+            let mut actual = values(execute(&q, bindings));
+            actual.sort_by(model_order);
+            let want = expected.iter().flat_map(|v| std::iter::repeat_n(v, copies));
+            assert_eq!(
+                actual.len(),
+                expected.len() * copies,
+                "step {n} {time} {pattern}"
+            );
+            assert!(
+                actual
+                    .iter()
+                    .zip(want)
+                    .all(|(a, b)| model_order(a, b).is_eq()),
+                "step {n} {time} {pattern}"
+            );
         };
         for pattern in [
             "[:e :a ?v]",
@@ -802,27 +954,34 @@ fn check_model(db: &Minigraf, pool: &[(&str, Value)], log: &[(usize, usize)]) {
             "[?e :a ?v]",
             "[:other :target ?e] [?e :a ?v]",
         ] {
-            assert_eq!(query(pattern), expected, "step {n} {time} {pattern}");
+            check(pattern, 1);
         }
         let (literal, value) = &pool[log[n - 1].0];
-        let matches = query(&format!("[:e :a {literal}] [:e :a ?v]"));
-        assert_eq!(
-            matches,
-            if expected.contains(value) {
-                &expected[..]
-            } else {
-                &[]
-            },
-            "step {n} {time} {literal}"
-        );
+        // The two zero triples match either constant. NaN matches neither itself nor a zero.
+        let copies = expected.iter().filter(|v| *v == value).count();
+        check(&format!("[:e :a {literal}] [:e :a ?v]"), copies);
     }
+}
+
+fn check_committed(db: &Minigraf, pool: &[(&str, Value)], log: &[(usize, usize)]) {
+    check_model(
+        |q, bindings| {
+            if bindings.is_empty() {
+                db.execute(q).unwrap()
+            } else {
+                db.prepare(q).unwrap().execute(bindings).unwrap()
+            }
+        },
+        pool,
+        log,
+    );
 }
 
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config { cases: 5, failure_persistence: None, ..Default::default() })]
     #[test]
     fn remembered_points_match_an_independent_event_log(
-        moves in proptest::collection::vec((0usize..9, 0usize..4), 12..24)
+        moves in proptest::collection::vec((0usize..11, 0usize..4), 12..24)
     ) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("model.graph");
@@ -834,6 +993,8 @@ proptest::proptest! {
             ("nil", Value::Null),
             ("true", Value::Boolean(true)),
             ("-0.0", Value::Float(-0.0)),
+            ("0.0", Value::Float(0.0)),
+            ("$nan", Value::Float(f64::NAN)),
             (":red", Value::Keyword(":red".into())),
             (r#"#uuid "00000000-0000-0000-0000-000000000001""#, Value::Ref(uuid::Uuid::from_u128(1))),
             (r#""abc""#, Value::String("abc".into())),
@@ -843,17 +1004,32 @@ proptest::proptest! {
         let mut log = vec![(0, 1)];
         let setup = [(0, 0)].into_iter()
             .chain((0..pool.len()).map(|i| (i, 1)))
-            .chain([(0, 2), (0, 3)]);
+            .chain([(0, 2), (0, 3), (3, 0), (5, 0), (5, 1)]);
         for (step, (i, w)) in setup.chain(moves).enumerate() {
-            let (op, window) = match w {
-                0 => ("retract", ""),
-                1 => ("transact", r#"{:valid-from "1990-01-01"}"#),
-                2 => ("transact", r#"{:valid-from "1990-01-01" :valid-to "2000-01-01"}"#),
-                _ => ("transact", r#"{:valid-from "2090-01-01"}"#),
+            let window = match w {
+                0 => "",
+                1 => r#":valid-from "1990-01-01""#,
+                2 => r#":valid-from "1990-01-01" :valid-to "2000-01-01""#,
+                _ => r#":valid-from "2090-01-01""#,
             };
-            db.execute(&format!("({op} [[:e :a {} {window}]])", pool[i].0)).unwrap();
+            let mut tx = db.begin_write().unwrap();
+            let (literal, value) = &pool[i];
+            if *literal == "$nan" {
+                let op = if w == 0 { ":retract" } else { ":assert" };
+                let stmt = format!(
+                    "(update [:where [:other :target ?e] {op} [[?e :a $nan]] {window}
+                              :max-work 100 :max-writes 1])"
+                );
+                tx.execute_with(&stmt, &[("nan", crate::BindValue::Val(value.clone()))]).unwrap();
+            } else {
+                let op = if w == 0 { "retract" } else { "transact" };
+                let opts = if w == 0 { String::new() } else { format!("{{{window}}}") };
+                tx.execute(&format!("({op} [[:e :a {literal} {opts}]])")).unwrap();
+            }
             log.push((i, w));
-            check_model(&db, &pool, &log);
+            check_model(|q, b| tx.execute_with(q, b).unwrap(), &pool, &log);
+            tx.commit().unwrap();
+            check_committed(&db, &pool, &log);
             match step % 8 {
                 0 | 2 | 5 => db.checkpoint().unwrap(),
                 3 => {
@@ -863,7 +1039,7 @@ proptest::proptest! {
                 6 => db.rebuild_indexes().unwrap(),
                 _ => continue,
             }
-            check_model(&db, &pool, &log);
+            check_committed(&db, &pool, &log);
         }
     }
 }

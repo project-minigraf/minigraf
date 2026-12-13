@@ -20,7 +20,6 @@ use anyhow::Result;
 use std::sync::{Arc, Mutex, OnceLock};
 
 // Admit only complete walks that skipped at least eight dead versions.
-// When space runs out, decline the entire key, including on checkpoint growth.
 const MIN_DEAD: usize = 8;
 // Leave space for the generation header, mutex and in-progress fill.
 const LIMIT: usize = 1024 * 1024 - 512;
@@ -135,7 +134,10 @@ impl Remembered {
             } else {
                 Arc::new(live.updated(rest.split_at(end).0, LIMIT - next.bytes)?)
             };
-            next.insert(prefix, live);
+            // An over-budget update stopped collecting records. Never admit its prefix.
+            if next.bytes + PER_KEY + prefix.len() + live.bytes <= LIMIT {
+                next.insert(prefix, live);
+            }
         }
         Ok(next)
     }
@@ -151,12 +153,25 @@ impl Remembered {
     }
 
     fn insert(&mut self, key: &[u8], live: Arc<Live>) {
-        let bytes = self.bytes + PER_KEY + key.len() + live.bytes;
-        if bytes <= LIMIT
-            && let Err(at) = self.find(key)
-        {
-            self.entries.insert(at, (key.into(), live));
-            self.bytes = bytes;
+        let bytes = PER_KEY + key.len() + live.bytes;
+        if bytes > LIMIT {
+            return;
+        }
+        let Err(at) = self.find(key) else {
+            return;
+        };
+        // Evict whole entries from the sorted suffix, without moving the survivors.
+        while self.bytes + bytes > LIMIT {
+            let Some((prefix, old)) = self.entries.pop() else {
+                return;
+            };
+            self.bytes -= PER_KEY + prefix.len() + old.bytes;
+        }
+        self.entries
+            .insert(at.min(self.entries.len()), (key.into(), live));
+        self.bytes += bytes;
+        if self.entries.capacity() > 4 * self.entries.len() {
+            self.entries.shrink_to_fit();
         }
     }
 }
@@ -739,9 +754,11 @@ impl LogSource for OnDiskReader {
 
     fn decode(&self, index: Index, keys: &[Vec<u8>]) -> Result<Vec<Fact>> {
         let mut dict = self.dict();
-        keys.iter()
-            .map(|k| dict.fact(&KeyFact::decode(index, k)?))
-            .collect()
+        let mut facts = Vec::with_capacity(keys.len());
+        for k in keys {
+            facts.push(dict.fact(&KeyFact::decode(index, k)?)?);
+        }
+        Ok(facts)
     }
 }
 
@@ -935,6 +952,58 @@ mod order_probe_tests {
     use crate::storage::btree::{build_btree, tests::CountingBackend};
     use crate::storage::keys::{KeyValue, ValueKind};
     use crate::storage::page::PageAllocator;
+
+    #[test]
+    fn a_fitting_entry_can_displace_multiple_keys_but_an_oversized_one_cannot() {
+        let mut cache = Remembered::default();
+        let entry = |size| {
+            let mut live = Live::default();
+            live.push(vec![0u8; size], LIMIT);
+            Arc::new(live)
+        };
+        for i in 0..4 {
+            cache.insert(&[i], entry(LIMIT / 5));
+        }
+        let size = LIMIT - PER_KEY - 1 - PER_RECORD;
+        cache.insert(&[4], entry(size));
+        assert_eq!(cache.bytes, LIMIT);
+        assert_eq!(cache.entries.len(), 1);
+        cache.insert(&[5], entry(LIMIT));
+        assert_eq!(cache.get(&[4]).unwrap().keys[0].len(), size);
+        assert!(cache.get(&[5]).is_none());
+        assert_eq!(cache.bytes, LIMIT);
+    }
+
+    #[test]
+    fn checkpoint_growth_cannot_publish_a_truncated_entry() {
+        let mut cache = Remembered::default();
+        let first = keys::entity_attribute_prefix(1, 1);
+        let second = keys::entity_attribute_prefix(2, 1);
+        let size = LIMIT - 2 * PER_KEY - first.len() - second.len() - PER_RECORD;
+        let mut live = Live::default();
+        live.push(vec![0u8; size], LIMIT);
+        cache.insert(&first, Arc::new(live));
+        cache.insert(&second, Arc::default());
+        assert_eq!(cache.bytes, LIMIT);
+        let changes: Vec<_> = (0..8)
+            .map(|i| {
+                let fact = KeyFact {
+                    e: 2,
+                    a: 1,
+                    v: KeyValue::Int(i),
+                    tx_count: 2,
+                    vf: 0,
+                    vt: i64::MAX,
+                    asserted: true,
+                };
+                (fact.key(Index::Eavt).unwrap(), Vec::new())
+            })
+            .collect();
+        let next = cache.advance(&changes).unwrap();
+        assert_eq!(next.get(&first).unwrap().keys[0].len(), size);
+        assert!(next.get(&second).is_none());
+        assert_eq!(next.bytes, LIMIT - PER_KEY - second.len());
+    }
 
     #[test]
     fn checkpoint_merge_keeps_all_winning_windows_unless_retracted() {

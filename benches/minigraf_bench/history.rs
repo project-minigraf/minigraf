@@ -135,4 +135,45 @@ pub(super) fn bench_retired_value_lookup(c: &mut Criterion) {
             }
         }
     }
+
+    let mut group = c.benchmark_group("retired_value_lookup/attribute_scan");
+    let query = "(query [:find ?v :where [?e :a ?v]])";
+    for (state, pending, count) in [
+        ("clean", "", 10_000),
+        ("unrelated", "(transact [[:new :other 1]])", 10_000),
+        ("one_pending", "(transact [[:new :a 10000]])", 10_001),
+        (
+            "few_pending",
+            "(retract [[:k9997 :a 9997] [:k9998 :a 9998] [:k9999 :a 9999]])",
+            9_997,
+        ),
+    ] {
+        let fixture = std::sync::OnceLock::new();
+        group.bench_function(BenchmarkId::new(state, 10_000), |b| {
+            let (db, _dir) = fixture.get_or_init(|| {
+                let dir = tempfile::tempdir().unwrap();
+                let db = OpenOptions::new()
+                    .synchronous(SyncMode::Normal)
+                    .wal_checkpoint_threshold(usize::MAX)
+                    .path(dir.path().join("scan.graph"))
+                    .open()
+                    .unwrap();
+                let rows: String = (0..10_000).map(|i| format!("[:k{i} :a {i}]")).collect();
+                db.execute(&format!("(transact [{rows}])")).unwrap();
+                db.checkpoint().unwrap();
+                if !pending.is_empty() {
+                    db.execute(pending).unwrap();
+                }
+                (db, dir)
+            });
+            let QueryResult::QueryResults { mut results, .. } = db.execute(query).unwrap() else {
+                panic!("expected scan rows");
+            };
+            results.sort_unstable();
+            let expected = (0..count).map(|i| [Value::Integer(i)]);
+            assert!(results.into_iter().eq(expected));
+            b.iter(|| black_box(db.execute(query).unwrap()));
+        });
+    }
+    group.finish();
 }

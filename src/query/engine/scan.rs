@@ -131,6 +131,11 @@ struct Committed {
 
 enum Shadow {
     Current,
+    /// An EAV prefix hides a triple. An EA prefix requires an exact index probe.
+    Mixed {
+        prefixes: Arc<HashSet<Vec<u8>>>,
+        has_triples: bool,
+    },
     Triples(Option<Arc<HashSet<Vec<u8>>>>),
 }
 
@@ -150,8 +155,22 @@ impl Shadow {
             }
             return Ok(Self::Current);
         }
+        Self::collect(
+            ctx.snapshot.pending_records(scan, ctx.bound)?,
+            Vec::new(),
+            keys,
+            ctx,
+        )
+    }
+
+    fn collect(
+        records: Vec<Fact>,
+        probes: Vec<(EntityId, String)>,
+        keys: &dyn KeySource,
+        ctx: &Ctx<'_>,
+    ) -> Result<Self> {
         let mut shadow = HashSet::new();
-        for f in ctx.snapshot.pending_records(scan, ctx.bound)? {
+        for f in records {
             ctx.examine("examined_shadow")?;
             if let Some(t) = committed_triple(keys, &f)? {
                 shadow.insert(t);
@@ -161,6 +180,18 @@ impl Shadow {
                     shadow.len(),
                 );
             }
+        }
+        let triples = shadow.len();
+        for (e, a) in probes {
+            if let (Some(e), Some(a)) = (keys.eid_of(&e)?, keys.iid_of(&a)?) {
+                shadow.insert(keys::entity_attribute_prefix(e, a));
+            }
+        }
+        if shadow.len() > triples {
+            return Ok(Self::Mixed {
+                prefixes: Arc::new(shadow),
+                has_triples: triples != 0,
+            });
         }
         Ok(Self::Triples(
             (!shadow.is_empty()).then(|| Arc::new(shadow)),
@@ -179,6 +210,21 @@ impl Shadow {
                 !s.is_empty() && s.contains(&keys::entity_attribute_value_prefix(kf.e, kf.a, &kf.v))
             }));
         }
+        if let Self::Mixed {
+            prefixes,
+            has_triples,
+        } = self
+        {
+            let mut key = keys::entity_attribute_prefix(kf.e, kf.a);
+            if !prefixes.contains(&key) {
+                if !has_triples {
+                    return Ok(false);
+                }
+                keys::put_value(&mut key, &kf.v);
+                return Ok(prefixes.contains(&key));
+            }
+        }
+        super::path_event("current_shadow_probe");
         let e = match scan {
             Range::Entity(e) | Range::EntityAttribute(e, _) => *e,
             _ => keys.uuid_of(kf.e)?,
@@ -352,16 +398,19 @@ impl Scan {
     /// pending range.
     fn bucket(&self, ctx: &Ctx<'_>) -> Result<State> {
         Ok(match (&self.value_key, &self.values) {
-            (Some(ks), Some(v)) => State::Bucket(
-                ks.iter()
-                    .filter_map(|k| v.pending.get(k))
-                    .flatten()
-                    .map(|f| {
+            (Some(ks), Some(v)) => {
+                let mut facts = Vec::new();
+                for k in ks {
+                    let Some(bucket) = v.pending.get(k) else {
+                        continue;
+                    };
+                    for f in bucket {
                         ctx.examine("examined_value_bucket")?;
-                        Ok(f.clone())
-                    })
-                    .collect::<Result<Vec<_>>>()?,
-            ),
+                        facts.push(f.clone());
+                    }
+                }
+                State::Bucket(facts)
+            }
             (Some(_), None) => State::Done,
             _ => State::Pending(None),
         })
@@ -494,16 +543,15 @@ fn zero_signs(set: &ValueSet) -> Result<Vec<ValueSet>> {
     if !set.contains(&Value::Float(0.0)) {
         return Ok(vec![set.clone()]);
     }
-    [0.0, -0.0]
-        .into_iter()
-        .map(|zero| {
-            let values = set.iter().map(|e| match e {
-                Value::Float(f) if *f == 0.0 => Value::Float(zero),
-                e => e.clone(),
-            });
-            ValueSet::new(values).map_err(anyhow::Error::from)
-        })
-        .collect()
+    let mut signs = Vec::with_capacity(2);
+    for zero in [0.0, -0.0] {
+        let values = set.iter().map(|e| match e {
+            Value::Float(f) if *f == 0.0 => Value::Float(zero),
+            e => e.clone(),
+        });
+        signs.push(ValueSet::new(values)?);
+    }
+    Ok(signs)
 }
 
 /// Whether any live committed value of attribute `a` is a keyword: read
@@ -592,6 +640,13 @@ impl Operator for Scan {
                     };
                     if c.resume.is_none() {
                         c.next += 1;
+                    }
+                    if self.keys_buf.len() > 1 && matches!(c.shadow, Shadow::Current) {
+                        let mut records = Vec::new();
+                        let mut probes = Vec::new();
+                        ctx.snapshot
+                            .current_shadow(scan, &mut records, &mut probes)?;
+                        c.shadow = Shadow::collect(records, probes, keys, ctx)?;
                     }
                     self.counters.rows_in += self.keys_buf.len() as u64;
                     let valid = valid_at(self.spec.valid, ctx);

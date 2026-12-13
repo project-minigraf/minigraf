@@ -215,6 +215,13 @@ impl PendingStore {
     }
 }
 
+fn after_attribute(from: &mut EavtKey, a: &str) {
+    from.attribute.clear();
+    from.attribute.push_str(a);
+    // The smallest string after a, even if another attribute starts with a.
+    from.attribute.push('\0');
+}
+
 impl PendingView<'_> {
     fn append_run(&self, e: &EntityId, a: &str, out: &mut Vec<Fact>) -> Result<()> {
         let start = out.len();
@@ -263,10 +270,7 @@ impl PendingView<'_> {
                         break;
                     };
                     self.append_run(e, a, out)?;
-                    from.attribute.clear();
-                    from.attribute.push_str(a);
-                    // The smallest string after a, even if another attribute starts with a.
-                    from.attribute.push('\0');
+                    after_attribute(&mut from, a);
                     if out.len() - start >= max {
                         *resume = Some(PendingResume::Eavt(from));
                         return Ok(Some(true));
@@ -301,6 +305,71 @@ impl PendingView<'_> {
 }
 
 impl super::Snapshot {
+    /// Collect one representative per decided triple when the work is bounded
+    /// by live windows plus one replacement pair per key. Otherwise probe just
+    /// that key's checkpointed rows against the current index.
+    pub(crate) fn current_shadow(
+        &self,
+        scan: Scan<'_>,
+        triples: &mut Vec<Fact>,
+        probes: &mut Vec<(EntityId, String)>,
+    ) -> Result<()> {
+        let p = self.read_pending()?;
+        let view = self.view(&p)?;
+        let staged = view.staged.as_ref().map(|(s, len)| (&**s, *len));
+        for (store, len) in std::iter::once((view.p, view.len)).chain(staged) {
+            let mut visit = |e: &EntityId, a: &str, run: &Run| -> Result<()> {
+                crate::query::engine::path_event("current_shadow_key");
+                let mut add = |pos| -> Result<()> {
+                    if pos < len {
+                        let f = pending_fact(store, pos)?;
+                        if collision(&f.value).is_some() {
+                            probes.push((*e, a.to_owned()));
+                        } else {
+                            triples.push(f);
+                        }
+                    }
+                    Ok(())
+                };
+                match run {
+                    Run::One { pos, .. } => add(*pos)?,
+                    Run::Many(m) if m.by_value.len() <= m.live.len() + 2 => {
+                        for d in m.by_value.values() {
+                            add(d.first)?;
+                        }
+                    }
+                    Run::Many(_) => probes.push((*e, a.to_owned())),
+                }
+                Ok(())
+            };
+            match scan {
+                Scan::Attribute(a) => {
+                    if let Some(runs) = store.current.runs.get(a) {
+                        for (e, run) in runs {
+                            visit(e, a, run)?;
+                        }
+                    }
+                }
+                Scan::Entity(e) => {
+                    let mut from = EavtKey::entity_start(*e);
+                    while let Some(a) = store.next_attribute(&from) {
+                        if let Some(run) = store.current.run(e, a) {
+                            visit(e, a, run)?;
+                        }
+                        after_attribute(&mut from, a);
+                    }
+                }
+                Scan::EntityAttribute(e, a) => {
+                    if let Some(run) = store.current.run(e, a) {
+                        visit(e, a, run)?;
+                    }
+                }
+                Scan::All => unreachable!(),
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn pending_decides(&self, e: &EntityId, a: &str, value: &Value) -> Result<bool> {
         let p = self.read_pending()?;
         let view = self.view(&p)?;
