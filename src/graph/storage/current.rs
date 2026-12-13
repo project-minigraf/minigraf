@@ -305,14 +305,11 @@ impl PendingView<'_> {
 }
 
 impl super::Snapshot {
-    /// Translate at most the live windows plus a batch-derived allowance per
-    /// key. Probe larger runs without enumerating their retired values.
     pub(crate) fn current_shadow(
         &self,
         scan: Scan<'_>,
-        rows_per_key: usize,
         triples: &mut Vec<Fact>,
-        probes: &mut Vec<(EntityId, String)>,
+        probes: &mut Vec<(EntityId, String, Option<usize>)>,
     ) -> Result<()> {
         let p = self.read_pending()?;
         let view = self.view(&p)?;
@@ -320,26 +317,17 @@ impl super::Snapshot {
         for (store, len) in std::iter::once((view.p, view.len)).chain(staged) {
             let mut visit = |e: &EntityId, a: &str, run: &Run| -> Result<()> {
                 crate::query::engine::path_event("current_shadow_key");
-                let mut add = |pos| -> Result<()> {
-                    if pos < len {
-                        let f = pending_fact(store, pos)?;
-                        if collision(&f.value).is_some() {
-                            probes.push((*e, a.to_owned()));
-                        } else {
-                            triples.push(f);
-                        }
+                if let Run::One { pos, .. } = run {
+                    if *pos >= len {
+                        return Ok(());
                     }
-                    Ok(())
-                };
-                match run {
-                    Run::One { pos, .. } => add(*pos)?,
-                    Run::Many(m) if m.by_value.len() <= m.live.len() + rows_per_key.max(2) => {
-                        for d in m.by_value.values() {
-                            add(d.first)?;
-                        }
+                    let f = pending_fact(store, *pos)?;
+                    if collision(&f.value).is_none() {
+                        triples.push(f);
+                        return Ok(());
                     }
-                    Run::Many(_) => probes.push((*e, a.to_owned())),
                 }
+                probes.push((*e, a.to_owned(), Some(0)));
                 Ok(())
             };
             match scan {
@@ -368,6 +356,56 @@ impl super::Snapshot {
             }
         }
         Ok(())
+    }
+
+    /// Check both lengths before visiting either map. A large staged run
+    /// must not cause repeated walks of a smaller pending run or vice versa.
+    pub(crate) fn shadow_values(
+        &self,
+        e: &EntityId,
+        a: &str,
+        rows: &mut Option<usize>,
+        count: usize,
+        out: &mut Vec<Fact>,
+    ) -> Result<bool> {
+        let Some(seen) = rows else { return Ok(false) };
+        *seen += count;
+        // An exact probe hashes the attribute, entity and value in each store.
+        let lookups = 3 * *seen;
+        let p = self.read_pending()?;
+        let view = self.view(&p)?;
+        let staged = view.staged.as_ref().map(|(s, len)| (&**s, *len));
+        let stores = std::iter::once((view.p, view.len)).chain(staged);
+        for (store, _) in stores.clone() {
+            if let Some(Run::Many(m)) = store.current.run(e, a)
+                && m.by_value.len() > m.live.len() + lookups
+            {
+                return Ok(false);
+            }
+        }
+        for (store, len) in stores {
+            let mut add = |pos| -> Result<()> {
+                if pos < len {
+                    crate::query::engine::path_event("current_shadow_value");
+                    out.push(pending_fact(store, pos)?);
+                }
+                Ok(())
+            };
+            match store.current.run(e, a) {
+                Some(Run::One { pos, .. }) => add(*pos)?,
+                Some(Run::Many(m)) => {
+                    for d in m.by_value.values() {
+                        add(d.first)?;
+                    }
+                }
+                None => {}
+            }
+        }
+        if out.iter().any(|f| collision(&f.value).is_some()) {
+            *rows = None;
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     pub(crate) fn pending_decides(&self, e: &EntityId, a: &str, value: &Value) -> Result<bool> {

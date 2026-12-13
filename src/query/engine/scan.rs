@@ -131,12 +131,15 @@ struct Committed {
 
 enum Shadow {
     Current,
-    /// An EAV prefix hides a triple. An EA prefix requires an exact index probe.
-    Mixed {
-        prefixes: Arc<HashSet<Vec<u8>>>,
-        has_triples: bool,
-    },
+    Mixed(Box<Mixed>),
     Triples(Option<Arc<HashSet<Vec<u8>>>>),
+}
+
+struct Mixed {
+    triples: HashSet<Vec<u8>>,
+    deferred: HashMap<Vec<u8>, usize>,
+    probes: Vec<(EntityId, String, Option<usize>)>,
+    exact: bool,
 }
 
 impl Shadow {
@@ -155,37 +158,82 @@ impl Shadow {
             }
             return Ok(Self::Current);
         }
-        Self::collect(
-            ctx.snapshot.pending_records(scan, ctx.bound)?,
-            Vec::new(),
-            keys,
-            ctx,
-        )
+        Self::collect(ctx.snapshot.pending_records(scan, ctx.bound)?, keys, ctx).map(Self::triples)
     }
 
     // Keep multi-row shadow setup out of the single-row scan path.
     #[inline(never)]
     fn for_batch(
+        &mut self,
         scan: Range<'_>,
         batch: &[KeyFact],
         keys: &dyn KeySource,
         ctx: &Ctx<'_>,
-    ) -> Result<Self> {
-        let runs = batch.chunk_by(|x, y| x.e == y.e && x.a == y.a).count();
-        let rows_per_key = batch.len().div_ceil(runs);
+    ) -> Result<()> {
+        if matches!(self, Self::Current) {
+            let mut records = Vec::new();
+            let mut probes = Vec::new();
+            ctx.snapshot
+                .current_shadow(scan, &mut records, &mut probes)?;
+            let triples = Self::collect(records, keys, ctx)?;
+            let mut deferred = HashMap::new();
+            for (i, (e, a, _)) in probes.iter().enumerate() {
+                if let (Some(e), Some(a)) = (keys.eid_of(e)?, keys.iid_of(a)?) {
+                    deferred.insert(keys::entity_attribute_prefix(e, a), i);
+                }
+            }
+            if deferred.is_empty() {
+                *self = Self::triples(triples);
+                return Ok(());
+            }
+            *self = Self::Mixed(Box::new(Mixed {
+                triples,
+                deferred,
+                probes,
+                exact: false,
+            }));
+        }
+        let Self::Mixed(m) = self else { return Ok(()) };
+        m.exact = false;
         let mut records = Vec::new();
-        let mut probes = Vec::new();
-        ctx.snapshot
-            .current_shadow(scan, rows_per_key, &mut records, &mut probes)?;
-        Self::collect(records, probes, keys, ctx)
+        for group in batch.chunk_by(|x, y| x.e == y.e && x.a == y.a) {
+            let Some(k) = group.first() else { continue };
+            let prefix = keys::entity_attribute_prefix(k.e, k.a);
+            let Some((e, a, rows)) = m.deferred.get(&prefix).and_then(|&i| m.probes.get_mut(i))
+            else {
+                continue;
+            };
+            records.clear();
+            if !ctx
+                .snapshot
+                .shadow_values(e, a, rows, group.len(), &mut records)?
+            {
+                m.exact = true;
+                continue;
+            }
+            for f in &records {
+                if let Some(v) = key_value(keys, &f.value)? {
+                    m.triples
+                        .insert(keys::entity_attribute_value_prefix(k.e, k.a, &v));
+                }
+            }
+            m.deferred.remove(&prefix);
+        }
+        if m.deferred.is_empty() {
+            *self = Self::triples(std::mem::take(&mut m.triples));
+        }
+        Ok(())
+    }
+
+    fn triples(shadow: HashSet<Vec<u8>>) -> Self {
+        Self::Triples((!shadow.is_empty()).then(|| Arc::new(shadow)))
     }
 
     fn collect(
         records: Vec<Fact>,
-        probes: Vec<(EntityId, String)>,
         keys: &dyn KeySource,
         ctx: &Ctx<'_>,
-    ) -> Result<Self> {
+    ) -> Result<HashSet<Vec<u8>>> {
         let mut shadow = HashSet::new();
         for f in records {
             ctx.examine("examined_shadow")?;
@@ -198,21 +246,7 @@ impl Shadow {
                 );
             }
         }
-        let triples = shadow.len();
-        for (e, a) in probes {
-            if let (Some(e), Some(a)) = (keys.eid_of(&e)?, keys.iid_of(&a)?) {
-                shadow.insert(keys::entity_attribute_prefix(e, a));
-            }
-        }
-        if shadow.len() > triples {
-            return Ok(Self::Mixed {
-                prefixes: Arc::new(shadow),
-                has_triples: triples != 0,
-            });
-        }
-        Ok(Self::Triples(
-            (!shadow.is_empty()).then(|| Arc::new(shadow)),
-        ))
+        Ok(shadow)
     }
 
     fn hides(
@@ -227,33 +261,35 @@ impl Shadow {
                 !s.is_empty() && s.contains(&keys::entity_attribute_value_prefix(kf.e, kf.a, &kf.v))
             }));
         }
-        if let Self::Mixed {
-            prefixes,
-            has_triples,
-        } = self
-        {
-            let mut key = keys::entity_attribute_prefix(kf.e, kf.a);
-            if !prefixes.contains(&key) {
-                if !has_triples {
-                    return Ok(false);
-                }
-                keys::put_value(&mut key, &kf.v);
-                return Ok(prefixes.contains(&key));
-            }
-        }
-        super::path_event("current_shadow_probe");
-        let e = match scan {
-            Range::Entity(e) | Range::EntityAttribute(e, _) => *e,
-            _ => keys.uuid_of(kf.e)?,
-        };
         let name;
-        let a = match scan {
-            Range::Attribute(a) | Range::EntityAttribute(_, a) => a,
-            _ => {
-                name = keys.ident_of(kf.a)?;
-                &name
+        let (e, a) = if let Self::Mixed(m) = self {
+            if m.exact
+                && let Some((e, a, _)) = m
+                    .deferred
+                    .get(&keys::entity_attribute_prefix(kf.e, kf.a))
+                    .and_then(|&i| m.probes.get(i))
+            {
+                (*e, a.as_str())
+            } else {
+                return Ok(!m.triples.is_empty()
+                    && m.triples
+                        .contains(&keys::entity_attribute_value_prefix(kf.e, kf.a, &kf.v)));
             }
+        } else {
+            let e = match scan {
+                Range::Entity(e) | Range::EntityAttribute(e, _) => *e,
+                _ => keys.uuid_of(kf.e)?,
+            };
+            let a = match scan {
+                Range::Attribute(a) | Range::EntityAttribute(_, a) => a,
+                _ => {
+                    name = keys.ident_of(kf.a)?;
+                    &name
+                }
+            };
+            (e, a)
         };
+        super::path_event("current_shadow_probe");
         let v = match &kf.v {
             KeyValue::Keyword(i) => Value::Keyword(keys.ident_of(*i)?),
             KeyValue::Ref(e) => Value::Ref(keys.uuid_of(*e)?),
@@ -658,8 +694,10 @@ impl Operator for Scan {
                     if c.resume.is_none() {
                         c.next += 1;
                     }
-                    if self.keys_buf.len() > 1 && matches!(c.shadow, Shadow::Current) {
-                        c.shadow = Shadow::for_batch(scan, &self.keys_buf, keys, ctx)?;
+                    if matches!(c.shadow, Shadow::Mixed(_))
+                        || self.keys_buf.len() > 1 && matches!(c.shadow, Shadow::Current)
+                    {
+                        c.shadow.for_batch(scan, &self.keys_buf, keys, ctx)?;
                     }
                     self.counters.rows_in += self.keys_buf.len() as u64;
                     let valid = valid_at(self.spec.valid, ctx);

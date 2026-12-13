@@ -317,6 +317,67 @@ fn check_tag_shadows(n: i64, entities: u64) {
 }
 
 #[test]
+fn shadow_work_follows_each_key_across_batches() {
+    use crate::query::engine::take_path_events;
+
+    let attr = "(query [:find ?v :where [?e :tag ?v]])";
+    for (singles, keys, width, changes) in [
+        (0, 1, 10_000, &[1_100_i64, 2_000, 5_000][..]),
+        (1_500, 1, 10_000, &[3, 10]),
+        (5_000, 1, 10_000, &[3, 10]),
+        (2_000, 200, 50, &[3]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = database(&dir, Placement::CheckpointedSeed);
+        if singles > 0 {
+            let first: String = (0..singles).map(|i| format!("[:s{i} :tag -1]")).collect();
+            db.execute(&format!("(transact [{first}])")).unwrap();
+        }
+        let tags = |lo, hi| {
+            (0..keys)
+                .flat_map(|i| (lo..hi).map(move |v| format!("[:b{i} :tag {v}]")))
+                .collect::<String>()
+        };
+        db.execute(&format!("(transact [{}])", tags(0, width)))
+            .unwrap();
+        db.checkpoint().unwrap();
+        let mut before = 0;
+        for &n in changes {
+            db.execute(&format!("(retract [{}])", tags(before, n)))
+                .unwrap();
+            before = n;
+            for query in [
+                attr,
+                "(query [:find ?v :where [:b0 ?a ?v]])",
+                "(query [:find ?v :where [:b0 :tag ?v]])",
+            ] {
+                let (extra, copies) = if query == attr {
+                    (singles, keys)
+                } else {
+                    (0, 1)
+                };
+                take_path_events();
+                let actual = values(db.execute(query).unwrap());
+                let expected = std::iter::repeat_n(Value::Integer(-1), extra)
+                    .chain((n..width).flat_map(|v| (0..copies).map(move |_| Value::Integer(v))));
+                assert!(actual.into_iter().eq(expected));
+                let events = take_path_events();
+                let probes = events
+                    .get("current_shadow_probe")
+                    .copied()
+                    .unwrap_or_default();
+                let changed = copies as u64 * n.cast_unsigned();
+                assert_eq!(events.get("current_shadow_value"), Some(&changed));
+                assert!(
+                    3 * probes < changed,
+                    "{query}, {singles} singles, {n} retracted: {probes} probes"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn staged_reads_skip_retired_values() {
     for owned in [false, true] {
         compare(|placement, alternate, n| {
