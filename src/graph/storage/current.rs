@@ -305,12 +305,12 @@ impl PendingView<'_> {
 }
 
 impl super::Snapshot {
-    /// Collect one representative per decided triple when the work is bounded
-    /// by live windows plus one replacement pair per key. Otherwise probe just
-    /// that key's checkpointed rows against the current index.
+    /// Translate at most the live windows plus a batch-derived allowance per
+    /// key. Probe larger runs without enumerating their retired values.
     pub(crate) fn current_shadow(
         &self,
         scan: Scan<'_>,
+        rows_per_key: usize,
         triples: &mut Vec<Fact>,
         probes: &mut Vec<(EntityId, String)>,
     ) -> Result<()> {
@@ -333,7 +333,7 @@ impl super::Snapshot {
                 };
                 match run {
                     Run::One { pos, .. } => add(*pos)?,
-                    Run::Many(m) if m.by_value.len() <= m.live.len() + 2 => {
+                    Run::Many(m) if m.by_value.len() <= m.live.len() + rows_per_key.max(2) => {
                         for d in m.by_value.values() {
                             add(d.first)?;
                         }

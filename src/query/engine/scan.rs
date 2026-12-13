@@ -163,6 +163,23 @@ impl Shadow {
         )
     }
 
+    // Keep multi-row shadow setup out of the single-row scan path.
+    #[inline(never)]
+    fn for_batch(
+        scan: Range<'_>,
+        batch: &[KeyFact],
+        keys: &dyn KeySource,
+        ctx: &Ctx<'_>,
+    ) -> Result<Self> {
+        let runs = batch.chunk_by(|x, y| x.e == y.e && x.a == y.a).count();
+        let rows_per_key = batch.len().div_ceil(runs);
+        let mut records = Vec::new();
+        let mut probes = Vec::new();
+        ctx.snapshot
+            .current_shadow(scan, rows_per_key, &mut records, &mut probes)?;
+        Self::collect(records, probes, keys, ctx)
+    }
+
     fn collect(
         records: Vec<Fact>,
         probes: Vec<(EntityId, String)>,
@@ -642,11 +659,7 @@ impl Operator for Scan {
                         c.next += 1;
                     }
                     if self.keys_buf.len() > 1 && matches!(c.shadow, Shadow::Current) {
-                        let mut records = Vec::new();
-                        let mut probes = Vec::new();
-                        ctx.snapshot
-                            .current_shadow(scan, &mut records, &mut probes)?;
-                        c.shadow = Shadow::collect(records, probes, keys, ctx)?;
+                        c.shadow = Shadow::for_batch(scan, &self.keys_buf, keys, ctx)?;
                     }
                     self.counters.rows_in += self.keys_buf.len() as u64;
                     let valid = valid_at(self.spec.valid, ctx);

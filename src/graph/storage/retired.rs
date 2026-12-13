@@ -257,6 +257,63 @@ fn sparse_writes_do_not_probe_pending_for_each_checkpointed_row() {
     assert_eq!(retire(1_001, 10_000), thousand);
     retract(2_048, 10_000);
     wide(10_000, 1);
+
+    for n in [100, 1_000, 10_000] {
+        check_tag_shadows(n, 1);
+    }
+    check_tag_shadows(5, 5_000);
+}
+
+fn check_tag_shadows(n: i64, entities: u64) {
+    use crate::query::engine::take_path_events;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(&dir, Placement::CheckpointedSeed);
+    let rows = |lo, hi| {
+        (0..entities)
+            .flat_map(|e| (lo..hi).map(move |v| format!("[:k{e} :tag {v}]")))
+            .collect::<String>()
+    };
+    db.execute(&format!("(transact [{}])", rows(0, n))).unwrap();
+    db.checkpoint().unwrap();
+    for k in [3, 10, 100] {
+        if k != 3 && n != 10_000 {
+            continue;
+        }
+        let mut tx = db.begin_write().unwrap();
+        tx.execute(&format!("(retract [{}])", rows(n - k, n)))
+            .unwrap();
+        for replace in [false, true] {
+            if replace {
+                tx.execute(&format!("(transact [{}])", rows(n, n + k)))
+                    .unwrap();
+            }
+            for (query, keys) in [
+                ("(query [:find ?v :where [:k0 :tag ?v]])", 1),
+                ("(query [:find ?v :where [:k0 ?a ?v]])", 1),
+                ("(query [:find ?v :where [?e :tag ?v]])", entities),
+            ] {
+                take_path_events();
+                let actual = values(tx.execute(query).unwrap());
+                let end = if replace { n + k } else { n };
+                let expected = (0..n - k)
+                    .chain(n..end)
+                    .flat_map(|v| (0..keys).map(move |_| Value::Integer(v)));
+                assert!(
+                    actual.into_iter().eq(expected),
+                    "{query}, {n}, {k}, {replace}"
+                );
+                let events = take_path_events();
+                assert_eq!(events.get("current_shadow_key"), Some(&keys));
+                assert_eq!(
+                    events.get("current_shadow_probe"),
+                    None,
+                    "{query}, {n}, {k}"
+                );
+            }
+        }
+        tx.rollback();
+    }
 }
 
 #[test]
