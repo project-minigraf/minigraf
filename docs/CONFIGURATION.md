@@ -148,14 +148,33 @@ and each encoded live record plus 80 bytes for containers and allocations.
 Encoded records include inline strings and sets, or references to longer
 values on disk. A lookup can use up to another 1 MiB while collecting a
 complete set. If a newly warmed key fits the bound on its own, the database
-evicts whole entries as needed to make room. A later lookup can warm an
-evicted key again. A key that exceeds the bound on its own stays uncached
-and displaces nothing.
+evicts whole entries from the end of the sorted key list until it fits.
+Neither recent nor frequent use protects a key from eviction. A later
+lookup can warm an evicted key again. A key that exceeds the bound on its
+own stays uncached and displaces nothing.
 
 Ordinary checkpoints carry remembered keys forward within the same bound.
 An open snapshot retains its generation until released. Reopening the file,
 rebuilding indexes, committing a large transaction or dropping a key for
 space can require another complete lookup.
+
+### Pending writes over checkpointed values
+
+Current point, entity and attribute scans must hide checkpointed triples
+that pending or staged writes have replaced or retracted. An unbudgeted
+scan can check a single row directly. On the first batch with multiple
+checkpointed rows, it estimates rows per key by dividing the batch size
+by the number of contiguous entity–attribute groups and rounding up.
+
+For each key in each pending or staged store, the scan translates one
+write per distinct value into an encoded triple if the number of distinct
+values is at most the number of live windows plus that estimate (minimum
+allowance two). The scan reuses these triples across subsequent batches.
+For larger runs it checks each checkpointed row of that key against the
+pending index instead of walking all retired values. This can still cost
+more on a key with many checkpointed rows and many pending decisions,
+especially if the first batch contains mostly small keys. Values with an
+ambiguous pending encoding also require exact checks.
 
 ## Derived-write budgets
 

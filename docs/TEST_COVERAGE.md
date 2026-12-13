@@ -15,6 +15,11 @@ including IndexedDB and worker OPFS.
   10,000 written keys. It counts per-row probes, compares work at 1,000
   and 10,000 retired values on one key and checks a staged override,
   rollback, long strings and a cursor opened before later writes.
+- The same test checks point, entity and attribute reads after retracting
+  or replacing 3, 10 or 100 of 10,000 values, including changes in the
+  last batch. It also checks three changes on 100- and 1,000-value keys
+  and on each of 5,000 keys with five values. Each scan visits each
+  affected key once and performs zero per-row pending probes.
 - An independent randomized event log checks staged and committed point,
   scan and join answers, including both signs of zero and NaN, across
   both timelines, reopens and index rebuilds. Additional tests cover
