@@ -3,8 +3,8 @@
 ## Coverage Summary
 
 **#1017 current reads after repeated updates.** The default native suite
-passes **2,287 tests, 23 ignored, 0 failed** (**2,310 total**). With
-`test-hooks`, 2,327 pass and 32 are ignored. The headless Firefox
+passes **2,292 tests, 23 ignored, 0 failed** (**2,315 total**). With
+`test-hooks`, 2,332 pass and 32 are ignored. The headless Firefox
 suites pass all **117 main-thread and 150 dedicated-worker tests**,
 including IndexedDB and worker OPFS.
 
@@ -33,8 +33,11 @@ including IndexedDB and worker OPFS.
   checkpoints, rollback and publication failures.
 - The 128-key fixture checks the admission threshold (one key with seven
   dead entries, 127 with eight), admission at capacity and warming after
-  eviction. Reader tests check eviction of multiple keys, rejection of an
-  oversized entry and checkpoint growth beyond the available space.
+  eviction. Reader tests check duplicate fills, storage reclaimed after
+  eviction, checkpoint growth beyond the available space and recovery
+  after a poisoned cache lock. A failed second walk leaves the key uncached.
+  A final batch that crosses the byte limit finishes without a second walk.
+  The default point reader skips retractions and resumes at the next triple.
   A point read with 2,049 live values checks that an incomplete walk
   never publishes a partial set. A key with 100,000 live values stays
   uncached. A cursor spanning a checkpoint keeps its old generation alive

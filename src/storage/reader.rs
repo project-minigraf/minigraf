@@ -946,6 +946,140 @@ pub fn all_entries_as_facts(
         .collect()
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod point_tests {
+    use super::*;
+    use crate::storage::backend::FileBackend;
+    use crate::storage::btree::build_btree;
+    use crate::storage::fault::{self, Fault, Site};
+    use crate::storage::keys::KeyValue;
+    use crate::storage::page::PageAllocator;
+
+    fn point_reader(live: i64) -> (tempfile::TempDir, OnDiskReader, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut backend = FileBackend::open(dir.path().join("point.graph")).unwrap();
+        let cache = Arc::new(PageCache::new(0));
+        let mut alloc = PageAllocator::new(Vec::new(), 2, 1);
+        let mut meta = MetaPage::empty(1);
+        let entries = (-8..live)
+            .map(|v| {
+                let fact = KeyFact {
+                    e: 1,
+                    a: 1,
+                    v: KeyValue::Int(v),
+                    tx_count: 1,
+                    vf: 0,
+                    vt: i64::MAX,
+                    asserted: v >= 0,
+                };
+                (fact.key(Index::Eavt).unwrap(), Vec::new())
+            })
+            .collect();
+        meta.eavt_root = build_btree(entries, &mut backend, &cache, &mut alloc).unwrap();
+        let reader = OnDiskReader::new(Arc::new(Mutex::new(backend)), cache, &meta);
+        (dir, reader, keys::entity_attribute_prefix(1, 1))
+    }
+
+    #[test]
+    fn oversized_final_batch_finishes_without_a_second_walk() {
+        let (_dir, reader, prefix) = point_reader(12_000);
+        let mut fill = Fill::default();
+        let mut out = Vec::new();
+        let resume = reader
+            .live_point(&prefix, None, 1, &mut out, &mut fill)
+            .unwrap();
+        assert_eq!(
+            resume,
+            Some(keys::entity_attribute_value_prefix(1, 1, &KeyValue::Int(0)))
+        );
+        crate::incoming::enumeration();
+        let end = reader
+            .live_point(&prefix, resume.as_deref(), usize::MAX, &mut out, &mut fill)
+            .unwrap();
+        assert_eq!(end, None);
+        assert_eq!(crate::incoming::enumeration().0, 11_999);
+        assert!(
+            out.into_iter()
+                .map(|f| f.v)
+                .eq((0..12_000).map(KeyValue::Int))
+        );
+        assert!(reader.remembered.lock().unwrap().get(&prefix).is_none());
+    }
+
+    #[test]
+    fn failed_second_walk_does_not_publish_a_partial_point() {
+        let (_dir, reader, prefix) = point_reader(2);
+        let mut fill = Fill::default();
+        let mut out = Vec::new();
+        let resume = reader
+            .live_point(&prefix, None, 1, &mut out, &mut fill)
+            .unwrap();
+        let after = resume.as_deref();
+        assert_eq!(out.len(), 1);
+        // Count the reads up to the refill without assuming a particular tree layout.
+        fault::arm(Fault::ReadEio, u64::MAX);
+        reader
+            .live_keys(
+                Index::Eavt,
+                &prefix,
+                after,
+                &TxBound::All,
+                1,
+                &mut Vec::new(),
+            )
+            .unwrap();
+        let reads = fault::count();
+        assert_eq!(fault::disarm(), None);
+        fault::arm(Fault::ReadEio, reads);
+        let result = reader.live_point(&prefix, after, 1, &mut out, &mut fill);
+        assert_eq!(fault::disarm(), Some(Site::PageRead));
+        assert_eq!(
+            crate::MinigrafError::from(result.unwrap_err()).code(),
+            "INT-000"
+        );
+        assert!(reader.remembered.lock().unwrap().get(&prefix).is_none());
+        assert_eq!(assert_complete_point(&reader, &prefix), 10);
+    }
+
+    fn assert_complete_point(reader: &OnDiskReader, prefix: &[u8]) -> usize {
+        let mut out = Vec::new();
+        crate::incoming::enumeration();
+        reader
+            .live_point(prefix, None, 2, &mut out, &mut Fill::default())
+            .unwrap();
+        assert_eq!(
+            out.into_iter().map(|f| f.v).collect::<Vec<_>>(),
+            [KeyValue::Int(0), KeyValue::Int(1)]
+        );
+        crate::incoming::enumeration().0
+    }
+
+    #[test]
+    fn poisoned_cache_still_warms_and_serves_the_complete_point() {
+        let (_dir, reader, prefix) = point_reader(2);
+        let cache = reader.remembered.clone();
+        let handle = std::thread::spawn(move || {
+            let _guard = cache.lock().unwrap();
+            panic!("poison the cache lock");
+        });
+        assert!(handle.join().is_err());
+        assert_eq!(assert_complete_point(&reader, &prefix), 10);
+        assert_eq!(assert_complete_point(&reader, &prefix), 2);
+    }
+
+    #[test]
+    fn live_scan_propagates_a_failed_page_read() {
+        let (_dir, reader, _) = point_reader(2);
+        fault::arm(Fault::ReadEio, 0);
+        let result = reader.live_facts(crate::storage::Scan::All, None).err();
+        assert_eq!(fault::disarm(), Some(Site::PageRead));
+        assert_eq!(
+            crate::MinigrafError::from(result.unwrap()).code(),
+            "INT-000"
+        );
+    }
+}
+
 #[cfg(test)]
 mod order_probe_tests {
     use super::*;
@@ -961,16 +1095,26 @@ mod order_probe_tests {
             live.push(vec![0u8; size], LIMIT);
             Arc::new(live)
         };
-        for i in 0..4 {
-            cache.insert(&[i], entry(LIMIT / 5));
+        for i in 0..8 {
+            cache.insert(&[i], entry(LIMIT / 9));
         }
+        assert_eq!(cache.entries.len(), 8);
+        let used = cache.bytes;
+        cache.insert(&[0], entry(LIMIT / 9));
+        assert_eq!(cache.bytes, used, "two fills of one key share one charge");
+        assert!((0..8).all(|i| cache.get(&[i]).is_some()));
+
         let size = LIMIT - PER_KEY - 1 - PER_RECORD;
-        cache.insert(&[4], entry(size));
+        cache.insert(&[8], entry(size));
         assert_eq!(cache.bytes, LIMIT);
         assert_eq!(cache.entries.len(), 1);
-        cache.insert(&[5], entry(LIMIT));
-        assert_eq!(cache.get(&[4]).unwrap().keys[0].len(), size);
-        assert!(cache.get(&[5]).is_none());
+        assert!(
+            cache.entries.capacity() <= 4,
+            "one entry is charged for four slots"
+        );
+        cache.insert(&[9], entry(LIMIT));
+        assert_eq!(cache.get(&[8]).unwrap().keys[0].len(), size);
+        assert!(cache.get(&[9]).is_none());
         assert_eq!(cache.bytes, LIMIT);
     }
 

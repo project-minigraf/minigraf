@@ -735,6 +735,45 @@ impl crate::storage::KeySource for ProofKeys<'_> {
     }
 }
 
+#[test]
+fn default_live_point_resumes_after_the_last_surviving_triple() {
+    use crate::storage::{KeySource, keys, keys::KeyValue};
+
+    let (_dir, db) = fixture(2);
+    db.execute("(retract [[:e0 :score 0]])").unwrap();
+    db.execute("(transact [[:e0 :score 2] [:e0 :score 3]])")
+        .unwrap();
+    db.checkpoint().unwrap();
+    let snapshot = db.snapshot().unwrap();
+    let source = ProofKeys {
+        base: snapshot.committed.as_ref().unwrap().key_source().unwrap(),
+        calls: 0.into(),
+        fail_at: None,
+    };
+    let entity = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, b":e0");
+    let e = source.eid_of(&entity).unwrap().unwrap();
+    let a = source.iid_of(":score").unwrap().unwrap();
+    let prefix = keys::entity_attribute_prefix(e, a);
+    let mut fill = Default::default();
+    let mut out = Vec::new();
+    let resume = source
+        .live_point(&prefix, None, 1, &mut out, &mut fill)
+        .unwrap();
+    assert_eq!(
+        resume,
+        Some(keys::entity_attribute_value_prefix(e, a, &KeyValue::Int(2)))
+    );
+    assert_eq!(out.len(), 1);
+    let end = source
+        .live_point(&prefix, resume.as_deref(), 1, &mut out, &mut fill)
+        .unwrap();
+    assert_eq!(end, None);
+    assert_eq!(
+        out.into_iter().map(|f| f.v).collect::<Vec<_>>(),
+        [KeyValue::Int(2), KeyValue::Int(3)]
+    );
+}
+
 fn query_plan(query: &str) -> super::Plan {
     use crate::query::datalog::{parser::parse_datalog_command, types::DatalogCommand};
     let DatalogCommand::Query(q) = parse_datalog_command(&format!("(query {query})")).unwrap()
