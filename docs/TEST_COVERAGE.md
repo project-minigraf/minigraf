@@ -3,8 +3,8 @@
 ## Coverage Summary
 
 **#1017 current reads after repeated updates.** The default native suite
-passes **2,286 tests, 23 ignored, 0 failed** (**2,309 total**). With
-`test-hooks`, 2,326 pass and 32 are ignored. The headless Firefox
+passes **2,287 tests, 23 ignored, 0 failed** (**2,310 total**). With
+`test-hooks`, 2,327 pass and 32 are ignored. The headless Firefox
 suites pass all **117 main-thread and 150 dedicated-worker tests**,
 including IndexedDB and worker OPFS.
 
@@ -20,6 +20,12 @@ including IndexedDB and worker OPFS.
   last batch. It also checks three changes on 100- and 1,000-value keys
   and on each of 5,000 keys with five values. Each scan visits each
   affected key once and performs zero per-row pending probes.
+- `shadow_work_follows_each_key_across_batches` checks exact answers and
+  counts translation and exact probes with 1,500 or 5,000 single-valued
+  entities before one large key, 2,000 singles before 200 keys with 50
+  tags each, and 1,100, 2,000 or 5,000 retractions on a 10,000-value key.
+  Each changed value is translated once. The probe count is less than
+  one third of the retraction count in these fixtures.
 - An independent randomized event log checks staged and committed point,
   scan and join answers, including both signs of zero and NaN, across
   both timelines, reopens and index rebuilds. Additional tests cover

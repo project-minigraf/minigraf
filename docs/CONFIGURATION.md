@@ -160,21 +160,26 @@ space can require another complete lookup.
 
 ### Pending writes over checkpointed values
 
-Current point, entity and attribute scans must hide checkpointed triples
-that pending or staged writes have replaced or retracted. An unbudgeted
-scan can check a single row directly. On the first batch with multiple
-checkpointed rows, it estimates rows per key by dividing the batch size
-by the number of contiguous entity–attribute groups and rounding up.
+Pending and staged writes can hide checkpointed triples. An unbudgeted
+current point, entity or attribute scan can check a single row directly.
+For a multi-row batch the scan resolves the written keys in range once.
+A singleton run can be translated immediately. For other keys the scan
+counts checkpointed rows **separately for each key**, including rows in
+earlier batches. A page of single-valued entities cannot set the allowance
+for a different key later in the scan.
 
-For each key in each pending or staged store, the scan translates one
-write per distinct value into an encoded triple if the number of distinct
-values is at most the number of live windows plus that estimate (minimum
-allowance two). The scan reuses these triples across subsequent batches.
-For larger runs it checks each checkpointed row of that key against the
-pending index instead of walking all retired values. This can still cost
-more on a key with many checkpointed rows and many pending decisions,
-especially if the first batch contains mostly small keys. Values with an
-ambiguous pending encoding also require exact checks.
+An exact check looks up the attribute, entity and value in a pending
+store. For a key with `R` checkpointed rows read so far, the scan can
+instead translate one write per distinct value when each store has at
+most `3R` distinct values beyond its live windows. Until then it checks
+individual rows using the resolved entity and attribute. A key can switch
+to translated triples partway through the scan. The scan reuses them
+through the last batch. Ambiguous pending encodings require exact checks.
+
+A large set of retired pending values can therefore add work in proportion
+to checkpointed rows read for that key. A short scan never needs to walk
+the entire set just because some other key has many rows. Historical
+reads and reads with a work budget retain their existing record walk.
 
 ## Derived-write budgets
 

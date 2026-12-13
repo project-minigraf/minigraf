@@ -41,7 +41,7 @@ Criterion cases in `benches/minigraf_bench/nightly_candidates.rs` (fixtures in
 
 #944 adds bounded native `update` statements, typed transaction `execute_with` and lazy staged reads. #1014 documents the public Rust API for the next 3.0.0-line release; binding parity ships alongside it in #1015, including browser transaction updates and typed `executeWith`. See [public API design](docs/superpowers/specs/2026-12-11-1014-public-update-design.md), [budgets](docs/CONFIGURATION.md#derived-write-budgets) and [#944 verification](docs/testing/944-derived-writes.md).
 
-#1017 targets the next 3.0.0-line release. Current reads skip retired pending and staged values, and repeated point lookups can reuse live checkpointed values across checkpoints. See the [design](docs/superpowers/specs/2026-12-12-1017-retired-value-lookup-design.md) and [memory bound](docs/CONFIGURATION.md#current-point-lookups). For the scan allowance and the effect of inlining on the single-row path, see the [scan rule](docs/CONFIGURATION.md#pending-writes-over-checkpointed-values) and [15-pair measurements](docs/BENCHMARKS.md#checkpointed-read-follow-up-ac17).
+#1017 targets the next 3.0.0-line release. Current reads skip retired pending and staged values, and repeated point lookups can reuse live checkpointed values across checkpoints. See the [design](docs/superpowers/specs/2026-12-12-1017-retired-value-lookup-design.md) and [memory bound](docs/CONFIGURATION.md#current-point-lookups). For the per-key scan rule and the effect of inlining on the single-row path, see the [scan rule](docs/CONFIGURATION.md#pending-writes-over-checkpointed-values) and [15-pair measurements](docs/BENCHMARKS.md#checkpointed-read-follow-up-ac17).
 
 ## Core Philosophy - CRITICAL
 
@@ -261,11 +261,11 @@ Auto-migrates v7 → v8 on open (spec §9, with a backup meta page). v1–v6 are
 
 ## Test Coverage
 
-The default native suite has **2,309 tests** (2,286 passed, 23 ignored), including unit, integration, example and doc tests. With `test-hooks`, 2,326 passed and 32 were ignored.
+The default native suite has **2,310 tests** (2,287 passed, 23 ignored), including unit, integration, example and doc tests. With `test-hooks`, 2,327 passed and 32 were ignored.
 
 Browser tests are counted separately. #925 added eight wasm tests (103 main-thread / 136 dedicated-worker tests at that point). See `docs/testing/925-browser-incoming-refs.md` for execution results. #936 adds one browser golden-migration test to each. #944 adds `update_entry_points_reject` to each configuration, bringing the totals to 105 main-thread / 138 dedicated-worker tests. #1015 renames that test to `update_entry_points` and adds 12 cases in `tx_tests/update.rs`, for **117 main-thread / 150 dedicated-worker** tests. Both suites passed in headless Chrome and Firefox for #1015 and in headless Firefox for #1017. Engine answers once checked by the executor are frozen in `tests/answers/` (#551). The #944 Rust 1.100.1 dist binary was 1,272,080 bytes (+16,960 from `de068550d`), 7,920 bytes below the unchanged 1,280,000-byte gate; [verification, staging measurements and acceptance mapping](docs/testing/944-derived-writes.md).
 
-For #1017, Rust 1.100.1 x86_64 Linux `cargo build --profile dist` produced 1,271,776 bytes at `c4a46fd51` and **1,278,240 bytes** with the scan setup in `Shadow::for_batch`, 1,760 bytes below the unchanged 1,280,000-byte gate.
+For #1017, Rust 1.100.1 x86_64 Linux `cargo build --profile dist` produced 1,271,776 bytes at `c4a46fd51` and **1,279,888 bytes** with the per-key scan rule, 112 bytes below the unchanged 1,280,000-byte gate.
 
 See `docs/TEST_COVERAGE.md` for the full per-file breakdown.
 
