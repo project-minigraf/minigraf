@@ -3,22 +3,31 @@
 ## Coverage Summary
 
 **#1017 current reads after repeated updates.** The default native suite
-passes **2,283 tests, 23 ignored, 0 failed** (**2,306 total**). The headless
-Firefox suites pass all **117 main-thread and 150 dedicated-worker tests**,
+passes **2,286 tests, 23 ignored, 0 failed** (**2,309 total**). With
+`test-hooks`, 2,326 pass and 32 are ignored. The headless Firefox
+suites pass all **117 main-thread and 150 dedicated-worker tests**,
 including IndexedDB and worker OPFS.
 
 - `src/graph/storage/retired.rs` counts ordinary reads at 1,000 and 10,000
   updates, including WAL replay, both transaction types and automatic
   checkpoints. Historical reads check that the counter sees retired versions.
-- An independent randomized event log checks point, scan and join answers
-  across both timelines, reopens and index rebuilds. Additional tests cover
+- Over 10,000 checkpointed rows, the scan test checks 17, 2,048 and
+  10,000 written keys. It counts per-row probes, compares work at 1,000
+  and 10,000 retired values on one key and checks a staged override,
+  rollback, long strings and a cursor opened before later writes.
+- An independent randomized event log checks staged and committed point,
+  scan and join answers, including both signs of zero and NaN, across
+  both timelines, reopens and index rebuilds. Additional tests cover
   time passing without writes, partial reads, snapshot isolation, concurrent
   checkpoints, rollback and publication failures.
 - The 128-key fixture checks the admission threshold (one key with seven
-  dead entries, 127 with eight) and the shared memory bound. A point read
-  with 2,049 live values checks that an incomplete walk never publishes a
-  partial set. A key with 100,000 live values stays uncached. A cursor
-  spanning a checkpoint keeps its old generation alive until release.
+  dead entries, 127 with eight), admission at capacity and warming after
+  eviction. Reader tests check eviction of multiple keys, rejection of an
+  oversized entry and checkpoint growth beyond the available space.
+  A point read with 2,049 live values checks that an incomplete walk
+  never publishes a partial set. A key with 100,000 live values stays
+  uncached. A cursor spanning a checkpoint keeps its old generation alive
+  until release.
 - `current_windows_deduplicate_repeats_and_keep_older_format_ties` checks
   that distinct linked windows survive together and that a retraction in
   the deciding transaction removes both. `src/storage/reader.rs` checks the

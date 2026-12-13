@@ -24,43 +24,51 @@ checkpointed data can still cost more as history grows.
 
 ### Before and after
 
-Separate probes compared base `c4a46fd51` with `0c67dfe0b` using Rust 1.99.1,
-the same lockfile and `envelope` profile, `SyncMode::Normal`, 256 cache pages,
-65,536 facts per transaction chunk and automatic checkpoints off. Timing and
-heap probes each ran three alternating base/branch pairs on fresh tmpfs files.
-Cells show **median [min–max]** across runs, using each run's median for
-timings. Deltas use unrounded values. Each read timed one `execute` call in
-an open write transaction. The probe checked the results outside the timer.
+The probes compare `c4a46fd51` with the #1017 implementation including the
+scan and eviction fixes. Both used Rust 1.99.1, the same lockfile and the
+`envelope` profile, `SyncMode::Normal`, 256 cache pages and automatic
+checkpoints disabled. Each probe ran three alternating base/branch pairs
+on fresh tmpfs files. Each run started after an idle check and used the
+same fixed CPU affinity. No builds or other probes ran concurrently.
+Timing cells show **median [min–max]** of three run medians. Deltas use
+the underlying measurements. Treat lower times on unchanged paths as
+run-to-run variation.
 
-**The maintainer accepted two write regressions** for a single key with
-10,000 values. Inserts took **6.25%** longer (+210 ns) and retractions
-**5.46%** longer (+180 ns). Both writes now maintain a per-value map and
-an index of live positions. Inserts link new windows and retractions remove
-the affected positions. The measurements do not isolate how much each step
-costs on retraction. All read medians were within the 5% regression limit.
-Treat lower times on unchanged paths as run-to-run variation.
+At 10,000 updates the largest hot/control ratio was **1.015×**. The largest
+timing regression was **+4.95%** for the alternating key's checkpointed
+`:as-of` read. No median exceeded the 5% limit in this series. On the
+10,000-value key, inserts cost **2.02%** more and retractions **2.11%**
+more. Both maintain the per-value map and live positions. Pending heap
+bytes per fact fell by **5.85–22.21%** across the four fixtures.
+
+For a scan of 10,000 checkpointed entities with one new pending entity on
+the same attribute, returning values took 1.419 ms against 1.492 ms on
+base. Returning both entities and values took 3.532 ms against 3.610 ms.
+After 4,000 other keys had warmed, repeated lookups of the churned key
+took 3.9 µs against 582.5 µs on base.
 
 #### Current point queries in µs (AC16)
 
-The hot key went through 10,000 retraction/assertion pairs with distinct
-values or alternating 0 and 1. Both sequences ended at 10,001, the control
-key's fixed value in the same file. The probe alternated query order over
-51 calls per key per run.
-Staged changes shared one transaction. Pending changes committed separately.
-Checkpointed reads followed a complete lookup after reopen. `plus10` adds
-ten pending changes to that warm state. The largest hot/control ratio was
-1.017× against a limit of 3×. The eight control deltas also count toward AC17.
+The acceptance series used 65,536 facts per transaction chunk. Each read
+timed one `execute` in an open write transaction and checked the answer
+afterwards. The hot key went through 10,000 retraction/assertion pairs with
+distinct values or alternating 0 and 1. Both sequences ended at 10,001,
+the control key's fixed value in the same file. Each run alternated query
+order over 51 calls per key. Staged changes shared a transaction. Pending
+changes committed separately. Checkpointed reads followed a complete
+lookup after reopen. `plus10` adds ten pending changes to that warm state.
+The hot/control limit is 3×. The eight control deltas also count toward AC17.
 
 | Values, state | Base hot | Base control | Branch hot | Branch control | Branch hot/control | Control Δ |
 |---|---:|---:|---:|---:|---:|---:|
-| distinct pending | 14581 [14453–14618] | 13.619 [13.071–14.110] | 5.504 [5.314–5.692] | 5.412 [5.276–5.558] | 1.02× | -60.3% |
-| distinct staged | 16174 [15892–16636] | 14.681 [14.224–15.933] | 5.458 [5.441–5.506] | 5.425 [5.341–5.458] | 1.01× | -63.0% |
-| distinct checkpointed | 1745 [1736–1752] | 21.900 [21.273–22.236] | 5.625 [5.562–5.724] | 19.380 [19.354–19.487] | 0.29× | -11.5% |
-| distinct plus10 | 1771 [1759–1777] | 23.906 [23.598–24.463] | 6.058 [6.057–6.188] | 19.665 [19.587–19.681] | 0.31× | -17.7% |
-| alternate pending | 10366 [10327–10439] | 11.412 [10.340–11.623] | 5.549 [5.544–5.575] | 5.500 [5.494–5.517] | 1.01× | -51.8% |
-| alternate staged | 11795 [11598–12113] | 11.586 [11.317–11.616] | 5.477 [5.413–5.489] | 5.404 [5.289–5.419] | 1.01× | -53.4% |
-| alternate checkpointed | 53.461 [53.075–53.669] | 22.051 [21.739–22.440] | 5.632 [5.586–5.923] | 21.255 [21.086–21.634] | 0.26× | -3.6% |
-| alternate plus10 | 71.694 [71.682–71.848] | 23.207 [23.076–23.608] | 5.975 [5.971–6.299] | 21.333 [21.241–21.544] | 0.28× | -8.1% |
+| distinct pending | 9303.5 [9282.0–9305.6] | 9.949 [9.831–10.174] | 3.346 [3.333–3.364] | 3.296 [3.277–3.313] | 1.015× | -66.87% |
+| distinct staged | 10160.2 [10127.0–10302.2] | 10.491 [10.183–11.332] | 3.333 [3.322–3.339] | 3.317 [3.290–3.333] | 1.005× | -68.38% |
+| distinct checkpointed | 1199.3 [1194.2–1208.3] | 13.687 [13.677–13.771] | 3.620 [3.597–3.637] | 13.299 [13.274–13.388] | 0.272× | -2.83% |
+| distinct plus10 | 1226.8 [1220.3–1228.9] | 14.442 [14.380–14.603] | 3.993 [3.890–4.039] | 14.807 [13.925–14.987] | 0.270× | +2.53% |
+| alternate pending | 6985.1 [6909.6–7043.9] | 8.419 [8.154–8.683] | 3.527 [3.527–3.580] | 3.493 [3.483–3.545] | 1.010× | -58.51% |
+| alternate staged | 8033.2 [7971.0–8044.0] | 8.045 [7.995–8.178] | 3.634 [3.610–3.659] | 3.602 [3.575–3.622] | 1.009× | -55.23% |
+| alternate checkpointed | 36.287 [35.974–36.526] | 14.375 [14.240–14.464] | 3.589 [3.545–3.595] | 14.764 [14.598–14.808] | 0.243× | +2.71% |
+| alternate plus10 | 48.486 [48.266–49.179] | 14.768 [14.744–14.784] | 3.833 [3.810–4.151] | 15.057 [14.856–16.171] | 0.255× | +1.96% |
 
 #### Other timings (AC17)
 
@@ -72,55 +80,149 @@ times included.
 
 `wal_open` includes replay. Each fresh copy was then checkpointed and
 reopened for the first point read (`first`). Each `insert` or `retract` sample
-covers one autocommit statement. `change` includes both statements and the transaction
-boundaries. `small.stage` times only the two statements and `small.first_read`
-includes deferred indexing of the staged facts.
+covers one autocommit statement. `change` includes both statements and the
+transaction boundaries. `small.stage` times only the two statements and
+`small.first_read` includes deferred indexing of the staged facts.
 
 | Workload | Unit | n/run | Base | Branch | Δ |
 |---|---|---:|---:|---:|---:|
-| single.pending | µs | 1001 | 6.396 [6.295–6.789] | 6.112 [6.042–6.129] | -4.4% |
-| single.checkpointed | µs | 1001 | 6.594 [6.369–6.839] | 6.893 [6.681–7.009] | +4.5% |
-| small.stage | µs | 1001 | 3.298 [3.278–3.336] | 3.137 [3.106–3.333] | -4.9% |
-| small.first_read | µs | 1001 | 11.950 [11.586–11.981] | 9.255 [8.903–9.622] | -22.6% |
-| distinct.change | µs | 10000 | 6.382 [6.346–6.394] | 6.539 [6.518–7.102] | +2.5% |
-| distinct.pending.asof | ms | 31 | 1.993 [1.990–1.994] | 2.089 [2.050–2.094] | +4.8% |
-| distinct.wal_open | ms | 11 | 118.1 [116.9–118.4] | 114.8 [114.8–115.5] | -2.7% |
-| distinct.checkpoint | ms | 11 | 36.194 [35.721–37.973] | 34.096 [33.547–36.569] | -5.8% |
-| distinct.first | ms | 11 | 2.010 [2.007–2.029] | 1.942 [1.928–1.998] | -3.4% |
-| distinct.checkpointed.scan | ms | 31 | 1.773 [1.761–1.773] | 1.695 [1.679–1.696] | -4.4% |
-| distinct.checkpointed.asof | ms | 31 | 1.595 [1.584–1.601] | 1.547 [1.541–1.556] | -3.0% |
-| alternate.change | µs | 10000 | 6.417 [6.287–6.455] | 6.536 [6.449–7.064] | +1.9% |
-| alternate.pending.asof | ms | 31 | 2.011 [1.988–2.014] | 1.845 [1.845–1.849] | -8.2% |
-| alternate.wal_open | ms | 11 | 117.9 [116.6–119.0] | 113.3 [112.8–114.0] | -3.9% |
-| alternate.checkpoint | ms | 11 | 37.239 [36.836–40.379] | 33.704 [33.667–33.955] | -9.5% |
-| alternate.first | µs | 11 | 119.6 [116.7–121.2] | 113.4 [112.8–114.6] | -5.2% |
-| alternate.checkpointed.scan | µs | 31 | 57.971 [57.497–58.333] | 58.057 [57.190–58.241] | +0.1% |
-| alternate.checkpointed.asof | µs | 31 | 54.868 [53.969–55.070] | 54.421 [53.651–54.478] | -0.8% |
-| wide.insert | µs | 10000 | 3.151 [3.140–3.167] | 3.238 [3.210–3.536] | +2.8% |
-| wide.pending.point | µs | 501 | 4.487 [4.448–4.823] | 4.349 [4.257–4.437] | -3.1% |
-| wide.pending.scan | ms | 31 | 3.711 [3.691–3.729] | 3.623 [3.617–3.624] | -2.4% |
-| wide.pending.hist_scan | ms | 31 | 2.027 [2.005–2.032] | 1.996 [1.994–2.001] | -1.5% |
-| wide.pending.hist_point | µs | 501 | 5.025 [4.959–5.403] | 4.808 [4.804–4.969] | -4.3% |
-| wide.pending.join | ms | 51 | 5.086 [5.052–5.142] | 4.969 [4.922–5.057] | -2.3% |
-| wide.wal_open | ms | 11 | 77.751 [77.115–78.329] | 75.888 [75.554–76.438] | -2.4% |
-| wide.checkpoint | ms | 11 | 22.735 [22.523–22.778] | 22.184 [22.076–22.222] | -2.4% |
-| wide.first | µs | 11 | 55.391 [54.406–56.092] | 54.693 [54.481–55.519] | -1.3% |
-| wide.checkpointed.point | µs | 501 | 13.314 [13.130–13.772] | 13.468 [13.384–13.522] | +1.2% |
-| wide.checkpointed.scan | ms | 31 | 5.474 [5.466–5.487] | 5.279 [5.274–5.303] | -3.6% |
-| wide.checkpointed.hist_scan | ms | 31 | 3.185 [3.182–3.248] | 3.104 [3.097–3.149] | -2.5% |
-| wide.checkpointed.hist_point | µs | 501 | 14.162 [13.865–14.326] | 14.081 [13.938–14.475] | -0.6% |
-| wide.checkpointed.join | µs | 51 | 29.578 [29.095–29.591] | 29.481 [29.391–29.587] | -0.3% |
-| wide.retract | µs | 10000 | 3.098 [3.096–3.113] | 3.134 [3.028–3.386] | +1.2% |
-| many.insert | µs | 10000 | 3.360 [3.340–3.386] | 3.570 [3.498–3.828] | **+6.25%** |
-| many.pending.point | ms | 31 | 3.465 [3.449–3.481] | 1.410 [1.371–1.414] | -59.3% |
-| many.pending.scan | ms | 31 | 3.933 [3.909–3.942] | 1.885 [1.854–1.918] | -52.1% |
-| many.pending.hist_scan | ms | 31 | 2.115 [2.098–2.124] | 1.196 [1.188–1.198] | -43.5% |
-| many.pending.entity | ms | 31 | 4.433 [4.406–4.436] | 2.353 [2.336–2.384] | -46.9% |
-| many.checkpointed.point | ms | 31 | 2.317 [2.288–2.620] | 2.117 [2.107–2.143] | -8.6% |
-| many.checkpointed.scan | ms | 31 | 2.654 [2.642–2.716] | 2.459 [2.449–2.495] | -7.4% |
-| many.checkpointed.hist_scan | ms | 31 | 1.733 [1.724–1.755] | 1.628 [1.621–1.650] | -6.1% |
-| many.checkpointed.entity | ms | 31 | 3.021 [2.991–3.033] | 2.826 [2.825–2.863] | -6.5% |
-| many.retract | µs | 10000 | 3.296 [3.272–3.338] | 3.476 [3.369–3.668] | **+5.46%** |
+| single.pending | µs | 1001 | 2.529 [2.487–2.554] | 2.590 [2.565–2.624] | +2.41% |
+| single.checkpointed | µs | 1001 | 2.825 [2.752–2.830] | 2.889 [2.880–2.934] | +2.27% |
+| small.stage | µs | 1001 | 1.486 [1.428–1.494] | 1.462 [1.440–1.470] | -1.62% |
+| small.first_read | µs | 1001 | 4.387 [4.371–4.388] | 3.586 [3.540–3.663] | -18.26% |
+| distinct.change | µs | 10000 | 4.133 [4.100–4.146] | 3.982 [3.938–4.004] | -3.65% |
+| distinct.pending.asof | ms | 31 | 1.209 [1.192–1.217] | 1.095 [1.095–1.119] | -9.37% |
+| distinct.wal_open | ms | 11 | 55.491 [55.214–55.889] | 54.280 [54.157–54.392] | -2.18% |
+| distinct.checkpoint | ms | 11 | 23.150 [21.862–23.399] | 20.715 [20.644–22.068] | -10.52% |
+| distinct.first | ms | 11 | 1.331 [1.328–1.334] | 1.291 [1.291–1.329] | -2.99% |
+| distinct.checkpointed.scan | ms | 31 | 1.222 [1.216–1.279] | 1.164 [1.158–1.173] | -4.76% |
+| distinct.checkpointed.asof | ms | 31 | 1.086 [1.082–1.097] | 1.075 [1.061–1.100] | -1.05% |
+| alternate.change | µs | 10000 | 4.102 [4.072–4.117] | 4.156 [4.113–4.169] | +1.32% |
+| alternate.pending.asof | ms | 31 | 1.214 [1.197–1.234] | 1.140 [1.128–1.163] | -6.16% |
+| alternate.wal_open | ms | 11 | 55.393 [55.142–55.885] | 53.735 [53.233–54.101] | -2.99% |
+| alternate.checkpoint | ms | 11 | 22.903 [22.767–23.250] | 21.273 [20.793–21.300] | -7.12% |
+| alternate.first | µs | 11 | 83.950 [83.072–84.615] | 84.818 [84.444–86.386] | +1.03% |
+| alternate.checkpointed.scan | µs | 31 | 37.757 [37.706–39.153] | 39.315 [38.988–39.911] | +4.13% |
+| alternate.checkpointed.asof | µs | 31 | 36.342 [36.230–36.471] | 38.142 [37.319–38.232] | +4.95% |
+| wide.insert | µs | 10000 | 2.065 [2.060–2.102] | 2.087 [2.082–2.122] | +1.07% |
+| wide.pending.point | µs | 501 | 3.018 [2.995–3.056] | 3.093 [3.086–3.094] | +2.49% |
+| wide.pending.scan | ms | 31 | 2.313 [2.300–2.319] | 2.273 [2.244–2.280] | -1.72% |
+| wide.pending.hist_scan | ms | 31 | 1.260 [1.259–1.262] | 1.250 [1.241–1.258] | -0.77% |
+| wide.pending.hist_point | µs | 501 | 3.377 [3.377–3.425] | 3.497 [3.448–3.534] | +3.55% |
+| wide.pending.join | ms | 51 | 3.112 [3.101–3.120] | 2.945 [2.910–2.950] | -5.39% |
+| wide.wal_open | ms | 11 | 36.191 [36.106–36.586] | 35.347 [35.042–35.348] | -2.33% |
+| wide.checkpoint | ms | 11 | 14.041 [13.924–14.073] | 13.624 [13.593–13.749] | -2.97% |
+| wide.first | µs | 11 | 43.612 [40.677–49.016] | 43.713 [43.326–43.737] | +0.23% |
+| wide.checkpointed.point | µs | 501 | 8.984 [8.911–9.054] | 9.174 [9.131–9.309] | +2.11% |
+| wide.checkpointed.scan | ms | 31 | 3.651 [3.602–3.662] | 3.529 [3.519–3.561] | -3.33% |
+| wide.checkpointed.hist_scan | ms | 31 | 2.126 [2.109–2.162] | 2.069 [2.065–2.071] | -2.69% |
+| wide.checkpointed.hist_point | µs | 501 | 9.343 [9.190–9.407] | 9.456 [9.429–9.536] | +1.21% |
+| wide.checkpointed.join | µs | 51 | 18.836 [18.435–18.880] | 18.819 [18.645–19.187] | -0.09% |
+| wide.retract | µs | 10000 | 1.964 [1.948–2.008] | 1.973 [1.963–1.990] | +0.46% |
+| many.insert | µs | 10000 | 2.176 [2.158–2.182] | 2.220 [2.203–2.235] | +2.02% |
+| many.pending.point | ms | 31 | 2.142 [2.130–2.149] | 0.907 [0.902–0.912] | -57.65% |
+| many.pending.scan | ms | 31 | 2.415 [2.415–2.421] | 1.170 [1.167–1.179] | -51.55% |
+| many.pending.hist_scan | ms | 31 | 1.279 [1.274–1.297] | 0.735 [0.727–0.763] | -42.50% |
+| many.pending.entity | ms | 31 | 2.747 [2.738–2.767] | 1.525 [1.519–1.529] | -44.50% |
+| many.checkpointed.point | ms | 31 | 1.471 [1.465–1.510] | 1.411 [1.411–1.414] | -4.07% |
+| many.checkpointed.scan | ms | 31 | 1.676 [1.674–1.747] | 1.617 [1.601–1.649] | -3.57% |
+| many.checkpointed.hist_scan | ms | 31 | 1.127 [1.118–1.148] | 1.094 [1.070–1.132] | -2.97% |
+| many.checkpointed.entity | ms | 31 | 1.965 [1.965–1.974] | 1.900 [1.892–1.952] | -3.31% |
+| many.retract | µs | 10000 | 2.082 [2.069–2.140] | 2.126 [2.111–2.131] | +2.11% |
+
+#### Pending writes over checkpointed ranges (AC17)
+
+The following probes time individual database `execute` calls. The scan
+fixture has 10,000 checkpointed entities on one attribute and 10,000
+checkpointed integer values on another entity's single key. `attr` returns
+values across the first range and `both` returns entities and values.
+On the second range, `entity` binds the entity alone and `point` binds both
+the entity and attribute. Each run checks result counts on all 51 calls
+and compares sorted values on the first and last calls outside the timer.
+
+`clean` has no pending writes. `unrelated` adds a write elsewhere and
+`added` then adds a new entity on the scanned attribute. After retracting
+that value and checkpointing, the numbered states reassert that many
+different triples in each range. After another checkpoint, `churn`
+replaces one of the 10,000 values in 10,000 separate transactions,
+ending at its original value. The Criterion group
+`retired_value_lookup/attribute_scan` separately covers clean, unrelated,
+new-entity and three-retraction cases.
+
+| Workload | Unit | n/run | Base | Branch | Δ |
+|---|---|---:|---:|---:|---:|
+| clean.attr | ms | 51 | 1.398 [1.382–1.419] | 1.351 [1.345–1.357] | -3.38% |
+| clean.both | ms | 51 | 3.544 [3.487–3.583] | 3.439 [3.399–3.458] | -2.97% |
+| clean.entity | ms | 51 | 1.506 [1.470–1.530] | 1.416 [1.403–1.420] | -5.97% |
+| clean.point | ms | 51 | 1.487 [1.461–1.503] | 1.399 [1.392–1.409] | -5.90% |
+| unrelated.attr | ms | 51 | 1.490 [1.486–1.496] | 1.411 [1.402–1.421] | -5.32% |
+| unrelated.both | ms | 51 | 3.607 [3.559–3.611] | 3.524 [3.470–3.530] | -2.30% |
+| unrelated.entity | ms | 51 | 1.509 [1.490–1.511] | 1.430 [1.426–1.437] | -5.24% |
+| unrelated.point | ms | 51 | 1.496 [1.473–1.498] | 1.411 [1.409–1.412] | -5.69% |
+| added.attr | ms | 51 | 1.492 [1.477–1.493] | 1.419 [1.419–1.421] | -4.89% |
+| added.both | ms | 51 | 3.610 [3.592–3.617] | 3.532 [3.494–3.547] | -2.18% |
+| 3.attr | ms | 51 | 1.873 [1.872–1.887] | 1.851 [1.799–1.859] | -1.18% |
+| 3.both | ms | 51 | 4.010 [3.973–4.021] | 3.924 [3.897–3.940] | -2.14% |
+| 3.entity | ms | 51 | 1.852 [1.833–1.852] | 1.794 [1.788–1.840] | -3.14% |
+| 3.point | ms | 51 | 1.819 [1.813–1.833] | 1.758 [1.756–1.761] | -3.36% |
+| 17.attr | ms | 51 | 1.899 [1.894–1.931] | 1.844 [1.825–1.854] | -2.88% |
+| 17.both | ms | 51 | 4.035 [3.996–4.035] | 3.940 [3.914–3.951] | -2.37% |
+| 17.entity | ms | 51 | 1.869 [1.868–1.876] | 1.800 [1.783–1.807] | -3.69% |
+| 17.point | ms | 51 | 1.841 [1.841–1.858] | 1.785 [1.777–1.802] | -3.03% |
+| 2048.attr | ms | 51 | 4.554 [4.521–4.624] | 4.621 [4.578–4.751] | +1.49% |
+| 2048.both | ms | 51 | 6.825 [6.706–6.869] | 6.713 [6.548–6.735] | -1.65% |
+| 2048.entity | ms | 51 | 4.289 [4.280–4.328] | 3.816 [3.741–4.019] | -11.03% |
+| 2048.point | ms | 51 | 4.239 [4.230–4.299] | 3.877 [3.661–4.001] | -8.54% |
+| 10000.attr | ms | 51 | 15.781 [15.773–16.174] | 15.310 [15.234–15.949] | -2.98% |
+| 10000.both | ms | 51 | 17.348 [16.944–17.446] | 15.900 [15.699–15.975] | -8.35% |
+| 10000.entity | ms | 51 | 12.794 [12.782–13.032] | 11.849 [11.651–12.104] | -7.38% |
+| 10000.point | ms | 51 | 12.577 [12.397–12.652] | 11.051 [10.735–11.102] | -12.14% |
+| churn.entity | ms | 51 | 22.709 [22.632–23.159] | 3.876 [3.875–3.916] | -82.93% |
+| churn.point | ms | 51 | 22.845 [22.821–23.304] | 1.845 [1.836–1.851] | -91.92% |
+
+#### Additional scan and cache probes
+
+`wide` here uses 20,000 checkpointed rows and selects a count, values or
+both entities and values. Each `many` fixture has 5,000 checkpointed values
+on one key, either integers or strings with a 300-byte common prefix. The
+same-key write asserts integer 1 in both fixtures. The clean and unrelated
+cases precede that write. These reads also count toward AC17.
+
+The last three rows check admission at capacity (AC4–5). Each run warms
+0, 2,000 or 4,000 other eligible keys once, then queries a key with 10,000
+dead entries and one live value 51 times, including its first cold read
+in the sample. The median reflects repeated reads.
+
+| Workload | Unit | n/run | Base | Branch | Δ |
+|---|---|---:|---:|---:|---:|
+| wide count no-pending | ms | 15 | 2.752 [2.715–2.853] | 2.602 [2.598–2.672] | -5.46% |
+| wide value no-pending | ms | 15 | 2.853 [2.843–2.862] | 2.705 [2.691–2.716] | -5.18% |
+| wide both no-pending | ms | 15 | 7.606 [7.578–7.757] | 7.291 [7.255–7.334] | -4.14% |
+| wide count unrelated-pending | ms | 15 | 2.860 [2.849–2.898] | 2.739 [2.732–2.746] | -4.25% |
+| wide count 1-pending-on-attr | ms | 15 | 2.907 [2.867–2.934] | 2.756 [2.742–2.774] | -5.22% |
+| wide value 1-pending-on-attr | ms | 15 | 2.996 [2.984–3.001] | 2.824 [2.800–2.827] | -5.74% |
+| wide both 1-pending-on-attr | ms | 15 | 7.744 [7.737–7.825] | 7.426 [7.422–7.466] | -4.11% |
+| many integer point count pending=none | µs | 31 | 769.80 [766.70–779.60] | 683.50 [682.50–684.10] | -11.21% |
+| many integer point value pending=none | µs | 31 | 727.30 [722.50–728.30] | 692.20 [684.70–695.30] | -4.83% |
+| many integer entity count pending=none | µs | 31 | 784.70 [722.00–791.40] | 690.50 [688.40–696.70] | -12.00% |
+| many integer point count pending=unrelated | µs | 31 | 759.40 [713.90–764.60] | 685.30 [680.60–687.40] | -9.76% |
+| many integer point value pending=unrelated | µs | 31 | 726.20 [725.50–733.10] | 692.60 [692.00–697.10] | -4.63% |
+| many integer entity count pending=unrelated | µs | 31 | 780.40 [726.20–791.50] | 693.60 [691.40–697.80] | -11.12% |
+| many integer point count pending=same key | µs | 31 | 908.20 [880.60–924.80] | 850.00 [849.10–852.40] | -6.41% |
+| many integer point value pending=same key | µs | 31 | 887.40 [887.10–891.40] | 860.20 [859.30–860.40] | -3.07% |
+| many integer entity count pending=same key | µs | 31 | 958.20 [955.90–959.00] | 866.00 [856.10–867.60] | -9.62% |
+| many string point count pending=none | ms | 31 | 1.190 [1.187–1.209] | 1.136 [1.133–1.148] | -4.54% |
+| many string point value pending=none | ms | 31 | 2.386 [2.381–2.402] | 2.325 [2.322–2.342] | -2.57% |
+| many string entity count pending=none | ms | 31 | 1.229 [1.226–1.232] | 1.158 [1.156–1.159] | -5.79% |
+| many string point count pending=unrelated | ms | 31 | 1.211 [1.209–1.211] | 1.156 [1.148–1.160] | -4.59% |
+| many string point value pending=unrelated | ms | 31 | 2.378 [2.370–2.379] | 2.328 [2.323–2.334] | -2.12% |
+| many string entity count pending=unrelated | ms | 31 | 1.230 [1.221–1.234] | 1.158 [1.151–1.160] | -5.88% |
+| many string point count pending=same key | ms | 31 | 1.794 [1.792–1.794] | 1.733 [1.733–1.741] | -3.36% |
+| many string point value pending=same key | ms | 31 | 3.000 [2.981–3.017] | 2.943 [2.923–2.965] | -1.90% |
+| many string entity count pending=same key | ms | 31 | 1.812 [1.804–1.818] | 1.739 [1.734–1.769] | -4.03% |
+| hot after 0 | µs | 51 | 570.40 [568.30–571.50] | 3.100 [3.100–3.500] | -99.46% |
+| hot after 2000 | µs | 51 | 576.90 [571.20–590.00] | 3.900 [3.800–4.000] | -99.32% |
+| hot after 4000 | µs | 51 | 582.50 [574.80–587.30] | 3.900 [3.900–4.000] | -99.33% |
 
 #### Live heap bytes per pending fact (AC18)
 
@@ -130,10 +232,10 @@ excludes allocator rounding, process overhead and file sizes.
 
 | Shape | Facts | Base | Branch | Δ |
 |---|---:|---:|---:|---:|
-| distinct | 20000 | 796.3824 [796.3824–796.3824] | 664.1375 [664.1375–664.1375] | -16.6% |
-| alternate | 20000 | 796.3824 [796.3824–796.3824] | 619.5074 [619.5074–619.5074] | -22.2% |
-| wide | 10000 | 796.5088 [796.5088–796.5088] | 722.0045 [722.0045–722.0045] | -9.4% |
-| many | 10000 | 796.5088 [796.5088–796.5088] | 749.8929 [749.8929–749.8929] | -5.9% |
+| distinct | 20000 | 796.3824 [796.3824–796.3824] | 664.1375 [664.1375–664.1375] | -16.61% |
+| alternate | 20000 | 796.3824 [796.3824–796.3824] | 619.5074 [619.5074–619.5074] | -22.21% |
+| wide | 10000 | 796.5088 [796.5088–796.5088] | 722.0045 [722.0045–722.0045] | -9.35% |
+| many | 10000 | 796.5088 [796.5088–796.5088] | 749.8929 [749.8929–749.8929] | -5.85% |
 
 ## Nightly JVM and WASI benchmarks (#858, unreleased)
 

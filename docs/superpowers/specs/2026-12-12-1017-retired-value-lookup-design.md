@@ -7,7 +7,7 @@
 
 [Issue #1017](https://github.com/project-minigraf/minigraf/issues/1017) reports that `[E :next-vid ?v]` with one live value gets slower as the key collects retired values, both before and after a checkpoint. Pending and checkpointed data may need different fixes. Historical answers must be preserved.
 
-- **Checkpointed data.** Remember a hot key's live values in bounded memory and update them at each checkpoint. Only the first read after open should need a full walk for an eligible key.
+- **Checkpointed data.** Remember a hot key's live values in bounded memory and update them at each checkpoint. A full lookup can warm an eligible key after open or eviction.
 - **Query shapes.** Optimize point lookups for pending and checkpointed data. Optimize entity and attribute scans for pending data only.
 - **Update budget.** Discovery walks and charges checkpointed history even when an ordinary lookup could use remembered values. Pending and staged discovery also retain their previous charges.
 - **Size limit.** The 1,280,000-byte gate remains unchanged. The contingency in AC15 was unnecessary.
@@ -132,7 +132,7 @@ Entity and attribute scans over the hot key cost the same as the point lookup. F
 - **`update` discovery keeps walking checkpointed history.** This preserves the same work charge on cold and warm keys.
 - **Counts and timings both bind.** Examined-entry counts give the same verdict on any machine; AC16 to AC18 catch costs that counts miss.
 - **A fixed bound, no option.** The 1 MiB estimate for remembered keys equals the default page cache capacity. The two budgets are separate. A lookup can use up to another 1 MiB to build a complete entry.
-- **Trade-offs.** The database stays embedded and single-file with no new configuration or dependency. Maintaining the current index adds write work. An eligible cold lookup can require a second walk. The Rust 1.100.1 x86_64 `dist` binary grew from 1,271,776 to 1,279,824 bytes, 176 bytes below the gate.
+- **Trade-offs.** The database stays embedded and single-file with no new configuration or dependency. Maintaining the current index adds write work. An eligible cold lookup can require a second walk. The Rust 1.100.1 x86_64 `dist` binary grew from 1,271,776 to 1,277,992 bytes, 2,008 bytes below the unchanged gate. The planner caches 64-bit sort keys for both selectivity and clause cost so the two stable sorts can share code.
 
 ## 8. Out of Scope
 
@@ -146,10 +146,12 @@ Entity and attribute scans over the hot key cost the same as the point lookup. F
 ## 9. Implementation and measurements
 
 - **Pending and staged.** `Current` in `src/graph/storage/current.rs` tracks each key as facts arrive. `StagedIndexes` catches up on the unindexed suffix when a transaction reads. For a multi-value key, each value records the position of its first write, the deciding transaction and the head of its live windows. The live index links positions for windows of the same triple and transaction. A snapshot checks the first write against its captured prefix to decide whether to hide a checkpointed triple. An older prefix can still use the history walk to recover its live values.
+- **Overlapping ranges.** For a current scan with several checkpointed rows, collect the pending and staged keys in its range. For each store, translate one representative per distinct value into a checkpointed triple prefix when the number of values is at most the number of live windows plus two. This allows one replacement pair per key. Otherwise translate only the entity and attribute and probe the current index for checkpointed rows of that key. The exact probe also handles the pending NaN and subnormal encoding collision. Single-row batches can probe directly. Historical and budgeted reads retain the original record walk.
 - **Ordered reads.** Without staging or a work budget, a pending store with one assertion per triple and no retractions can stream its ordered index directly. Repeated values or retractions disable this shortcut for the store.
 - **Delayed admission.** On a cache miss, `OnDiskReader::live_point` counts dead entries and estimates live bytes across batches. It allocates no candidate buffers until the full key has been read, at least eight dead versions have been examined and the live records fit the fill budget. A single batch supplies the records directly. For more than 1,024 live values spread across batches, the first complete cold lookup of an eligible key walks it twice because earlier batches have been released. Oversized keys keep streaming without the second walk.
+- **Admission at capacity.** A complete entry that fits alone displaces whole entries from the end of the sorted key array until it fits. An oversized entry displaces nothing. A checkpoint drops an entry if the updated set cannot fit in the space left in the next generation. A later complete read can warm the key again.
 - **Generations.** Like `SharedDictCache` in `src/storage/dict.rs`, remembered values are shared by reads of a generation. Stable entity and ident ids let `PersistentFactStorage::save` merge encoded changes into the next generation's remembered keys. `with_work` gives budgeted updates a reader with an empty cache, and discovery bypasses admission.
-- **Remaining costs.** `live_walk` can still clone an assertion's key before discovering that a newer transaction decided the triple. The [before/after tables](../../BENCHMARKS.md#before-and-after) record two accepted AC17 regressions for a key with 10,000 values. Inserts took 6.25% longer and retractions 5.46% longer. Both maintain the per-value map and live positions.
+- **Remaining costs.** `live_walk` can still clone an assertion's key before discovering that a newer transaction decided the triple. Inserts and retractions on a multi-value key maintain the per-value map and live positions. See the [before/after tables](../../BENCHMARKS.md#before-and-after) for read and write costs, including scans that combine pending and checkpointed data.
 - Related code and design references include `tests/live_reads_test.rs`, `tests/reference_model`, `tests/snapshot_atomicity_test.rs`, `src/graph/storage/deterministic.rs`, `docs/superpowers/specs/2026-11-28-924-incoming-ref-lookup-design.md`.
 
 ## Open Questions

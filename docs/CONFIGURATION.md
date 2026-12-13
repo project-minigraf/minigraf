@@ -147,7 +147,10 @@ This database memory is outside `:query-memory-limit`. The estimate reserves
 and each encoded live record plus 80 bytes for containers and allocations.
 Encoded records include inline strings and sets, or references to longer
 values on disk. A lookup can use up to another 1 MiB while collecting a
-complete set. If a key no longer fits, the database omits the whole key.
+complete set. If a newly warmed key fits the bound on its own, the database
+evicts whole entries as needed to make room. A later lookup can warm an
+evicted key again. A key that exceeds the bound on its own stays uncached
+and displaces nothing.
 
 Ordinary checkpoints carry remembered keys forward within the same bound.
 An open snapshot retains its generation until released. Reopening the file,
