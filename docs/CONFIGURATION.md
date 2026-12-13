@@ -128,9 +128,18 @@ at the defaults (both 1,000,000) `max_derived_facts` is reached first, and
 From the next 3.0.0-line release (#1017), a complete current lookup such as
 `[:account :balance ?v]` can remember a key's live checkpointed values if
 the walk passes at least eight dead entries. A key is one entity and attribute.
-Later lookups, including constant values and join probes, can reuse that set.
+Later lookups, including constant values and joins that probe one entity,
+can reuse that set.
 Each read still applies its own valid time and any pending or staged changes.
 Historical `:as-of` reads bypass the set.
+
+The first lookup streams results and counts dead entries and live record
+bytes. It builds a cache entry only after the entire key has been read.
+For an eligible key that fits in one batch (normally up to 1,024 live
+values), it uses the results already in memory. For a larger eligible key,
+it walks the key again because earlier batches have been released. A key
+whose live records exceed the fill budget keeps streaming without a second
+walk.
 
 The active generation holds up to **1 MiB** across all remembered keys.
 This database memory is outside `:query-memory-limit`. The estimate reserves
@@ -138,8 +147,7 @@ This database memory is outside `:query-memory-limit`. The estimate reserves
 and each encoded live record plus 80 bytes for containers and allocations.
 Encoded records include inline strings and sets, or references to longer
 values on disk. A lookup can use up to another 1 MiB while collecting a
-complete set. Larger sets keep streaming. If a key no longer fits, the
-database omits the whole key.
+complete set. If a key no longer fits, the database omits the whole key.
 
 Ordinary checkpoints carry remembered keys forward within the same bound.
 An open snapshot retains its generation until released. Reopening the file,

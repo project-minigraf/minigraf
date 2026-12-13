@@ -14,9 +14,15 @@ including IndexedDB and worker OPFS.
   across both timelines, reopens and index rebuilds. Additional tests cover
   time passing without writes, partial reads, snapshot isolation, concurrent
   checkpoints, rollback and publication failures.
-- Capacity tests cover 128 competing keys, a key with 100,000 live values and
-  release of an older generation. `src/storage/reader.rs` checks that a
-  checkpoint merge retains all winning windows unless a retraction wins.
+- The 128-key fixture checks the admission threshold (one key with seven
+  dead entries, 127 with eight) and the shared memory bound. A point read
+  with 2,049 live values checks that an incomplete walk never publishes a
+  partial set. A key with 100,000 live values stays uncached. A cursor
+  spanning a checkpoint keeps its old generation alive until release.
+- `current_windows_deduplicate_repeats_and_keep_older_format_ties` checks
+  that distinct linked windows survive together and that a retraction in
+  the deciding transaction removes both. `src/storage/reader.rs` checks the
+  same winning-window rule during a checkpoint merge.
 - On `c4a46fd51` and the #1017 implementation, the fixture in
   `update_charge_is_independent_of_prior_points` examines 33 checkpointed
   entries and charges 36 work units with or without prior point reads.

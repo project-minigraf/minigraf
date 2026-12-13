@@ -9,12 +9,12 @@
 
 - **Checkpointed data.** Remember a hot key's live values in bounded memory and update them at each checkpoint. Only the first read after open should need a full walk for an eligible key.
 - **Query shapes.** Optimize point lookups for pending and checkpointed data. Optimize entity and attribute scans for pending data only.
-- **Update budget.** Charge for checkpointed history as if it were walked, even when remembered values can answer a lookup. Pending reads may charge less when they inspect less.
-- **Size limit.** The limit may rise by up to 4 KiB to 1,284,096 bytes if measurements show it is needed.
+- **Update budget.** Discovery walks and charges checkpointed history even when an ordinary lookup could use remembered values. Pending and staged discovery also retain their previous charges.
+- **Size limit.** The 1,280,000-byte gate remains unchanged. The contingency in AC15 was unnecessary.
 
 ## 2. Goal
 
-A key that holds a mutable current value (a counter, a watermark, a cursor) should cost about the same to read after 10,000 updates as after one. Today every read pays for every value the key ever held. With this change, current reads of uncheckpointed data cost in proportion to what is live, and repeated current point lookups of checkpointed data do too, for as long as the database stays open and across its checkpoints. All answers, both timelines, the file format and the public API stay as they are.
+A key that holds a mutable current value (a counter, a watermark, a cursor) should cost about the same to read after 10,000 updates as after one. At the baseline, a point lookup visited retired values to find the live ones. Current point, entity and attribute reads can now skip retired pending and staged values once indexed. Repeated checkpointed point lookups can do so while the key stays remembered across ordinary checkpoints. All answers, both timelines, the file format and the public API stay as they are.
 
 ## 3. Terms
 
@@ -47,18 +47,18 @@ Revision `c4a46fd51`, rustc 1.99.1, `envelope` profile, `SyncMode::Normal`, 256 
 
 Entity and attribute scans over the hot key cost the same as the point lookup. First call after reopen: 0.24 / 2.0 / 19.6 ms.
 
-### Why pending reads are slow
+### Why pending reads were slow at the baseline
 - `src/query/engine/scan.rs:772` (`open`) clones every pending record of the key and translates each through the dictionary to find which checkpointed triples they hide. With nothing checkpointed beforehand, so no such step, the same lookup takes 6.6 ms instead of 17.3 ms. That suggests this step is the larger part; it was not measured on its own.
 - `src/graph/storage.rs:726` (`pending_live`) then clones the same records again and reduces the whole run.
 - `scan.rs:888` (`range`) ignores a value constant, so `[E :a 5]` reads all of the key's pending history.
 - The pending indexes sort valid time and transaction before value (`src/storage/index.rs:98-127`), so one triple's records are not adjacent. The checkpointed walk's skipping cannot be copied there.
 - Staged facts are a second store of the same kind (`src/graph/storage/staged.rs`).
 
-### Why checkpointed reads are slow
+### Why checkpointed reads were slow at the baseline
 - `src/storage/reader.rs:160` (`live_walk`) must visit every value the key ever held to learn that it is retired. Its seek helps only a triple with a long history of its own. Nothing in the file says which triples are live.
 
 ### Constraints found
-- **v8 is frozen** (`docs/DURABILITY.md`, "Within v3"): no new required feature bit and no on-disk current-value index in 3.x. Some read after open must walk the key once.
+- **v8 is frozen** (`docs/DURABILITY.md`, "Within v3"). There is no new required feature bit or on-disk current-value index in 3.x. Warming a key after open requires at least one walk.
 - **Snapshots** hold a prefix of an append-only pending store (`src/graph/storage.rs:226`). An open cursor must not see later writes through any new structure.
 - **A pending retraction matters even when nothing pending is live:** it hides a checkpointed assertion.
 - Pending transactions can be out of order (`first_irregular`, `src/graph/storage.rs:76`).
@@ -129,10 +129,10 @@ Entity and attribute scans over the hot key cost the same as the point lookup. F
 - **In memory, not on disk.** A live index in the file would also fix the first read, but the 3.x format promise rules it out.
 - **Kept across checkpoints.** Forgetting at each checkpoint would leave a full walk every 1,000 transactions, growing with history.
 - **Checkpointed scans stay as they are.** Their results can be very large, and remembering them needs a different memory policy.
-- **`update` discovery may keep walking checkpointed history.** The charge must be the same warm or cold, and a walk is the simplest way to guarantee it. Making it faster is allowed, not required.
+- **`update` discovery keeps walking checkpointed history.** This preserves the same work charge on cold and warm keys.
 - **Counts and timings both bind.** Examined-entry counts give the same verdict on any machine; AC16 to AC18 catch costs that counts miss.
-- **A fixed bound, no option.** Zero configuration; 1 MiB is small next to the default page cache of 1 MiB and holds thousands of counter-like keys.
-- **Philosophy check:** aligned. Embedded, single file, no configuration, no dependency. The one cost is binary size, covered by AC15.
+- **A fixed bound, no option.** The 1 MiB estimate for remembered keys equals the default page cache capacity. The two budgets are separate. A lookup can use up to another 1 MiB to build a complete entry.
+- **Trade-offs.** The database stays embedded and single-file with no new configuration or dependency. Maintaining the current index adds write work. An eligible cold lookup can require a second walk. The Rust 1.100.1 x86_64 `dist` binary grew from 1,271,776 to 1,279,824 bytes, 176 bytes below the gate.
 
 ## 8. Out of Scope
 
@@ -143,13 +143,13 @@ Entity and attribute scans over the hot key cost the same as the point lookup. F
 - FinBench or driver changes, and any claim about ldbc-benchmarks#156.
 - v2.x, binding repositories, new nightly routes.
 
-## 9. Possible Directions & Ideas (non-binding)
+## 9. Implementation and measurements
 
-- Pending: keep the live triples and the set of decided triples per key as facts are appended, and check each live checkpointed key against the decided set instead of building a hidden set per read. Fall back to today's walk when the snapshot is not the newest prefix.
-- `StagedIndexes` already shows how to catch up on an append-only suffix.
-- `SharedDictCache` (`src/storage/dict.rs:50`) is the nearest example of state shared by every read of one reader. `with_work` copies a reader for budgeted updates, which is a natural place to leave remembered keys out.
-- Entity and ident ids are stable across checkpoints, so a remembered key can be updated from the checkpointed records of that key.
-- `live_walk` clones an assertion's key even when a newer retraction already decided the triple. Removing that may help the first read.
+- **Pending and staged.** `Current` in `src/graph/storage/current.rs` tracks each key as facts arrive. `StagedIndexes` catches up on the unindexed suffix when a transaction reads. For a multi-value key, each value records the position of its first write, the deciding transaction and the head of its live windows. The live index links positions for windows of the same triple and transaction. A snapshot checks the first write against its captured prefix to decide whether to hide a checkpointed triple. An older prefix can still use the history walk to recover its live values.
+- **Ordered reads.** Without staging or a work budget, a pending store with one assertion per triple and no retractions can stream its ordered index directly. Repeated values or retractions disable this shortcut for the store.
+- **Delayed admission.** On a cache miss, `OnDiskReader::live_point` counts dead entries and estimates live bytes across batches. It allocates no candidate buffers until the full key has been read, at least eight dead versions have been examined and the live records fit the fill budget. A single batch supplies the records directly. For more than 1,024 live values spread across batches, the first complete cold lookup of an eligible key walks it twice because earlier batches have been released. Oversized keys keep streaming without the second walk.
+- **Generations.** Like `SharedDictCache` in `src/storage/dict.rs`, remembered values are shared by reads of a generation. Stable entity and ident ids let `PersistentFactStorage::save` merge encoded changes into the next generation's remembered keys. `with_work` gives budgeted updates a reader with an empty cache, and discovery bypasses admission.
+- **Remaining costs.** `live_walk` can still clone an assertion's key before discovering that a newer transaction decided the triple. The [before/after tables](../../BENCHMARKS.md#before-and-after) record two accepted AC17 regressions for a key with 10,000 values. Inserts took 6.25% longer and retractions 5.46% longer. Both maintain the per-value map and live positions.
 - Related code and design references include `tests/live_reads_test.rs`, `tests/reference_model`, `tests/snapshot_atomicity_test.rs`, `src/graph/storage/deterministic.rs`, `docs/superpowers/specs/2026-11-28-924-incoming-ref-lookup-design.md`.
 
 ## Open Questions
