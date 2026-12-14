@@ -355,12 +355,13 @@ fn plan_ordered(
 
     // Stable sort patterns by selectivity descending (when reordering).
     // Preserves original order for ties, ensuring deterministic output.
+    // Use the same cached u64 keys as sort_by_cost to share the sort in the CLI.
     if reorder() {
-        patterns.sort_by_key(|(clause, _)| {
+        patterns.sort_by_cached_key(|(clause, _)| {
             if let WhereClause::Pattern(p) = clause {
-                std::cmp::Reverse(selectivity_score(p, seeded))
+                !u64::from(selectivity_score(p, seeded))
             } else {
-                std::cmp::Reverse(0u8)
+                u64::MAX
             }
         });
     }
@@ -638,9 +639,9 @@ pub fn clause_cost(clause: &WhereClause) -> u64 {
 /// Equal-cost clauses retain their input order in either direction.
 #[inline(never)]
 pub(crate) fn sort_by_cost(clauses: &mut [WhereClause], descending: bool) {
-    clauses.sort_by(|a, b| {
-        let order = clause_cost(a).cmp(&clause_cost(b));
-        if descending { order.reverse() } else { order }
+    clauses.sort_by_cached_key(|clause| {
+        let cost = clause_cost(clause);
+        if descending { !cost } else { cost }
     });
 }
 

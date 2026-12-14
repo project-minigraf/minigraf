@@ -123,6 +123,64 @@ at the defaults (both 1,000,000) `max_derived_facts` is reached first, and
 `max_iterations` matters only when lowered. `0` fails every rule query with
 `INT-020`.
 
+## Current point lookups
+
+From the next 3.0.0-line release (#1017), a complete current lookup such as
+`[:account :balance ?v]` can remember a key's live checkpointed values if
+the walk passes at least eight dead entries. A key is one entity and attribute.
+Later lookups, including constant values and joins that probe one entity,
+can reuse that set.
+Each read still applies its own valid time and any pending or staged changes.
+Historical `:as-of` reads bypass the set.
+
+The first lookup streams results and counts dead entries and live record
+bytes. It builds a cache entry only after the entire key has been read.
+For an eligible key that fits in one batch (normally up to 1,024 live
+values), it uses the results already in memory. For a larger eligible key,
+it walks the key again because earlier batches have been released. A key
+whose live records exceed the fill budget keeps streaming without a second
+walk.
+
+The active generation holds up to **1 MiB** across all remembered keys.
+This database memory is outside `:query-memory-limit`. The estimate reserves
+512 bytes for shared state and counts each encoded key prefix plus 256 bytes
+and each encoded live record plus 80 bytes for containers and allocations.
+Encoded records include inline strings and sets, or references to longer
+values on disk. A lookup can use up to another 1 MiB while collecting a
+complete set. If a newly warmed key fits the bound on its own, the database
+evicts whole entries from the end of the sorted key list until it fits.
+Neither recent nor frequent use protects a key from eviction. A later
+lookup can warm an evicted key again. A key that exceeds the bound on its
+own stays uncached and displaces nothing.
+
+Ordinary checkpoints carry remembered keys forward within the same bound.
+An open snapshot retains its generation until released. Reopening the file,
+rebuilding indexes, committing a large transaction or dropping a key for
+space can require another complete lookup.
+
+### Pending writes over checkpointed values
+
+Pending and staged writes can hide checkpointed triples. An unbudgeted
+current point, entity or attribute scan can check a single row directly.
+For a multi-row batch the scan resolves the written keys in range once.
+A singleton run can be translated immediately. For other keys the scan
+counts checkpointed rows **separately for each key**, including rows in
+earlier batches. A page of single-valued entities cannot set the allowance
+for a different key later in the scan.
+
+An exact check looks up the attribute, entity and value in a pending
+store. For a key with `R` checkpointed rows read so far, the scan can
+instead translate one write per distinct value when each store has at
+most `3R` distinct values beyond its live windows. Until then it checks
+individual rows using the resolved entity and attribute. A key can switch
+to translated triples partway through the scan. The scan reuses them
+through the last batch. Ambiguous pending encodings require exact checks.
+
+A large set of retired pending values can therefore add work in proportion
+to checkpointed rows read for that key. A short scan never needs to walk
+the entire set just because some other key has many rows. Historical
+reads and reads with a work budget retain their existing record walk.
+
 ## Derived-write budgets
 
 Bounded `update` statements and transaction `execute_with` are public Rust APIs
@@ -160,6 +218,10 @@ catch-up is also excluded from work and the byte meter: the first read may make
 one unbudgeted pass over facts staged since the last read. Repeated reads reuse
 the cache; discovery scans are still charged. Counts can differ by plan,
 representation and release. This is not a time, CPU or I/O limit.
+
+For checkpointed history, `update` discovery walks and charges the same
+versions whether a previous query warmed the key or not. The shortcuts for
+ordinary current reads also leave pending and staged discovery charges unchanged.
 
 `:max-writes` counts distinct assertions plus retractions after exact-triple
 deduplication, including retractions of absent triples. It is checked after

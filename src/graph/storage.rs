@@ -1,3 +1,6 @@
+mod current;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod retired;
 mod staged;
 use crate::error::{ErrorCode, bail_coded, err_coded};
 use crate::graph::types::{
@@ -10,7 +13,6 @@ use crate::storage::index::{Indexes, encode_value};
 use crate::storage::pins::{GenerationPin, Pins};
 use anyhow::Result;
 pub(crate) use staged::{StagedIndexes, StagedStore};
-use std::borrow::{Borrow, Cow};
 use std::collections::HashSet;
 use std::sync::Arc;
 // Only this bounded unit-test build uses a controlled scheduler (#760).
@@ -29,12 +31,6 @@ use std::sync::{
 #[cfg(all(test, minigraf_shuttle, not(target_arch = "wasm32")))]
 mod deterministic;
 
-/// Compact key for O(1) duplicate detection in `PendingStore::keys`.
-///
-/// Mirrors the equality predicate used by `load_fact`:
-/// (entity, attribute, encoded_value, valid_from, valid_to, tx_count, asserted).
-/// `encode_value` is used for the value field because `Value` contains `f64`
-/// and therefore cannot implement `Hash` directly.
 type PendingKey = (EntityId, String, Vec<u8>, i64, i64, u64, bool);
 
 fn pending_key(f: &Fact) -> PendingKey {
@@ -53,21 +49,16 @@ fn pending_key(f: &Fact) -> PendingKey {
 // Datalog Fact Storage (Phase 3+)
 // ============================================================================
 
-/// The facts written since the last checkpoint, with their duplicate-check set
-/// and indexes, always updated together under one lock.
+/// The facts written since the last checkpoint and their indexes, updated
+/// together under one lock.
 ///
 /// Append-only while it is the active store: a checkpoint publishes a new
 /// empty one ([`FactStorage::publish`]) instead of clearing it, so a reader
 /// holding this one keeps its positions.
 struct PendingStore {
     facts: Vec<Fact>,
-    /// O(1) duplicate-detection set for `load_fact`.
-    ///
-    /// Maintained in sync with `facts` by every method that appends to `facts`.
-    /// Replaces the O(n) linear scan that made `load_fact` O(n²) for large
-    /// fact sets (e.g. 1M-fact benchmark setup).
-    keys: HashSet<PendingKey>,
     indexes: Indexes,
+    current: current::Current,
     incoming: crate::incoming::RefPositions,
     /// The first position whose fact's `tx_count` or `tx_id` is below the
     /// previous fact's, or whose `tx_id` differs from it within one
@@ -80,8 +71,8 @@ impl PendingStore {
     fn empty(capacity: usize) -> Self {
         PendingStore {
             facts: Vec::with_capacity(capacity),
-            keys: HashSet::new(),
             indexes: Indexes::new(),
+            current: current::Current::default(),
             incoming: crate::incoming::RefPositions::default(),
             first_irregular: usize::MAX,
         }
@@ -99,7 +90,7 @@ impl PendingStore {
     fn push_indexed<const INCOMING: bool>(&mut self, fact: Fact) -> bool {
         #[cfg(any(test, feature = "test-hooks"))]
         crate::incoming::enumerated_many(1);
-        if !self.keys.insert(pending_key(&fact)) {
+        if !self.indexes.insert(&fact, self.facts.len()) {
             return false;
         }
         if self.first_irregular == usize::MAX
@@ -110,7 +101,7 @@ impl PendingStore {
         if INCOMING {
             self.incoming.insert(&fact, self.facts.len());
         }
-        self.indexes.insert(&fact, self.facts.len());
+        self.current.insert(&fact, self.facts.len());
         self.facts.push(fact);
         true
     }
@@ -126,8 +117,7 @@ impl PendingStore {
         store
     }
 
-    /// Append `facts` without the duplicate check (fresh writes: each has a
-    /// new tx_count, so none can repeat a stored one).
+    /// Fresh writes keep all log entries, even repeats within a batch.
     fn extend(&mut self, facts: Vec<Fact>) {
         #[cfg(any(test, feature = "test-hooks"))]
         crate::incoming::enumerated_many(facts.len());
@@ -140,9 +130,10 @@ impl PendingStore {
             if self.first_irregular == usize::MAX && prev.is_some_and(|p| out_of_order(p, fact)) {
                 self.first_irregular = base + i;
             }
-            self.keys.insert(pending_key(fact));
+            if self.indexes.insert(fact, base + i) {
+                self.current.insert(fact, base + i);
+            }
             self.incoming.insert(fact, base + i);
-            self.indexes.insert(fact, base + i);
         }
         self.facts.extend(facts);
     }
@@ -283,142 +274,81 @@ impl<'a> PendingView<'a> {
         Ok(())
     }
 
-    /// The EAVT entries from `from` on, of both stores in key order, with
-    /// their view positions.
     fn eavt<'b>(
         &'b self,
-        from: std::ops::Bound<&crate::storage::index::EavtKey>,
+        from: std::ops::Bound<&'b crate::storage::index::EavtKey>,
         scan: crate::storage::Scan<'b>,
-    ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::EavtKey>, usize)>> + 'b {
-        let staged = self.staged.as_ref().map(|(s, len)| {
-            pending_entries::<true, _>(
-                *len,
-                s.indexes
-                    .eavt
-                    .range((from, std::ops::Bound::Unbounded))
-                    .take_while(move |(k, _)| match scan {
-                        crate::storage::Scan::All => true,
-                        crate::storage::Scan::Entity(e) => k.entity == *e,
-                        crate::storage::Scan::EntityAttribute(e, a) => {
-                            k.entity == *e && k.attribute == a
-                        }
-                        crate::storage::Scan::Attribute(a) => k.attribute == a,
-                    }),
-                self.work,
-            )
-            .map(|r| r.map(|(k, pos)| (k.clone(), pos)))
-        });
-        merged(self.len, self.pending_eavt(from, scan), staged, self.work)
+    ) -> impl Iterator<Item = Result<(&'b crate::storage::index::EavtKey, usize)>> + 'b {
+        self.merged(move |store| {
+            store
+                .indexes
+                .eavt
+                .range((from, std::ops::Bound::Unbounded))
+                .take_while(move |(k, _)| match scan {
+                    crate::storage::Scan::All => true,
+                    crate::storage::Scan::Entity(e) => k.entity == *e,
+                    crate::storage::Scan::EntityAttribute(e, a) => {
+                        k.entity == *e && k.attribute == a
+                    }
+                    crate::storage::Scan::Attribute(a) => k.attribute == a,
+                })
+        })
     }
 
-    #[inline]
-    fn pending_eavt<'b>(
-        &'b self,
-        from: std::ops::Bound<&crate::storage::index::EavtKey>,
-        scan: crate::storage::Scan<'b>,
-    ) -> impl Iterator<Item = (&'b crate::storage::index::EavtKey, &'b usize)> + use<'a, 'b> {
-        self.p
-            .indexes
-            .eavt
-            .range((from, std::ops::Bound::Unbounded))
-            .take_while(move |(k, _)| match scan {
-                crate::storage::Scan::All => true,
-                crate::storage::Scan::Entity(e) => k.entity == *e,
-                crate::storage::Scan::EntityAttribute(e, a) => k.entity == *e && k.attribute == a,
-                crate::storage::Scan::Attribute(a) => k.attribute == a,
-            })
-    }
-
-    /// [`Self::eavt`] for AEVT.
     fn aevt<'b>(
         &'b self,
-        from: std::ops::Bound<&crate::storage::index::AevtKey>,
+        from: std::ops::Bound<&'b crate::storage::index::AevtKey>,
         scan: crate::storage::Scan<'b>,
-    ) -> impl Iterator<Item = Result<(Cow<'b, crate::storage::index::AevtKey>, usize)>> + 'b {
-        let staged = self.staged.as_ref().map(|(s, len)| {
-            pending_entries::<true, _>(
-                *len,
-                s.indexes
-                    .aevt
-                    .range((from, std::ops::Bound::Unbounded))
-                    .take_while(move |(k, _)| match scan {
-                        crate::storage::Scan::Attribute(a) => k.attribute == a,
-                        _ => true,
-                    }),
-                self.work,
-            )
-            .map(|r| r.map(|(k, pos)| (k.clone(), pos)))
-        });
-        merged(self.len, self.pending_aevt(from, scan), staged, self.work)
+    ) -> impl Iterator<Item = Result<(&'b crate::storage::index::AevtKey, usize)>> + 'b {
+        self.merged(move |store| {
+            store
+                .indexes
+                .aevt
+                .range((from, std::ops::Bound::Unbounded))
+                .take_while(move |(k, _)| match scan {
+                    crate::storage::Scan::Attribute(a) => k.attribute == a,
+                    _ => true,
+                })
+        })
     }
 
-    #[inline]
-    fn pending_aevt<'b>(
+    // Both read guards live for the whole walk, so only a resume key needs cloning.
+    fn merged<'b, K: Ord + 'b, I: Iterator<Item = (&'b K, &'b usize)> + 'b>(
         &'b self,
-        from: std::ops::Bound<&crate::storage::index::AevtKey>,
-        scan: crate::storage::Scan<'b>,
-    ) -> impl Iterator<Item = (&'b crate::storage::index::AevtKey, &'b usize)> + use<'a, 'b> {
-        self.p
-            .indexes
-            .aevt
-            .range((from, std::ops::Bound::Unbounded))
-            .take_while(move |(k, _)| match scan {
-                crate::storage::Scan::Attribute(a) => k.attribute == a,
-                _ => true,
-            })
-    }
-}
-
-fn pending_entries<'a, const COUNTED: bool, K: 'a>(
-    len: usize,
-    pending: impl Iterator<Item = (&'a K, &'a usize)>,
-    work: Option<&'a crate::query::work::Work>,
-) -> impl Iterator<Item = Result<(&'a K, usize)>> {
-    pending
-        .map(move |(k, &pos)| {
-            #[cfg(any(test, feature = "test-hooks"))]
-            crate::incoming::enumerated_many(1);
-            if COUNTED {
-                crate::query::work::charge(work)?;
-                crate::query::engine::work_event(work, "examined_pending_index");
+        range: impl Fn(&'b PendingStore) -> I,
+    ) -> impl Iterator<Item = Result<(&'b K, usize)>> + 'b {
+        let entries = |store, len, offset: usize| {
+            range(store)
+                .filter_map(move |(key, &pos)| {
+                    crate::incoming::enumerated();
+                    if let Err(e) = crate::query::work::charge(self.work) {
+                        return Some(Err(e));
+                    }
+                    crate::query::engine::work_event(self.work, "examined_pending_index");
+                    (pos < len).then(|| Ok((key, offset.saturating_add(pos))))
+                })
+                .peekable()
+        };
+        let mut a = entries(self.p, self.len, 0);
+        let mut staged = self
+            .staged
+            .as_ref()
+            .map(|(s, len)| entries(s, *len, self.len));
+        std::iter::from_fn(move || {
+            let Some(b) = &mut staged else {
+                return a.next();
+            };
+            if a.peek().is_some_and(Result::is_err) {
+                return a.next();
             }
-            Ok((k, pos))
+            match (a.peek(), b.peek()) {
+                (_, Some(Err(_))) => b.next(),
+                (Some(Ok((ka, _))), Some(Ok((kb, _)))) if kb < ka => b.next(),
+                (Some(_), _) => a.next(),
+                (None, _) => b.next(),
+            }
         })
-        .filter(move |r| r.as_ref().map_or(true, |(_, pos)| *pos < len))
-}
-
-/// Merge one index of the pending store (positions below `len` only) and of
-/// the staged facts (positions offset by `len`) in key order.
-fn merged<'a, K: Ord + Clone + 'a>(
-    len: usize,
-    pending: impl Iterator<Item = (&'a K, &'a usize)>,
-    staged: Option<impl Iterator<Item = Result<(K, usize)>>>,
-    work: Option<&'a crate::query::work::Work>,
-) -> impl Iterator<Item = Result<(Cow<'a, K>, usize)>> {
-    let mut a = pending_entries::<true, _>(len, pending, work)
-        .map(|entry| entry.map(|(k, pos)| (Cow::Borrowed(k), pos)))
-        .peekable();
-    let mut b = staged
-        .into_iter()
-        .flatten()
-        .map(move |entry| {
-            let (k, pos) = entry?;
-            #[cfg(any(test, feature = "test-hooks"))]
-            crate::incoming::enumerated_many(1);
-            Ok((Cow::Owned(k), pos.saturating_add(len)))
-        })
-        .peekable();
-    std::iter::from_fn(move || {
-        if a.peek().is_some_and(Result::is_err) {
-            return a.next();
-        }
-        match (a.peek(), b.peek()) {
-            (_, Some(Err(_))) => b.next(),
-            (Some(Ok((ka, _))), Some(Ok((kb, _)))) if kb < ka => b.next(),
-            (Some(_), _) => a.next(),
-            (None, _) => b.next(),
-        }
-    })
+    }
 }
 
 impl std::fmt::Debug for Snapshot {
@@ -689,8 +619,8 @@ impl Snapshot {
     }
 }
 
-/// Where a pending walk ([`Snapshot::pending_live`]) resumes: after this
-/// index key, the last of the last whole run it returned.
+/// A boundary between whole runs. A cursor can switch to the historical
+/// walk after a write, so both walks must resume strictly after this key.
 #[derive(Debug, Clone)]
 pub(crate) enum PendingResume {
     Eavt(crate::storage::index::EavtKey),
@@ -740,10 +670,21 @@ impl Snapshot {
         }
         let p = self.read_pending()?;
         let view = self.view(&p)?;
+        // With one assertion per triple the index is already in live order,
+        // even for a historical prefix. Staging may override a pending triple.
+        let direct = !p.current.has_history && view.staged.is_none() && self.work.is_none();
+        if !direct
+            && matches!(bound, TxBound::All)
+            && self.work.is_none()
+            && let Some(more) = view.current_live(scan, resume, max, out)?
+        {
+            return Ok(more);
+        }
         let walk = RunWalk {
             view: &view,
             bound,
             max,
+            direct,
         };
         let stopped = match scan {
             Scan::Attribute(attribute) => {
@@ -754,11 +695,7 @@ impl Snapshot {
                 fn run_of(k: &AevtKey) -> (&EntityId, &str) {
                     (&k.entity, k.attribute.as_str())
                 }
-                let stopped = if view.staged.is_none() {
-                    walk.pending(view.pending_aevt(from.as_ref(), scan), run_of, out)?
-                } else {
-                    walk.run::<true, _, _>(&mut view.aevt(from.as_ref(), scan), run_of, out)?
-                };
+                let stopped = walk.run(&mut view.aevt(from.as_ref(), scan), run_of, out)?;
                 stopped.map(PendingResume::Aevt)
             }
             Scan::All | Scan::Entity(_) | Scan::EntityAttribute(..) => {
@@ -774,11 +711,7 @@ impl Snapshot {
                 fn run_of(k: &EavtKey) -> (&EntityId, &str) {
                     (&k.entity, k.attribute.as_str())
                 }
-                let stopped = if view.staged.is_none() {
-                    walk.pending(view.pending_eavt(from.as_ref(), scan), run_of, out)?
-                } else {
-                    walk.run::<true, _, _>(&mut view.eavt(from.as_ref(), scan), run_of, out)?
-                };
+                let stopped = walk.run(&mut view.eavt(from.as_ref(), scan), run_of, out)?;
                 stopped.map(PendingResume::Eavt)
             }
         };
@@ -793,67 +726,42 @@ struct RunWalk<'a> {
     view: &'a PendingView<'a>,
     bound: &'a TxBound,
     max: usize,
+    direct: bool,
 }
 
 impl<'a> RunWalk<'a> {
-    fn pending<K: Clone + 'a>(
-        &self,
-        entries: impl Iterator<Item = (&'a K, &'a usize)>,
-        run_of: impl Fn(&K) -> (&EntityId, &str),
-        out: &mut Vec<Fact>,
-    ) -> Result<Option<K>> {
-        if self.view.work.is_some() {
-            self.run::<true, _, _>(
-                &mut pending_entries::<true, _>(self.view.len, entries, self.view.work)
-                    .map(|entry| entry.map(|(k, pos)| (Cow::Borrowed(k), pos))),
-                run_of,
-                out,
-            )
-        } else {
-            self.run::<false, _, _>(
-                &mut pending_entries::<false, _>(self.view.len, entries, None),
-                run_of,
-                out,
-            )
-        }
-    }
-
     /// Walk the range's `entries`, deciding each `(entity, attribute)` run
     /// (`run_of`) with [`net_asserted_facts`]. Returns the last key of the
     /// last run when it stopped early, `None` when the range is done.
     #[inline(never)]
-    fn run<const COUNTED: bool, K: Clone + 'a, E: Borrow<K> + Clone>(
+    fn run<K: Clone + 'a>(
         &self,
-        entries: &mut dyn Iterator<Item = Result<(E, usize)>>,
+        entries: &mut dyn Iterator<Item = Result<(&'a K, usize)>>,
         run_of: impl Fn(&K) -> (&EntityId, &str),
         out: &mut Vec<Fact>,
     ) -> Result<Option<K>> {
-        debug_assert!(COUNTED || (self.view.staged.is_none() && self.view.work.is_none()));
-        let mut run: Vec<Fact> = Vec::new();
-        let mut first: Option<E> = None;
-        let mut last: Option<E> = None;
-        let mut emitted = 0usize;
+        let mut run = Vec::new();
+        let mut last: Option<&K> = None;
+        let start = out.len();
         for entry in entries {
             let (k, pos) = entry?;
-            if let (Some(f), Some(l)) = (first.as_ref(), last.as_ref())
-                && run_of(f.borrow()) != run_of(k.borrow())
+            if let Some(prev) = last
+                && run_of(prev) != run_of(k)
             {
-                emitted += flush_run(&mut run, out);
-                if emitted >= self.max {
-                    return Ok(Some(l.borrow().clone()));
+                if !self.direct {
+                    flush_run(&mut run, out);
                 }
-                first = None;
+                if out.len() - start >= self.max {
+                    return Ok(Some(prev.clone()));
+                }
             }
-            first.get_or_insert_with(|| k.clone());
             last = Some(k);
-            let f = if COUNTED {
-                self.view.fact(pos)?
-            } else {
-                pending_fact(self.view.p, pos)?
-            };
+            let f = self.view.fact(pos)?;
             if self.bound.keeps_fact(&f) {
-                run.push(f);
-                if COUNTED {
+                if self.direct {
+                    out.push(f);
+                } else {
+                    run.push(f);
                     crate::query::engine::temporary(self.view.work, "temporary_history", run.len());
                 }
             }
@@ -863,12 +771,8 @@ impl<'a> RunWalk<'a> {
     }
 }
 
-/// Move the net-asserted facts of `run` onto `out`; returns how many.
-fn flush_run(run: &mut Vec<Fact>, out: &mut Vec<Fact>) -> usize {
-    let live = net_asserted_facts(std::mem::take(run));
-    let n = live.len();
-    out.extend(live);
-    n
+fn flush_run(run: &mut Vec<Fact>, out: &mut Vec<Fact>) {
+    out.extend(net_asserted_facts(std::mem::take(run)));
 }
 
 impl Default for FactStorage {
@@ -1288,123 +1192,68 @@ pub(crate) fn filter_facts_as_of(facts: Vec<Fact>, as_of: &AsOf) -> Vec<Fact> {
 /// retraction rules. For pending scans, committed keys determine whether
 /// their facts are net assertions (#379).
 ///
-/// # Implementation note
-///
-/// Hot path for a query's pending facts (#323). Each value is encoded once;
-/// the group maps borrow `(entity, attribute, value_bytes)` from the input
-/// instead of cloning them. They keep std's randomly keyed hasher on purpose:
-/// values are often untrusted text (agent memory), and a fixed-seed fast hash
-/// would let crafted colliding values make every query quadratic. `latest`
-/// stores the index and `tx_count` of the first latest assertion per triple,
-/// and whether another assertion ties with it; only tied triples take a second
-/// pass. Survivors are moved out of `facts` at the end, preserving input order.
-///
-/// Idempotent under duplicated input records (a duplicate assertion is kept
-/// once per window; a duplicate retraction leaves the max unchanged).
-pub(crate) fn net_asserted_facts(facts: Vec<Fact>) -> Vec<Fact> {
-    use std::collections::{HashMap, HashSet};
+/// Only ties require a second pass over the input. Keep positions so
+/// survivors retain their original order even if transactions arrive out of order.
+pub(crate) fn net_asserted_facts(mut facts: Vec<Fact>) -> Vec<Fact> {
+    use std::collections::HashMap;
 
     if facts.len() <= 1 {
-        return facts
-            .into_iter()
-            .filter(|f| f.asserted && f.tx_count > 0)
-            .collect();
+        facts.retain(|f| f.asserted && f.tx_count > 0);
+        return facts;
     }
 
-    type EavKey<'a> = (&'a EntityId, &'a str, &'a [u8]);
-    type WindowKey<'a> = (&'a EntityId, &'a str, &'a [u8], i64, i64);
-
-    /// The first latest assertion of a triple.
+    #[derive(Default)]
     struct Latest {
-        idx: usize,
-        tx_count: u64,
+        tx: u64,
+        assertion: Option<usize>,
         tied: bool,
     }
 
-    let encoded: Vec<Vec<u8>> = facts.iter().map(|f| encode_value(&f.value)).collect();
-    let mut keep = vec![false; facts.len()];
-
-    {
-        let mut max_retract_tx: HashMap<EavKey<'_>, u64> = HashMap::new();
-        let mut latest: HashMap<EavKey<'_>, Latest> = HashMap::new();
-
-        for (idx, (fact, value_bytes)) in facts.iter().zip(encoded.iter()).enumerate() {
-            let key = (
-                &fact.entity,
-                fact.attribute.as_str(),
-                value_bytes.as_slice(),
-            );
-            if fact.asserted {
-                latest
-                    .entry(key)
-                    .and_modify(|winner| {
-                        if fact.tx_count > winner.tx_count {
-                            *winner = Latest {
-                                idx,
-                                tx_count: fact.tx_count,
-                                tied: false,
-                            };
-                        } else if fact.tx_count == winner.tx_count {
-                            winner.tied = true;
-                        }
-                    })
-                    .or_insert(Latest {
-                        idx,
-                        tx_count: fact.tx_count,
-                        tied: false,
-                    });
-            } else {
-                max_retract_tx
-                    .entry(key)
-                    .and_modify(|max_tx| *max_tx = (*max_tx).max(fact.tx_count))
-                    .or_insert(fact.tx_count);
+    let mut latest = HashMap::new();
+    for (i, f) in facts.iter().enumerate() {
+        let key = (&f.entity, f.attribute.as_str(), encode_value(&f.value));
+        let winner: &mut Latest = latest.entry(key).or_default();
+        if f.tx_count > winner.tx {
+            winner.tx = f.tx_count;
+            winner.assertion = f.asserted.then_some(i);
+            winner.tied = false;
+        } else if f.tx_count == winner.tx {
+            if !f.asserted {
+                winner.assertion = None;
             }
-        }
-
-        let mut any_tied = false;
-        latest.retain(|key, winner| {
-            let retract_tx = max_retract_tx.get(key).copied().unwrap_or(0);
-            if winner.tx_count <= retract_tx {
-                return false;
-            }
-            if winner.tied {
-                any_tied = true;
-                return true;
-            }
-            if let Some(slot) = keep.get_mut(winner.idx) {
-                *slot = true;
-            }
-            false
-        });
-
-        // Tied triples (several records of the latest transaction): keep each
-        // window of that transaction once.
-        if any_tied {
-            let mut seen: HashSet<WindowKey<'_>> = HashSet::new();
-            for (idx, (fact, value_bytes)) in facts.iter().zip(encoded.iter()).enumerate() {
-                let key = (
-                    &fact.entity,
-                    fact.attribute.as_str(),
-                    value_bytes.as_slice(),
-                );
-                if fact.asserted
-                    && latest
-                        .get(&key)
-                        .is_some_and(|winner| winner.tx_count == fact.tx_count)
-                    && seen.insert((key.0, key.1, key.2, fact.valid_from, fact.valid_to))
-                    && let Some(slot) = keep.get_mut(idx)
-                {
-                    *slot = true;
-                }
-            }
+            winner.tied = true;
         }
     }
 
+    let mut keep = vec![false; facts.len()];
+    latest.retain(|_, winner| {
+        let Some(i) = winner.assertion else {
+            return false;
+        };
+        if winner.tied {
+            return true;
+        }
+        if let Some(slot) = keep.get_mut(i) {
+            *slot = true;
+        }
+        false
+    });
+    if !latest.is_empty() {
+        let mut seen = HashSet::new();
+        for (f, slot) in facts.iter().zip(&mut keep) {
+            let key = (&f.entity, f.attribute.as_str(), encode_value(&f.value));
+            if latest
+                .get(&key)
+                .is_some_and(|winner| winner.tx == f.tx_count)
+            {
+                *slot = seen.insert(pending_key(f));
+            }
+        }
+    }
+    drop(latest);
+    let mut keep = keep.into_iter();
+    facts.retain(|_| keep.next().unwrap_or(false));
     facts
-        .into_iter()
-        .zip(keep)
-        .filter_map(|(fact, kept)| kept.then_some(fact))
-        .collect()
 }
 
 /// Reject a transaction's facts if they assert one `(entity, attribute, value)`

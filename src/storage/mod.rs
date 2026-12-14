@@ -576,6 +576,18 @@ pub trait KeySource: Send + Sync {
     /// Whether an index has any raw key with this prefix, including historical
     /// and retracted records. One seek; no search for a live version (#641).
     fn any_key(&self, index: keys::Index, prefix: &[u8]) -> Result<bool>;
+    /// A current EAVT point range, with state shared only by its successive batches.
+    fn live_point(
+        &self,
+        prefix: &[u8],
+        resume: Option<&[u8]>,
+        max: usize,
+        out: &mut Vec<keys::KeyFact>,
+        _fill: &mut reader::Fill,
+    ) -> Result<Option<Vec<u8>>> {
+        self.live_keys(keys::Index::Eavt, prefix, resume, &TxBound::All, max, out)
+    }
+
     /// The keys of `index` that start with `prefix` and survive net-assert
     /// among the versions `bound` keeps, decoded, appended to `out` in key
     /// order.

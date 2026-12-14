@@ -4,7 +4,7 @@
 //! pending record in the snapshot (at or before `:as-of`) is decided by its
 //! pending records alone, and a triple without one by its committed keys
 //! (#379). `Scan` reads the committed ranges first, leaving out the triples a
-//! pending record decides (the shadow set), then the pending range.
+//! pending record decides, then the pending range.
 //!
 //! In a rule query, a scan then reads the rows of the relations its pattern
 //! names (#548 spec §5.2); a `Delta` read reads those rows only. A derived
@@ -125,9 +125,178 @@ struct Committed {
     resume: Option<Vec<u8>>,
     /// The value constant when the ranges do not fix it.
     test: Option<KeyTest>,
-    /// Triples a pending record decides, as [`keys::entity_attribute_value_prefix`];
-    /// `None` for none, so a scan with no pending record allocates nothing for it.
-    shadow: Option<Arc<HashSet<Vec<u8>>>>,
+    shadow: Shadow,
+    fill: crate::storage::reader::Fill,
+}
+
+enum Shadow {
+    Current,
+    Mixed(Box<Mixed>),
+    Triples(Option<Arc<HashSet<Vec<u8>>>>),
+}
+
+struct Mixed {
+    triples: HashSet<Vec<u8>>,
+    deferred: HashMap<Vec<u8>, usize>,
+    probes: Vec<(EntityId, String, Option<usize>)>,
+    exact: bool,
+}
+
+impl Shadow {
+    fn for_scan(scan: Range<'_>, keys: &dyn KeySource, ctx: &Ctx<'_>) -> Result<Self> {
+        if ctx.snapshot.pending_len() == 0 {
+            return Ok(Self::Triples(None));
+        }
+        if ctx.snapshot.work.is_none()
+            && matches!(ctx.bound, crate::storage::TxBound::All)
+            && !matches!(scan, Range::All)
+        {
+            if let Range::Attribute(a) = scan
+                && !ctx.snapshot.has_pending(a, None)?
+            {
+                return Ok(Self::Triples(None));
+            }
+            return Ok(Self::Current);
+        }
+        Self::collect(ctx.snapshot.pending_records(scan, ctx.bound)?, keys, ctx).map(Self::triples)
+    }
+
+    // Keep multi-row shadow setup out of the single-row scan path.
+    #[inline(never)]
+    fn for_batch(
+        &mut self,
+        scan: Range<'_>,
+        batch: &[KeyFact],
+        keys: &dyn KeySource,
+        ctx: &Ctx<'_>,
+    ) -> Result<()> {
+        if matches!(self, Self::Current) {
+            let mut records = Vec::new();
+            let mut probes = Vec::new();
+            ctx.snapshot
+                .current_shadow(scan, &mut records, &mut probes)?;
+            let triples = Self::collect(records, keys, ctx)?;
+            let mut deferred = HashMap::new();
+            for (i, (e, a, _)) in probes.iter().enumerate() {
+                if let (Some(e), Some(a)) = (keys.eid_of(e)?, keys.iid_of(a)?) {
+                    deferred.insert(keys::entity_attribute_prefix(e, a), i);
+                }
+            }
+            if deferred.is_empty() {
+                *self = Self::triples(triples);
+                return Ok(());
+            }
+            *self = Self::Mixed(Box::new(Mixed {
+                triples,
+                deferred,
+                probes,
+                exact: false,
+            }));
+        }
+        let Self::Mixed(m) = self else { return Ok(()) };
+        m.exact = false;
+        let mut records = Vec::new();
+        for group in batch.chunk_by(|x, y| x.e == y.e && x.a == y.a) {
+            let Some(k) = group.first() else { continue };
+            let prefix = keys::entity_attribute_prefix(k.e, k.a);
+            let Some((e, a, rows)) = m.deferred.get(&prefix).and_then(|&i| m.probes.get_mut(i))
+            else {
+                continue;
+            };
+            records.clear();
+            if !ctx
+                .snapshot
+                .shadow_values(e, a, rows, group.len(), &mut records)?
+            {
+                m.exact = true;
+                continue;
+            }
+            for f in &records {
+                if let Some(v) = key_value(keys, &f.value)? {
+                    m.triples
+                        .insert(keys::entity_attribute_value_prefix(k.e, k.a, &v));
+                }
+            }
+            m.deferred.remove(&prefix);
+        }
+        if m.deferred.is_empty() {
+            *self = Self::triples(std::mem::take(&mut m.triples));
+        }
+        Ok(())
+    }
+
+    fn triples(shadow: HashSet<Vec<u8>>) -> Self {
+        Self::Triples((!shadow.is_empty()).then(|| Arc::new(shadow)))
+    }
+
+    fn collect(
+        records: Vec<Fact>,
+        keys: &dyn KeySource,
+        ctx: &Ctx<'_>,
+    ) -> Result<HashSet<Vec<u8>>> {
+        let mut shadow = HashSet::new();
+        for f in records {
+            ctx.examine("examined_shadow")?;
+            if let Some(t) = committed_triple(keys, &f)? {
+                shadow.insert(t);
+                super::temporary(
+                    ctx.snapshot.work.as_deref(),
+                    "temporary_shadow",
+                    shadow.len(),
+                );
+            }
+        }
+        Ok(shadow)
+    }
+
+    fn hides(
+        &self,
+        kf: &KeyFact,
+        scan: Range<'_>,
+        keys: &dyn KeySource,
+        ctx: &mut Ctx<'_>,
+    ) -> Result<bool> {
+        if let Self::Triples(set) = self {
+            return Ok(set.as_ref().is_some_and(|s| {
+                !s.is_empty() && s.contains(&keys::entity_attribute_value_prefix(kf.e, kf.a, &kf.v))
+            }));
+        }
+        let name;
+        let (e, a) = if let Self::Mixed(m) = self {
+            if m.exact
+                && let Some((e, a, _)) = m
+                    .deferred
+                    .get(&keys::entity_attribute_prefix(kf.e, kf.a))
+                    .and_then(|&i| m.probes.get(i))
+            {
+                (*e, a.as_str())
+            } else {
+                return Ok(!m.triples.is_empty()
+                    && m.triples
+                        .contains(&keys::entity_attribute_value_prefix(kf.e, kf.a, &kf.v)));
+            }
+        } else {
+            let e = match scan {
+                Range::Entity(e) | Range::EntityAttribute(e, _) => *e,
+                _ => keys.uuid_of(kf.e)?,
+            };
+            let a = match scan {
+                Range::Attribute(a) | Range::EntityAttribute(_, a) => a,
+                _ => {
+                    name = keys.ident_of(kf.a)?;
+                    &name
+                }
+            };
+            (e, a)
+        };
+        super::path_event("current_shadow_probe");
+        let v = match &kf.v {
+            KeyValue::Keyword(i) => Value::Keyword(keys.ident_of(*i)?),
+            KeyValue::Ref(e) => Value::Ref(keys.uuid_of(*e)?),
+            _ => super::project::value(&Cell::of_key(&kf.v, keys)?, ctx)?,
+        };
+        ctx.snapshot.pending_decides(&e, a, &v)
+    }
 }
 
 /// The attribute and value constants of a scan, against the DICT.
@@ -271,7 +440,8 @@ impl Scan {
                 next: 0,
                 resume: None,
                 test: None,
-                shadow,
+                shadow: Shadow::Triples(shadow),
+                fill: Default::default(),
             })
         };
         Ok(true)
@@ -281,16 +451,19 @@ impl Scan {
     /// pending range.
     fn bucket(&self, ctx: &Ctx<'_>) -> Result<State> {
         Ok(match (&self.value_key, &self.values) {
-            (Some(ks), Some(v)) => State::Bucket(
-                ks.iter()
-                    .filter_map(|k| v.pending.get(k))
-                    .flatten()
-                    .map(|f| {
+            (Some(ks), Some(v)) => {
+                let mut facts = Vec::new();
+                for k in ks {
+                    let Some(bucket) = v.pending.get(k) else {
+                        continue;
+                    };
+                    for f in bucket {
                         ctx.examine("examined_value_bucket")?;
-                        Ok(f.clone())
-                    })
-                    .collect::<Result<Vec<_>>>()?,
-            ),
+                        facts.push(f.clone());
+                    }
+                }
+                State::Bucket(facts)
+            }
             (Some(_), None) => State::Done,
             _ => State::Pending(None),
         })
@@ -423,16 +596,15 @@ fn zero_signs(set: &ValueSet) -> Result<Vec<ValueSet>> {
     if !set.contains(&Value::Float(0.0)) {
         return Ok(vec![set.clone()]);
     }
-    [0.0, -0.0]
-        .into_iter()
-        .map(|zero| {
-            let values = set.iter().map(|e| match e {
-                Value::Float(f) if *f == 0.0 => Value::Float(zero),
-                e => e.clone(),
-            });
-            ValueSet::new(values).map_err(anyhow::Error::from)
-        })
-        .collect()
+    let mut signs = Vec::with_capacity(2);
+    for zero in [0.0, -0.0] {
+        let values = set.iter().map(|e| match e {
+            Value::Float(f) if *f == 0.0 => Value::Float(zero),
+            e => e.clone(),
+        });
+        signs.push(ValueSet::new(values)?);
+    }
+    Ok(signs)
 }
 
 /// Whether any live committed value of attribute `a` is a keyword: read
@@ -496,30 +668,43 @@ impl Operator for Scan {
                         continue;
                     };
                     self.keys_buf.clear();
-                    c.resume = keys.live_keys(
-                        *index,
-                        prefix,
-                        c.resume.as_deref(),
-                        ctx.bound,
-                        BATCH_ROWS,
-                        &mut self.keys_buf,
-                    )?;
+                    let scan = range(&self.spec, self.probe.as_ref());
+                    c.resume = if *index == Index::Eavt
+                        && matches!(scan, Range::EntityAttribute(..))
+                        && matches!(ctx.bound, crate::storage::TxBound::All)
+                        && ctx.snapshot.work.is_none()
+                    {
+                        keys.live_point(
+                            prefix,
+                            c.resume.as_deref(),
+                            BATCH_ROWS,
+                            &mut self.keys_buf,
+                            &mut c.fill,
+                        )?
+                    } else {
+                        keys.live_keys(
+                            *index,
+                            prefix,
+                            c.resume.as_deref(),
+                            ctx.bound,
+                            BATCH_ROWS,
+                            &mut self.keys_buf,
+                        )?
+                    };
                     if c.resume.is_none() {
                         c.next += 1;
+                    }
+                    if matches!(c.shadow, Shadow::Mixed(_))
+                        || self.keys_buf.len() > 1 && matches!(c.shadow, Shadow::Current)
+                    {
+                        c.shadow.for_batch(scan, &self.keys_buf, keys, ctx)?;
                     }
                     self.counters.rows_in += self.keys_buf.len() as u64;
                     let valid = valid_at(self.spec.valid, ctx);
                     let mut row = vec![None; self.spec.width];
                     for kf in &self.keys_buf {
                         ctx.examine("examined_scan")?;
-                        if !visible(valid, kf.vf, kf.vt)
-                            || c.shadow.as_ref().is_some_and(|s| {
-                                !s.is_empty()
-                                    && s.contains(&keys::entity_attribute_value_prefix(
-                                        kf.e, kf.a, &kf.v,
-                                    ))
-                            })
-                        {
+                        if !visible(valid, kf.vf, kf.vt) || c.shadow.hides(kf, scan, keys, ctx)? {
                             continue;
                         }
                         if let Some(t) = &mut c.test
@@ -809,27 +994,13 @@ fn open(
         ),
         (None, None, t) => (vec![(Index::Eavt, Vec::new())], t),
     };
-    let mut shadow = HashSet::new();
-    for f in ctx
-        .snapshot
-        .pending_records(range(spec, probe), ctx.bound)?
-    {
-        ctx.examine("examined_shadow")?;
-        if let Some(t) = committed_triple(keys, &f)? {
-            shadow.insert(t);
-            super::temporary(
-                ctx.snapshot.work.as_deref(),
-                "temporary_shadow",
-                shadow.len(),
-            );
-        }
-    }
     Ok(State::Committed(Committed {
         ranges,
         next: 0,
         resume: None,
         test,
-        shadow: (!shadow.is_empty()).then(|| Arc::new(shadow)),
+        shadow: Shadow::for_scan(range(spec, probe), keys, ctx)?,
+        fill: Default::default(),
     }))
 }
 

@@ -204,10 +204,17 @@ impl Indexes {
         Self::default()
     }
 
-    /// Index the pending fact at position `pos`.
-    pub fn insert(&mut self, fact: &Fact, pos: usize) {
-        self.eavt.insert(EavtKey::from_fact(fact), pos);
+    /// EAVT includes both window bounds, transaction count and operation,
+    /// so the same search also detects duplicate records during replay.
+    pub(crate) fn insert(&mut self, fact: &Fact, pos: usize) -> bool {
+        let std::collections::btree_map::Entry::Vacant(slot) =
+            self.eavt.entry(EavtKey::from_fact(fact))
+        else {
+            return false;
+        };
+        slot.insert(pos);
         self.aevt.insert(AevtKey::from_fact(fact), pos);
+        true
     }
 }
 

@@ -2,6 +2,58 @@
 
 ## Coverage Summary
 
+**#1017 current reads after repeated updates.** The default native suite
+passes **2,292 tests, 23 ignored, 0 failed** (**2,315 total**). With
+`test-hooks`, 2,332 pass and 32 are ignored. The headless Firefox
+suites pass all **117 main-thread and 150 dedicated-worker tests**,
+including IndexedDB and worker OPFS.
+
+- `src/graph/storage/retired.rs` counts ordinary reads at 1,000 and 10,000
+  updates, including WAL replay, both transaction types and automatic
+  checkpoints. Historical reads check that the counter sees retired versions.
+- Over 10,000 checkpointed rows, the scan test checks 17, 2,048 and
+  10,000 written keys. It counts per-row probes, compares work at 1,000
+  and 10,000 retired values on one key and checks a staged override,
+  rollback, long strings and a cursor opened before later writes.
+- The same test checks point, entity and attribute reads after retracting
+  or replacing 3, 10 or 100 of 10,000 values, including changes in the
+  last batch. It also checks three changes on 100- and 1,000-value keys
+  and on each of 5,000 keys with five values. Each scan visits each
+  affected key once and performs zero per-row pending probes.
+- `shadow_work_follows_each_key_across_batches` checks exact answers and
+  counts translation and exact probes with 1,500 or 5,000 single-valued
+  entities before one large key, 2,000 singles before 200 keys with 50
+  tags each, and 1,100, 2,000 or 5,000 retractions on a 10,000-value key.
+  Each changed value is translated once. The probe count is less than
+  one third of the retraction count in these fixtures.
+- An independent randomized event log checks staged and committed point,
+  scan and join answers, including both signs of zero and NaN, across
+  both timelines, reopens and index rebuilds. Additional tests cover
+  time passing without writes, partial reads, snapshot isolation, concurrent
+  checkpoints, rollback and publication failures.
+- The 128-key fixture checks the admission threshold (one key with seven
+  dead entries, 127 with eight), admission at capacity and warming after
+  eviction. Reader tests check duplicate fills, storage reclaimed after
+  eviction, checkpoint growth beyond the available space and recovery
+  after a poisoned cache lock. A failed second walk leaves the key uncached.
+  A final batch that crosses the byte limit finishes without a second walk.
+  The default point reader skips retractions and resumes at the next triple.
+  A point read with 2,049 live values checks that an incomplete walk
+  never publishes a partial set. A key with 100,000 live values stays
+  uncached. A cursor spanning a checkpoint keeps its old generation alive
+  until release.
+- `current_windows_deduplicate_repeats_and_keep_older_format_ties` checks
+  that distinct linked windows survive together and that a retraction in
+  the deciding transaction removes both. `src/storage/reader.rs` checks the
+  same winning-window rule during a checkpoint merge.
+- On `c4a46fd51` and the #1017 implementation, the fixture in
+  `update_charge_is_independent_of_prior_points` examines 33 checkpointed
+  entries and charges 36 work units with or without prior point reads.
+  A cap of 36 stages one assertion. A cap of 35 returns `QRY-016` and
+  stages nothing.
+
+The counts below describe their respective revisions.
+
 **#1015 browser update and typed execution:** 12 new `wasm_bindgen_test` cases
 in `src/browser/tx_tests/update.rs`, wired through `tx_tests.rs`, bring the
 browser inventory to **117 main-thread / 150 dedicated-worker tests**.

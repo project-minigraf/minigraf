@@ -24,7 +24,7 @@ impl StagedIndexes {
     pub(crate) fn snapshot(
         &mut self,
         facts: &[Fact],
-        work: Option<&crate::query::work::Work>,
+        _work: Option<&crate::query::work::Work>,
     ) -> Result<StagedStore> {
         let mut store = self
             .store
@@ -34,7 +34,7 @@ impl StagedIndexes {
             .get(self.indexed..)
             .ok_or_else(|| err_coded!(ErrorCode::Int045, self.indexed))?
         {
-            crate::query::engine::work_event(work, "examined_staged_catch_up");
+            crate::query::engine::path_event("examined_staged_catch_up");
             let mut fact = fact.clone();
             if fact.asserted && fact.valid_from == crate::db::VALID_FROM_USE_TX_TIME {
                 fact.valid_from = fact.tx_id.cast_signed();

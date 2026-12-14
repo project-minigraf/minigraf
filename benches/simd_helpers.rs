@@ -5,7 +5,7 @@
 //! benchmarks use synthetic data to isolate the hot loop.
 //!
 //! `wide` API notes (verified against wide 1.x source):
-//!   - `i64x4::new([a, b, c, d])` — construct from array
+//!   - `i64x4::from([a, b, c, d])` — construct from array
 //!   - `i64x4::splat(v)` — broadcast scalar to all lanes
 //!   - `a.simd_gt(b)` — i64x4 mask: all-bits-1 (= -1) where a > b, 0 elsewhere
 //!   - `!mask` — bitwise NOT (flips -1↔0)
@@ -35,8 +35,8 @@ pub fn valid_time_filter_simd(valid_from: &[i64], valid_to: &[i64], ts: i64) -> 
         let [vf0, vf1, vf2, vf3] = *vf_chunk;
         let [vt0, vt1, vt2, vt3] = *vt_chunk;
 
-        let vf = i64x4::new([vf0, vf1, vf2, vf3]);
-        let vt = i64x4::new([vt0, vt1, vt2, vt3]);
+        let vf = i64x4::from([vf0, vf1, vf2, vf3]);
+        let vt = i64x4::from([vt0, vt1, vt2, vt3]);
 
         // vf <= ts  ≡  NOT (vf > ts)
         let lo = !vf.simd_gt(ts_v);
@@ -72,7 +72,7 @@ pub fn as_of_filter_simd(tx_counts: &[u64], threshold: u64) -> usize {
     let mut count = 0usize;
 
     for &[a, b, c, d] in tx_counts.as_chunks::<4>().0 {
-        let v = u64x4::new([a, b, c, d]);
+        let v = u64x4::from([a, b, c, d]);
 
         // tc <= threshold  ≡  NOT (tc > threshold)
         // simd_gt gives u64::MAX where true, 0 where false
@@ -100,7 +100,7 @@ pub fn sum_simd_i64(values: &[i64]) -> i64 {
     let mut acc = i64x4::splat(0_i64);
 
     for &[a, b, c, d] in values.as_chunks::<4>().0 {
-        acc += i64x4::new([a, b, c, d]);
+        acc += i64x4::from([a, b, c, d]);
     }
 
     let lanes: [i64; 4] = acc.to_array();
