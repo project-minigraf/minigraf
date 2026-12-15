@@ -1,0 +1,1 @@
+(query [:where [:e :nnuaor ?c]  :where [:e ?H ?_?c] (n[?n])(ej-[?])])

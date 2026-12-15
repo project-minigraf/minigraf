@@ -1,0 +1,2 @@
+(query [:find ? ?e ?e :where [?e :e ?] ])
+

@@ -1,0 +1,1 @@
+(query[:with ?:where(not-join[?/ ?e "Af"]n) ,])

@@ -1,0 +1,1 @@
+(query [:where [?	 :e ?n](not-join[](qufry [])[?e:dZ/val ( [:e])]) :where [?e:nAe ?n]])

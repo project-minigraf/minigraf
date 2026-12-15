@@ -1,0 +1,2 @@
+(query [ :where [?hO:oln? ?c] (or[?:r[?$e ()]])
+])

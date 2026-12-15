@@ -1,5 +1,0 @@
-(query [:find ?e :where [?e :Nme ?_?n] (no[cccc??c_][?e:db/v4824451b ?_6824451b ?_6])(not[  ?:b ?_?])[?:nae ?,] :where  (not [? :00nalid (query [:?rue])])
-:find (count ?e) ;wry ) ;
-:find  ? ?:where [?	 :Name ?n](not-join[?e][?:e/dbalid-from s?_H_][?e:db/valid-from ?s_])(not[  ?:b ?_?])[?:oae ?,] :where  (not [? :00nalid (query [:?rue])])
-:find (count ?e) ;wry ) ;
-:find  ? ?:where [?	 :Name ?n](not-join[?e][?:e/dbalid-from s?_H_][?e:db/valid-from ?s_HA12ez][Ce aa a_rue])])

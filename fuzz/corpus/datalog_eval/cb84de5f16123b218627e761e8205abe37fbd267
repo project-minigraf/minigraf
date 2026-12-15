@@ -1,0 +1,1 @@
+(query [:where [?e:r ?c](not[?e or ?c] (i)(orj:-)[1])])

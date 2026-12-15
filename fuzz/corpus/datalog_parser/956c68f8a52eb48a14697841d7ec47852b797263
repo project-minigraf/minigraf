@@ -1,1 +1,0 @@
-(query[:where (or(lz2 ? ?)(z2 ?:na)(z22 ? )(z2 ?:na)(z2 ?:na))])

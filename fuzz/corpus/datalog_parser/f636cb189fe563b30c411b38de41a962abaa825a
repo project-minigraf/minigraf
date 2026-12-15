@@ -1,1 +1,0 @@
-(query [:find ?:where [?e :e ?] [(Ofx ?y) ?nn] (n:T)[(fTx ?y)?n] (n)[(Ofx ?y)  ?n_] [(f/x ?y)] ()])

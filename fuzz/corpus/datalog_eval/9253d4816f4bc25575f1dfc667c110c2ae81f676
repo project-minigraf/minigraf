@@ -1,0 +1,1 @@
+(query [:where (h:wG_) (h:?-G#{1:w 0.}?_)])

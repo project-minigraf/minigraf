@@ -1,1 +1,0 @@
-(query[:find (count ?):where(c ?e)[?e :ae ?]])

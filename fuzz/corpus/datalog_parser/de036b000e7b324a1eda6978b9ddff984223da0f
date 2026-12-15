@@ -1,1 +1,0 @@
-(query[:where (or(z*)) (sm:q 3())])

@@ -1,0 +1,1 @@
+(update [:max-work $wonds :where rt [[e $a ?v]]])

@@ -1,0 +1,1 @@
+(query [:where[e 2??e ](e ?y:T)[(nil? ?y) ](nz ?)])

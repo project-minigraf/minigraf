@@ -1,0 +1,3 @@
+(query [:where [?	e ?n](not-join[?,?_A6jjj ?n] (ow(0) )[? 2e ])
+])
+,,

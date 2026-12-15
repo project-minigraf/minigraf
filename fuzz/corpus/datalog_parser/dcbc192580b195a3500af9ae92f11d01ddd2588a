@@ -1,2 +1,0 @@
-(query [:with ?e  ?e ?:where [?	?ame ?n](act[][al ])
-:find (count ?) :where [?e:oa ?n]])

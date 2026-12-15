@@ -1,0 +1,2 @@
+(query [:find ?e0:where [?e0:en ?] (o+
+)(not(q>)[(fx ?y)  ?n] (nd TT)[(x ?y)  ?n] (nd ku)[(fx ?f)  ?n] (nd e0:h)[(fx ?y)  ?n] (nt tr>?) ) []])

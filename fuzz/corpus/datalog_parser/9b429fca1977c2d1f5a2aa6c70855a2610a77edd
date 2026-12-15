@@ -1,0 +1,4 @@
+(query [:find ?e :where [?e :Nme ?_?n] (no[cccc??c_][?alid (query [:?rue])])
+:find   ? ?:where [?	 :Name ?n](not-join[?e][?:m s?_O_][?e:db/valid-from ?s_H_][?e:db/valid-from ?s])
+:find (count ?e) ;wry ) ;
+:find  ? ?:where [?	 ame ?n](not-join[?_H_][?e/:db/valid-from ?s_HA12ez][Ce aa a_r])])

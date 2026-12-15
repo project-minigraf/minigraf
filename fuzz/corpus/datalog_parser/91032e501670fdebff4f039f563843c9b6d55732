@@ -1,0 +1,1 @@
+(query [:find ?  :where (mt ?[e ]):where (Mier?t ?[5d?]) (m:na[:d]):where [?e e ?n](t:n[:u])])

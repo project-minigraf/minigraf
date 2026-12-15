@@ -1,0 +1,1 @@
+(query [ :find ?e :where [?e :iveva rw] (nto-jo[?eoll?e_e])(not-join [?e] [:actie? vete trwherbool?ol?e_e]):where (not-join [?e] [:actie?:act33332e ?n] [(<=?n "e")]  [?e ?lunufn ?c]  [?e ?un ?cl?e_e])])

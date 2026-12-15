@@ -1,0 +1,1 @@
+,(query[ :find ?n ?n:find ?n:find ?n ?n:where[ ??__:name ?n]:where [_:name ?_]])

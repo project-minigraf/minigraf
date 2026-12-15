@@ -1,0 +1,4 @@
+(query [:where(A?eenfount ?e) ;whe?eru)
+:find (count ?e) ;ve])])
+:find (count ?e) ;whe?ee])])
+:find  ?e ?:where [?	 :Name ?n](n:nl5)(A70153inO ?y:e)[(fx ?y) ?n] ])

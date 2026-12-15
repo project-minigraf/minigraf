@@ -1,0 +1,1 @@
+(query [:where(or(or(or(or(C:5 ed)(A,1=)))(Cd:e 5)))])

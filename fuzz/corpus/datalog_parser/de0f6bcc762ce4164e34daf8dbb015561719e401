@@ -1,0 +1,4 @@
+(query [;:wit)
+:find (coun ?e)(couft ?e) ;th ?]
+:find (count ?e) ; )
+ (count ?e) :where [?e:ne ?n]])

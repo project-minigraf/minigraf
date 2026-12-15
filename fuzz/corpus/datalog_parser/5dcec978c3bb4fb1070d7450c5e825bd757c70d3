@@ -1,0 +1,1 @@
+(query [:find   ?e :where(not [?e :b tru][?e aa :n]):where  [?e :aNe ?nvvv] (not[?e lt a?_][?e aaaaaact eerue])[Le :N ?v] (n3t [?e e ceae])])

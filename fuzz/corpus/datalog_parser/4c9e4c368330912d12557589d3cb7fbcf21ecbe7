@@ -1,0 +1,1 @@
+(query [:where [? me ?n] (or(e)[n?:a ?_][?:db/valid-from n] ) [3xen ?y]])

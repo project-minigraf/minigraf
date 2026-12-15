@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?nmj ?c][?e ?6666 ?n] [(-,?n "d")]])

@@ -1,0 +1,1 @@
+(query [:with ?:where [?:ame ?n](not-join[] [(fx?_ ?y) ?n](A?nAnnd$n)[([?eru])])[nn]])

@@ -1,0 +1,1 @@
+(query [:where [?e :Na_,_] (or-join [?e ][?jq0jyj ??d ?e ][d ?ejjs ?jn])])

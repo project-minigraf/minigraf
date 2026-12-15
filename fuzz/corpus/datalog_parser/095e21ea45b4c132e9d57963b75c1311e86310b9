@@ -1,0 +1,1 @@
+(query [:where (pd ?:5)(AA:_)(E:r)(A?nA:_b)(E:0)(AA3 ww )])

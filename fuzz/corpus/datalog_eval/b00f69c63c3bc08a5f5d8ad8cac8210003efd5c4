@@ -1,0 +1,1 @@
+(query [:where [?e ti ?_?c] (not-join [] [_ cti ?_ie])])

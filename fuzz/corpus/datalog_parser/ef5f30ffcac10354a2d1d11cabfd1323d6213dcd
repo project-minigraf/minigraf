@@ -1,1 +1,0 @@
-(query [:where [?6 :N?_ n] (or-join [?ddd ][jjje:db/valid-to"]"][:j ?e/d ?])])

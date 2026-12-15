@@ -1,0 +1,2 @@
+(query [:where (i(C)) (nkt(qC))( not(qqm?_:cobAr))(not(qqm:C)) (n(CCtqC<)) (nkt(mque))]
+)

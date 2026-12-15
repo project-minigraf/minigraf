@@ -1,0 +1,3 @@
+(query [ :where [?me ?lunufn ?a]  [?e ?lyueEEEEEEqcfn ?]  [?e ?lysnufn ?cc]  [?e ?lnnufn ?a]  [?m ?l1nr ?c] (not-join [?lysnufn ?m ?lunufn ?c](query [:where (n31:Fi(q<<:A<<<C)  [?e e m])])
+) (nkt(q<uer))]
+)

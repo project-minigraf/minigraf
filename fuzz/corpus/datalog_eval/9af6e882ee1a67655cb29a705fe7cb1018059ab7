@@ -1,1 +1,0 @@
-(query [ :where [?:w ?c] (or[c?enam$u ?])])

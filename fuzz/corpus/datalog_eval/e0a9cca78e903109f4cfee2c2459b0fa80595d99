@@ -1,0 +1,1 @@
+(query [:find ?n :where [TTT:db/valid-to:findrc][?e :coh orc][ooo:db/valid-to:findrc][ogoT?:db/valid-to:find][ooo:db/valid-to:fir][ogoT?eT:db/val] [(>=?n "e")]])

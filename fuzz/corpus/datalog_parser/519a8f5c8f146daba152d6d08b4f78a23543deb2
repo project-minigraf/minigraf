@@ -1,3 +1,0 @@
-(query [:with ?   ?:where  [m?	:ae n](not-join[?e][?e:dalid ([:?rue])])
-:find (c ?) ?e ?:where(not-join[?e][?:e/d (qy [:e])] ()nt ?e) :qhere [?]n,])
-,,

@@ -1,0 +1,1 @@
+(query [:where [?e ?nn ?c]   [?e:db/tx-id ?c]  [?e ?lnnueFFn(>=?n "e")]])

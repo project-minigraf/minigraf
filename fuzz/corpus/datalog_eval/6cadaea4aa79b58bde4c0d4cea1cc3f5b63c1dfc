@@ -1,0 +1,1 @@
+(query [ :where [? ?zcol ?c] (not-join[?lqu ?yneFFnnfn ?g]  [?e:db/tx-id e])])

@@ -1,0 +1,1 @@
+(query [:find ?e :where  (not[?e :e ue]):where  [?:Name ?n] (not [?e :banne drue]):where(znmtDe ?[ <dztrue]):where  (not [e ?:ue]):where [? ename ?n] (n:wh [ue]):where [?e :name ?n] (not [?e :bannne true]):where(nmt D[?e :d ttrue])])

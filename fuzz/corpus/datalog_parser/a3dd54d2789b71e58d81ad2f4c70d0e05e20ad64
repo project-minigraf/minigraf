@@ -1,1 +1,0 @@
-(query [:where[?:m ?] (no)[?e:le ""][:/2 :db/valid-to"]ib"]])

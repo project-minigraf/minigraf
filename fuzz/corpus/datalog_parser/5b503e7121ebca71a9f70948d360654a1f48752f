@@ -1,1 +1,0 @@
-(query [:find ?e  :where (mt ?[e ]):where [?e pme ?n] (Mmt ?[5d?]) (m:na[:d]):where [?e e ?n](t:n[:ue])])

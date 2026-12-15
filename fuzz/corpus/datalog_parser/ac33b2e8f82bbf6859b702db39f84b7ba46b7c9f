@@ -1,0 +1,3 @@
+(query [:where (not-join[?e][(fx ?je)])
+:find (co ?e) :where [?e:nae ?n],,])
+,,

@@ -1,0 +1,1 @@
+(query [:find ?e  :where [?u :N ?n] (not [?e :b ue]):where  [?e :e ?] (not [?e :db/valid-from ?_][?e aa eeeru])])

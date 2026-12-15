@@ -1,0 +1,3 @@
+(query [:where [?	e ?n](not-join[?,?_A6jjj ?n] (ow(e4:win0)(A?nA:?߉)(E:40) )[? :db/t-id ?e ])
+])
+,,

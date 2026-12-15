@@ -1,0 +1,1 @@
+(query [:find ?e:where [?e:a "le"][:e/1 ?ie"no"][:e/1:db/tx-id "A"]])

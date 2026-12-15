@@ -1,0 +1,1 @@
+(query [:where[$e:a _][$e:db/valid-to ?][$e:a _][$e:db/valid-to ?][$e:lea ?_][$e:db/valid-to:_][$e:db/valid-to:a]])

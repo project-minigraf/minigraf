@@ -1,2 +1,0 @@
-(query[:where [?:e "A"][:1:db/valid-at""][/:o""][:an
-t ?]])

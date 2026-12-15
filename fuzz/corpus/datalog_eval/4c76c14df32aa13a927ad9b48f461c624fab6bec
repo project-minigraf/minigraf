@@ -1,0 +1,2 @@
+(query [:where[?or /C](not(CC<<<<r)) (not(qCC<<1l)) (not(Q<<<)) (not(E<<))]
+)

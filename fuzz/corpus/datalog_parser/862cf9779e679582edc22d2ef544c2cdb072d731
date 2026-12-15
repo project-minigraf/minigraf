@@ -1,0 +1,1 @@
+(query [:where [?:nae ?,] :where  (not [? :b ?_C6])(not [ ?:b ?_?])[?:nae ?,] :where [?:n:dn,] (not [? :0000001634824451b ?_9])(not [ ?:08706112b ?_8_8])(not [? :b ?_?])[?:nae ?,] :where [? ?a:dn][?:nnnor-joi?000000000000000002198653e?i3 ?_][?:db/valid-from ?e?_,] (not [? :0000001634824451b ?_6])(not [ ?:b ?__8])(no2 [?])])

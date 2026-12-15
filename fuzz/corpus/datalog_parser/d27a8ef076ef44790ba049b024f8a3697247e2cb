@@ -1,0 +1,1 @@
+(query[:where [?jjjj ?? ?][?jj:db/valid-at 2]:where[?:db/valid-at 1]])

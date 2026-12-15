@@ -1,1 +1,0 @@
-(query [:find ?n :where [?e ?nmjFn ?k]  [?e ?66e ?n][(<,?n "d")](rule[(r)(2Q)w])])

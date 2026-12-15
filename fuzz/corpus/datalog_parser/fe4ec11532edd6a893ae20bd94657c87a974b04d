@@ -1,0 +1,1 @@
+(query[:where (p ? w0)(A :S E)])

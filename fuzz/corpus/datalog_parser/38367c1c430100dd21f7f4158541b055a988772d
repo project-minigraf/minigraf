@@ -1,0 +1,1 @@
+(query[:where [?e :a_,_] (or-join [?e ][?jjj ?e/RRRjjjj ?jn])])

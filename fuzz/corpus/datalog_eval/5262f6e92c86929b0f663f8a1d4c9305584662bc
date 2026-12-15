@@ -1,0 +1,2 @@
+(query [:find ?e :where [?e F ?c] (not-join [?e] [?__ ?iv ch](d))]
+)

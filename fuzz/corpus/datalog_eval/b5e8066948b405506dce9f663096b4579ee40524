@@ -1,0 +1,2 @@
+(query [ :where [(=:rue"ie")?n/ ]:where[(=:re"ide") ?u ][(= ?n:ac)?_0][(!= ?n:ac)]])
+

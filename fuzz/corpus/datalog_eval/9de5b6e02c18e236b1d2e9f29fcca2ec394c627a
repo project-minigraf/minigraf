@@ -1,0 +1,2 @@
+(query [:find ?n :where [?e ?nmjFqf ?c?a]  [?e ? ?n] [(>=?n(query  "KKK a"))]]
+)

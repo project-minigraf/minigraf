@@ -1,0 +1,1 @@
+(query[:where(or(or(AA 7<)(A 7<)(A 0=)) ) ])
