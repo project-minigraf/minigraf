@@ -1,0 +1,1 @@
+(query [:fzin:co:where [:aTof?E :ne ?n][:Fa?e :n1m ?n][:?p?E :name ?n][:Fa?e :n0m ?n][:ef? aame ?][(= ?n "")]])

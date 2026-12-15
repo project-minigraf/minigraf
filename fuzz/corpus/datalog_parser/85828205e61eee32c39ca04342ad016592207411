@@ -1,0 +1,1 @@
+(query [:??0:where(=?y)(u ?x)[?x :ent Be] (s:)[(+:t ?x)] (c:)[(+: ?y)?en] (lr:)[(+:h ?y)] ])

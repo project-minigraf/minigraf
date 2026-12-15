@@ -1,0 +1,2 @@
+(query [:where [q e en] (or[?e name n] (ee ?e :i)
+(e :: ?e :))])

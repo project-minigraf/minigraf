@@ -1,0 +1,1 @@
+(query [:where [?e ?Es la?r?ouc] (or-join [?o ?pame ?nooo] [?o i])])

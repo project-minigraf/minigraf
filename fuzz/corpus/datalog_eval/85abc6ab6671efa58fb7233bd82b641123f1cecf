@@ -1,0 +1,1 @@
+(query [ :where[?eA co c] (nUt-join [$e]e[])])

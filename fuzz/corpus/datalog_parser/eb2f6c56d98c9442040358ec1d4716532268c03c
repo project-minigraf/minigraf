@@ -1,0 +1,1 @@
+(query[:where ( a:) (lr:)(u: a) (p[[?]])[?x q ?]])

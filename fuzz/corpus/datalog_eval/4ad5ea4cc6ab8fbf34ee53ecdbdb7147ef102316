@@ -1,0 +1,1 @@
+(query [: :where [?l :r ?c] (or(ltlor ?c)(otr))])

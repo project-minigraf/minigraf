@@ -1,0 +1,1 @@
+(query[:where (not-join[] (ry[:whei]))(not-join[](ry[:]))(d)])

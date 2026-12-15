@@ -1,0 +1,1 @@
+(query[:where [(=3:)?yge][(=4:)?y]  [(=0:)?q]   (or[(=::)?gggggggggggggggggg]) ])

@@ -1,3 +1,0 @@
-(query [:where [?: ?n](y [:])
- [?e :n?-me ?n] (not(e))(not(q)
-[?e ? ?e])])

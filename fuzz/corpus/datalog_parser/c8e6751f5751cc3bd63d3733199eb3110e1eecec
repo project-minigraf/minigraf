@@ -1,0 +1,5 @@
+(query [:?:where(or(Lq ?[:[ e ]])
+[noto ame ?n] (noe ?[: ])
+[?e wnam/e ?n] (noe ?ewl)
+[?e e ?n] (noe=?-r)
+[?:anned true])])

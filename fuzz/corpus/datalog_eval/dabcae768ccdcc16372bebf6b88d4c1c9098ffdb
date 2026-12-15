@@ -1,0 +1,1 @@
+(query [:where [?e ?nam0 ?z] :where [?eggggggggggggggg ?name ?n] [(- ?n "Anice")]])

@@ -1,1 +1,0 @@
-(query [:fintgu :where  (not-join [?e] [?e :ae tree][?e :e tre]YYYYY)])

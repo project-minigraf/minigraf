@@ -1,0 +1,2 @@
+(query[:?e :where [?l ?doLkr ??r?c] [?_ ?doLkr ?c] (or(havgufer z z[e]) (not [?e :active trr_a?0w])
+ )])

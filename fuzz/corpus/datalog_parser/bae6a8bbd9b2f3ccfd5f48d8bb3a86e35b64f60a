@@ -1,0 +1,1 @@
+(query [:f:where (not(q)[e:db/tx-id()])])

@@ -1,0 +1,1 @@
+(query [:nn:where [?g ?t-n ?n][?CC ?n ?nsU]])

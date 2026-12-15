@@ -1,0 +1,1 @@
+(query[:where [(=2:)?y]  [(=3:)?trueymanne][(=2:)?Y]  [(=0:)?q]   (or(+sL)[(a/ ?y)](  ?)[(-join ?y)](p)[(a ?y)]( ?DLLL [e])[(=:8:)]) ])

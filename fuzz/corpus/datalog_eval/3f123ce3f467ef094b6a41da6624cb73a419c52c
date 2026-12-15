@@ -1,0 +1,2 @@
+(query[:?e :where [?l ?doL_o ??rc] (or(qheu=rc[:finkw])
+ )])

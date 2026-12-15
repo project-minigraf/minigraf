@@ -1,0 +1,2 @@
+(query [::where[?e : ?n] (not(q) [e :ba:])(not(ws)
+[?e wname ?n](ne2[ ]) [a :anned tue92449])(not(qu[ (not)]) [ae :b tru])])

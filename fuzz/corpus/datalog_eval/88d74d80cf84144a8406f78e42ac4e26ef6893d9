@@ -1,0 +1,1 @@
+(query [:fhere :where [?E ?name! ?o] [?e ?nameEery ?n] [(= ?n "Alice")] :were [?e ?name ?nes?]  :where :where [?e ?namne ?]  :wh[re [?e?a nname ?n] [(= ?"Alcie")]])

@@ -1,0 +1,1 @@
+(query [::UUthid:find ?e ::any-vltime :find ?e5 ?eu:with ?e:w:overe :where [ ?e :w ?c] (nnUWNil)])

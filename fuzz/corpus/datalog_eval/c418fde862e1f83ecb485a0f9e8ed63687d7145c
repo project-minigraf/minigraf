@@ -1,0 +1,1 @@
+(query [:gin:co:where[:sof:name ?n][:a?e:me ?]])
