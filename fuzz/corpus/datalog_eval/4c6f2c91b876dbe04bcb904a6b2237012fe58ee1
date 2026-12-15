@@ -1,0 +1,1 @@
+(query [:w:ere :where [?e ?naYYY n] [(integer? ?naYYY )]])

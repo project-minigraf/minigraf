@@ -1,0 +1,2 @@
+(query [:f:where [?e ?am0 ?zeryn]  (query [:fi [Ol] (not)])
+:where [e ?name ?n] [(= ?n "A|ice")?Z]])

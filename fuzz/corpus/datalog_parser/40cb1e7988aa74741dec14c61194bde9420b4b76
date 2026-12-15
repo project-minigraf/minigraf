@@ -1,0 +1,1 @@
+(query [:where (or(L$s?[]) [a: tu])(not[? wk/ r])])

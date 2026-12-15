@@ -1,0 +1,2 @@
+(query[:where(or-join[](lLub)
+[?e manne ?n] [?e ?ymanwe ?n][?e we ?n] (ne ?eore))])

@@ -1,0 +1,1 @@
+(query [:lo:where [?e ?amu ?n](q[ ]) [(<= ?n "Aclie")]])

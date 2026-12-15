@@ -1,0 +1,2 @@
+(query [::where (not [a:db/tx-id([])] [a :db/tx-id(ue)]me)
+n])

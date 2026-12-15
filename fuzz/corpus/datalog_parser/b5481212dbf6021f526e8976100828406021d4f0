@@ -1,0 +1,1 @@
+(query [::where[? :n n](not(m:?_?s$6C?_$SC?_[]) )])

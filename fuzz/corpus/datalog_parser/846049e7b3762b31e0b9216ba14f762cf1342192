@@ -1,0 +1,2 @@
+(query[:where(or-join[](LL)
+[?e ?e ?n] ( ?e i[[?x]])[?x :db/valid-at BBBBBBBne] (sss0) (uy) (orhx))])

@@ -1,0 +1,1 @@
+(query [:fin:where [?e : ?c] (not[?e :aindT?e ume] [?e :de? tumi555e] [?e :dde? trumiNe] [?e :ery ?n] [(=?n "Alice") ?p]  :w)])

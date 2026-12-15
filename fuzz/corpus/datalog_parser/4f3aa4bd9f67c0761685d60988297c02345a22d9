@@ -1,0 +1,1 @@
+(query[:1:where(or[?e n e]) (or[?e ae e])])

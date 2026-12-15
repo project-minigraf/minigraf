@@ -1,1 +1,0 @@
-(query [::where [q e ?n] (or(x) (usma)(y)(=y) (u)(rey) (u+-,y)(u) (us) [a:d tu])(v([?r])e)])

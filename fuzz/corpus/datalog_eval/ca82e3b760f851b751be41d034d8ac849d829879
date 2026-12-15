@@ -1,0 +1,1 @@
+(query [:fiu :where  (not-join [?e] [?e :active te]) :where [?e l omaaa?rsuc] (not-join [?e][?e iv ree])])

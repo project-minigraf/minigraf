@@ -1,0 +1,1 @@
+(query[:where(not[(a:)][r>u][r>u][(a:)][r>(a:)][(a:)][r>(:)][r>u][(a:)][r>u])])

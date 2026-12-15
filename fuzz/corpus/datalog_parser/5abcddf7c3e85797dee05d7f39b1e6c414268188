@@ -1,0 +1,1 @@
+(query [:?:where (or(Lc ?e[])[?e wn n?] ( +?e:))])

@@ -1,0 +1,1 @@
+(query [:where(q=?y)(u S:)[(+: ?y)](?=y) (u s:)])

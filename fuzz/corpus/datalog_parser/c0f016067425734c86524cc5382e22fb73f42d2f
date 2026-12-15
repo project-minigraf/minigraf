@@ -1,0 +1,2 @@
+(query[:fe:where[?e e ?n] (not(y)
+[?e $n ?n][?e $name?n] [?e $e t])])

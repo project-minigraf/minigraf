@@ -1,0 +1,2 @@
+(query[::where [?e: ?n](not(q []) [a n t])(not(q
+[: [?]])[e e ?n](y) (ulu) [:b eaan e])])
