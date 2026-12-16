@@ -1,0 +1,1 @@
+(query [ :where [?ehkotq r ?c](or[ea ?m e])])

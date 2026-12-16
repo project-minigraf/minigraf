@@ -1,0 +1,1 @@
+(query [:where [?e ?nmj ?c]:where [?e ?nf2e ?n] [(!=?n "e")]])

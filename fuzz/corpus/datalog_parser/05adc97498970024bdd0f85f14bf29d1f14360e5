@@ -1,0 +1,1 @@
+(update [:max-work $wowts :max-iterations $rounds :where rt [[$e $a ?v]]])

@@ -1,1 +1,0 @@
-(query [:where(ne ?y:T)[(x ?y)  ?n] [(fntx ?y)  ?n] [(fx ?y)  ?n] (d X)])

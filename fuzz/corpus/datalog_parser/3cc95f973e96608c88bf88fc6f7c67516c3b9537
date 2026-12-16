@@ -1,1 +1,0 @@
-(query [:where [ph:e ?] (or(T)[(AfAAACdx ?y)  ?n] (d t)[(fAAAACdx ?y)  ?n] (nd )[(fAAAACdx y) ? n](nd Ty) ) [3xy]])

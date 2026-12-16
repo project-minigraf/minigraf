@@ -1,0 +1,1 @@
+(query [:where[(*#{"E"4} 2)?_]:where [?e:na ?n],,[(*#{"Eque"2} 2)?_]])

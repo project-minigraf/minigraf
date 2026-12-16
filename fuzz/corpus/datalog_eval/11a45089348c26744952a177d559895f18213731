@@ -1,1 +1,0 @@
-(query [:find ?e :where[?e ?l, ?] (not-join[?e] [?g ZXDa ?h])])

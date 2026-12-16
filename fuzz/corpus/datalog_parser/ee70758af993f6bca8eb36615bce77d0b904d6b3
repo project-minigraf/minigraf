@@ -1,1 +1,0 @@
-(query [:where(OO ?y)[(integer? ?y)  ] (dTTTTT)[(integer? ?y)  ?n]])

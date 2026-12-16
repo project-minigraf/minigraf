@@ -1,1 +1,0 @@
-(query [:find ?e :where (not[?e :banne true])(noe:t):where[?e :na ?] (not [?_ a t])(not [?e :banje tr])(not [?:bannz tre])])

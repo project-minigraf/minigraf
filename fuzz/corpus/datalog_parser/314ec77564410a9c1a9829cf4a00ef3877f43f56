@@ -1,0 +1,1 @@
+(update [:max-work $work :max-writes $wriact :where [$e :a Dv] :assert [[$e $a ?cv]]])

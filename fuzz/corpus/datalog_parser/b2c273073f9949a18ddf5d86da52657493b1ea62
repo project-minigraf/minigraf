@@ -1,0 +1,1 @@
+(query [:find ?e :where [? l"Alic"][:i v""][:e/ d""][:e:db/valid-to""]])

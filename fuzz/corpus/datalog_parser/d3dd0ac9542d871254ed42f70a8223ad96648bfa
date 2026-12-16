@@ -1,0 +1,2 @@
+(query [:with ?e:where [?	 :Nae n](not-join[]
+[?e :a teger3en] (n=:?߉l n)(or-join  [?ee]):w)2:where [?e]])

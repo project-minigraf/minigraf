@@ -1,0 +1,1 @@
+(query [:find ?:where  (or[?el?=?e][?G=?l0a0e])])

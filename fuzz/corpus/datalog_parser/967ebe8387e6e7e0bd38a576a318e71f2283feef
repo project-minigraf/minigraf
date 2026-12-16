@@ -1,0 +1,2 @@
+(query [:with ?e  ?:where [?:Nave ?n](or-join[][?e:id (m-qu)])
+:find(count ?e) :where [?e:ne ?n]])

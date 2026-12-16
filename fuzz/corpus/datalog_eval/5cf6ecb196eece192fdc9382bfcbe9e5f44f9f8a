@@ -1,0 +1,2 @@
+(query [:find ??c:where [?e :col ?c] (not[?e :n ??g]  [:limit?e:db/tx-id ?c]  )]
+)

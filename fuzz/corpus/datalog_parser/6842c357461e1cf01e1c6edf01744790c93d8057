@@ -1,1 +1,0 @@
-(query [:where [(x nil )] (n)[(f? nil )?y] ])

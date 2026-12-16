@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?nF ?c][?e ?94 ?n][(/,?n "e")]])

@@ -1,0 +1,1 @@
+(query [:where(or(or(or(or(Cdfin)(A,?g=)))(Cd:e 5,d1=)))])

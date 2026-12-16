@@ -1,1 +1,0 @@
-(query [:where (p n0)(A--:e)(A e 1)])

@@ -1,0 +1,2 @@
+(query [:where( not(_:ccbAr))( not(qqm:ceq)(qqq:r))(not(qq?:ccccc))]
+)

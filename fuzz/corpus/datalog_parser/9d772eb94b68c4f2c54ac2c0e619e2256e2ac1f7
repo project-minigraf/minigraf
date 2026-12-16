@@ -1,0 +1,4 @@
+(query[:with ?e?:where [?	 :Name ?n](not-join[]
+[?e :pame ?n] (nd>>>>)(q?>>>)(q>>>>)
+nd)
+])

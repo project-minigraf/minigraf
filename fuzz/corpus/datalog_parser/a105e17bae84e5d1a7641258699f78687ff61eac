@@ -1,0 +1,1 @@
+(query [:where [?e :e n] (or-join [ ?e ?e ?e] (or(Penm) )[?j H?d n])])

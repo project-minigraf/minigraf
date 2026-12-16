@@ -1,4 +1,0 @@
-(query [ :where(query [:where [?Ff(<=?n ?_s-f)]])
- [?ehO:any-in?oln?Clr ?c] (or[?e?e? ?EEEEEEEEEdEEqfn ?g]  [?e ?dyn ?c]  [?e ?lynnynnuFe ?])(qru:i[?cend ? _:zhere[?e <<<<<<<<<<<<<<<<<<<<<n ?n] [(<=?n ?_s-f)]])
- [?ehO:any-in?oln?Clr ?c] (or[?e?e?_  ?L0nEEEEEBEEEEdEEEEEEEEEEEqfn ?c]  [?e ?lyfn ?c]  [?e ?lynEnyFnFeFFFFqfn ?k]  [?e ?ldEEqfn ?g]  [?g ?lynnuFFqfe ?c]  [?e ?vlynEEEEEEEEEEdEEqfn ?g]  [?e ?dyn ?c]  [?e ?lynnynnuFe ?])(qru:i[?cend ? _:zhere[?e <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<nnynnuFe <<<<<<<<<<<<<<<<<<<<<<<:m()]])
-])

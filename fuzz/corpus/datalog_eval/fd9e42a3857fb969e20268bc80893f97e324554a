@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e l ?c] (wfefaln-nq:uq)(q?c  ?e?)(q:unmi"Bob"qqq:whereqa)])

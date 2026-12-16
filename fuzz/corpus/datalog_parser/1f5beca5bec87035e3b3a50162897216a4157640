@@ -1,1 +1,0 @@
-(query [:find  ??e :where [?e :Nae n] (or-join [?ejd ? ][?jjjj be :n])[?e :Nae n] (or-join [?ejd ? ][j be :n])])

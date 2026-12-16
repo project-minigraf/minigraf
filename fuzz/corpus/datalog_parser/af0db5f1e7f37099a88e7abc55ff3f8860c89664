@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e 1?e?n ] (ne ?y:Td?)[(=0 ?y)  ?][(=01 ?y)  ?n] (nd :naeX)])

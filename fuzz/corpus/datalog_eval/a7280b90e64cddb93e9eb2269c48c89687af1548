@@ -1,0 +1,1 @@
+(query [:find ?e :where(or-join[?g]  [?e ?lynnfn ?g]  [?e:db/tx-id ?a]  [?e ?ynsufun ?c]  [?e vete t?e_e]) (quetract)])

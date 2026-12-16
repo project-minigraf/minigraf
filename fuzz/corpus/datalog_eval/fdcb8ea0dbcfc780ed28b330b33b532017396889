@@ -1,3 +1,0 @@
-(query [ :where  (or-join[][?ne?=e](e [(o)]/) (or-join[]aaaa(e [(o)]/)
-)
-)])

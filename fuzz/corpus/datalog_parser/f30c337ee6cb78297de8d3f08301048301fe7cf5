@@ -1,3 +1,0 @@
-(query [:with ?:where [?	a ?n](not-join[]
-[?:ne ?ncccc][?e a ?_][?e aa _][CeC])
- [ae ?n]])

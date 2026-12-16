@@ -1,1 +1,0 @@
-(query [:where[$e ?Name ?nvvvvv ](not [?j n ?_][$e:db/valid-to ?_?_][$e:db/valid-to aCC_][$e:db/valid-to CCCCan])])

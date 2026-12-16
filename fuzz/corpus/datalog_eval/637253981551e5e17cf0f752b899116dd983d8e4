@@ -1,0 +1,1 @@
+(query [ :where [? oz ?c]  [?e z ?_] [?e Dre Bc] (noT[ t]PPPP)])

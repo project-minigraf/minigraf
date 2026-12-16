@@ -1,0 +1,2 @@
+(query [:with ?e :where [z :m o](not-join[][f:al()])
+:find(c ?)])

@@ -1,0 +1,1 @@
+(query [:find ?u :where      [?_tr ?ysnufnFn ?c] (or-join[][e?=ae])[?_true?e ?ysnufnFnlyn ?n]  (or-join[][e?=ae])])

@@ -1,0 +1,1 @@
+(query [:where [1n ?] (ov:a) [? :e ?] (not(qa) )[3t y]])

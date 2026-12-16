@@ -1,0 +1,1 @@
+(query [ :where [?e:le _][?:n ?][?:db/valid-from nil][?:/vaj"Azze"][:/e0 :db/v ?y]])

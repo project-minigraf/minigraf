@@ -1,0 +1,1 @@
+(query [:find ?, :where [?e ?lun ?g]  [$e:dEEnnnfn ?g]  [$u:db/tx-id :c0] [(>=?n "e")]])

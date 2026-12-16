@@ -1,0 +1,1 @@
+(query [:with ?:where  (or(TT)[(fAAAACdx ?y) ?n] (ndt)[(fAAAACdy) n]  ) ])

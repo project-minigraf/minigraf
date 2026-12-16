@@ -1,0 +1,3 @@
+(query [:with ?e ?:where [?:Ne ?n](not-join[]
+[?e:nam ?ccc][? cv (ry [:?rue])])
+:find (count ?) :where [?e:n ?n]])

@@ -1,2 +1,0 @@
-(query [:where [?e :c ?c] (not[?e :clor ?c] (ia [?]-))]
-)
