@@ -1,0 +1,1 @@
+(query [:finn :finn :w :where [?g ?FFFnnue ?n] [(>= ?n "A")]:w :where [?g ?nEEneFFFnnue ?n] [(>= ?n "A")]])

@@ -1,2 +1,0 @@
-(query [: :where [?l or ?c] (or(lllt)()g 
- )])

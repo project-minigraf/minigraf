@@ -1,0 +1,1 @@
+(query [::where   (n?t[:a Ʈan:n])[:ee 5 rrrrr] (not [:ae Ʈa:n])[:ee 6 rr] (not [:ae Ʈan:n])[:ee 6 rr] (not [:ae Ʈan:n])[:ee 7r] (not [:ae Ʈan:n])[:ee 3rr] (not [:ae Ʈan:n])[ek 6 rwrr] (not [:ae Ʈan:n])[:ee 1rrrr] (not [:ae n:n])[:ee 8 r] (not [:e2 Ʀan:n])])

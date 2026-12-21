@@ -1,0 +1,1 @@
+(query[:where(or-join[][?e me""](or-join[][?e me""]))])

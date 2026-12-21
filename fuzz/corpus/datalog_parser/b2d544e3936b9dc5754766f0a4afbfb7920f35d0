@@ -1,0 +1,1 @@
+(query [:f :where [?e:- ?n] (not(nd [ :wh ([d true])]) [e :banned true])(not(e235 [h( [ true])]) [ae :d true](q4 [ :(n[aunne true])]) [a ed true])])

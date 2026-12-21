@@ -1,1 +1,0 @@
-(query[:where (not(u[])[:: tr])(not(u,-s) [ae w t])])

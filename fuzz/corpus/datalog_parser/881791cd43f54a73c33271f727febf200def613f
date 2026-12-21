@@ -1,0 +1,1 @@
+(query[:where (not(u)[?x :db/valid-at B](sn )[?x :db/valid-at ?] (sc[[]])[?x :db/valid-at B])]) 

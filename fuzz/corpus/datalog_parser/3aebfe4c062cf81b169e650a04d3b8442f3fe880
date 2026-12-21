@@ -1,0 +1,1 @@
+(query [:f?:where (not(q::*()) (t r=9)(t= =y)(u) [e b t])])

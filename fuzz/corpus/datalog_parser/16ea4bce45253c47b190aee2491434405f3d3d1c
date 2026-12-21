@@ -1,0 +1,3 @@
+(query [:find ?e :where [?e :n?-me ?n] (n(ule)) (not-join[ ?_wname ?n] (noe 
+[ ])) (not-join[ ?_e4?n] (ry :
+[: [?e?]])[aifd ?e :wherru])])

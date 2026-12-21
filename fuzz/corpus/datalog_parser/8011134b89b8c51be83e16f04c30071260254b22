@@ -1,1 +1,0 @@
-(query [:where [?::] (o 2[e]) [w:n t](l[]?)[e e 8]])

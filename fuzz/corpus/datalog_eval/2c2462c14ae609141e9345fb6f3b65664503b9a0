@@ -1,1 +1,0 @@
-(query [:where [?e l omuc] (not-join [?e] [?e0001e ??njoin ?000000ppppn][:YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY000000 :activee t])])

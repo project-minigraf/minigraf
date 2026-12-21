@@ -1,0 +1,1 @@
+(query [: :where [?e e ?n] (not(qu:p)(pre=) (c=)(l:rrp) (ry [(n)]) [ae b tr])])

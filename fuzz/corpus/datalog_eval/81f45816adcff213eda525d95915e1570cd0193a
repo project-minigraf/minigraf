@@ -1,2 +1,0 @@
-(query [:where [?e fnl ?suc] (or-join [?ge] [?e i?ain ?n][?e ?amenot-join ?n][?e alo-oi ?nn][?e ve
-r0-])])

@@ -1,0 +1,1 @@
+(query [:fynn?2e :where [?e ?__e ?n]  :where [?e ? ?n?eO-IIIIIIIind] [(= ?n "Alice")]])

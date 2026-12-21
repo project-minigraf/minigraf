@@ -1,1 +1,0 @@
-(query [:where(st=?y)[(-: ?y)](st=?y)[(-: ?y)]::where(s)[(-: ?y)]::where(s)[(-: ?y)]])

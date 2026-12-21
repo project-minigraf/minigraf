@@ -1,0 +1,1 @@
+(query [:where [?:m  e](not [a:d e]) [e: e] (not[a:X r])])

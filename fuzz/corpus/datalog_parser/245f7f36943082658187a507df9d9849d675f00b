@@ -1,2 +1,0 @@
-(query [:where [not:ne e](cye[[/?]])[?x t ?][?x:paent ?B] [?x p ?BBB][?x :par ?B] (succ[[?
-]])[?x ssSsss0t B?BB]])

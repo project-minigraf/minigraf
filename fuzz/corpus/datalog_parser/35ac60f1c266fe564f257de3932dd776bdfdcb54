@@ -1,1 +1,0 @@
-(query  [:where [q e qon](or(and(e) (=y) (ten0) [esLL t][esLL te])(n_e)e)])

@@ -1,4 +1,0 @@
-(query [: :where [?e -me ?ne?n]  [?e :e ?n] (not-join[ ?_wname ?n] (t?-m:
-[:  ]) [i1Q=:wherr])(not-join[ ?_wname ?n] (nos:
-[: [?e ?]])
-[?e wna:])])

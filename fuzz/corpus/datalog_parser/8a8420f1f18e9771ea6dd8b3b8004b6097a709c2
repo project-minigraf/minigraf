@@ -1,0 +1,5 @@
+(query[:where(or-join[](le bbbbbbbbbb)
+[?e mannwname ?n] (oe [[e]])
+[?e ? ?n] (nobb[: [?:ena man ?]])[?e wname ?n] (noe ZZZ)
+[?e manne ?n] ( bb[: [an ?]])
+[?e we :nas?n] (nde[]))])

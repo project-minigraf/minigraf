@@ -1,1 +1,0 @@
-(query [:where (s:ܚ)[x: =] (as:ܚy)[x a uB]])

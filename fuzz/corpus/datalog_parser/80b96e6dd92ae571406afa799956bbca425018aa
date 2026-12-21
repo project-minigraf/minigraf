@@ -1,0 +1,4 @@
+(query[:where(or-join[](lb ZZZ)
+[?e m ?n]( b)
+[? wname ?n] (oe Z)
+[e mann---e ?n] )])

@@ -1,0 +1,1 @@
+(query [: :where [?e ?ufn ?a]  :any-valid-time[?eKKKKKKKKK ?iynue333 ?c] (not-join [?e ?_ ?c]  [?e ?lu?lfn ?ke])])

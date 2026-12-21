@@ -1,0 +1,1 @@
+(query [:find (co ?):find(co ?)  (c ?) :we:find (co ?)(co ?)(co ?)  (c ?) :whw:find (c ?) (co ?) [?2]])

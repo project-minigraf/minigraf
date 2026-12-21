@@ -1,0 +1,2 @@
+(query [::where (or(ea-t)(ot-z);t  
+)])

@@ -1,0 +1,4 @@
+(rule [(ass)
+(not-join[]
+(d::)(r)) (d::)
+(not(r)) ])

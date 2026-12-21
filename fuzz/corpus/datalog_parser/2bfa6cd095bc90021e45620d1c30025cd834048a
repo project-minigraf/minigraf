@@ -1,0 +1,1 @@
+(query [::where [? e qe] (or(?[[]])[?x:a qp] (or(-L$t)[?xq$avn ?B]))])

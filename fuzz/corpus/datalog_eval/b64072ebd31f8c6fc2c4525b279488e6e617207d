@@ -1,0 +1,1 @@
+(query [:fzn:Po:where [:aTof?E :name n][:Fa?e :n ?n][:a?:n?pe ?][(= ?n "")]])

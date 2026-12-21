@@ -1,1 +1,0 @@
-(query [:fn:where [e hr ?c] (not-join [?e=-] /)])

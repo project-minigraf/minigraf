@@ -1,1 +1,0 @@
-(query [:where [ne ::n] [(= ?n "Alice")]:fiw :where [e mn:] [(= $n "Alice")] :w :where [n mn:] [(= $n "Alice")]])

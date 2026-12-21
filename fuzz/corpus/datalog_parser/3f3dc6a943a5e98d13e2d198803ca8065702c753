@@ -1,1 +1,0 @@
-(query[:where[:e e ?](not[:e n:])[:e ee ?n] (not[:e n:n])])

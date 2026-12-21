@@ -1,0 +1,2 @@
+(query [:fnd :where [?e l c] (not(ue[]:n:0z)
+)])

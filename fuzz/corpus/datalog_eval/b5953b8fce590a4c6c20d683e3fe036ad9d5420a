@@ -1,0 +1,1 @@
+(query [ :where [?e ?name ?n] [ (=?n "Abice") ?n]  :where [?e ?name ?n] [(> ?n  :activ)]])

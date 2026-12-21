@@ -1,0 +1,1 @@
+(rule [(?y)  (or(and(qF:L) [es()]) [:esLr e])[?x :nt ?]])

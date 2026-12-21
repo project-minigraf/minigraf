@@ -1,0 +1,1 @@
+(query [:dsumm :where [<= l oc] (n=====rrrrrrrn [?e] a ?:) (not-join [?e] [?e :ie tree])])

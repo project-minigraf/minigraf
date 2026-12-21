@@ -1,0 +1,1 @@
+(query [:where[?:  P] (not [e :ba u])[?:n n] [u:nam e](not [a:r:we])])

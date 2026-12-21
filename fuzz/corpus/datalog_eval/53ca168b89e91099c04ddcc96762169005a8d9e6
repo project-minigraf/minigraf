@@ -1,0 +1,1 @@
+(query [:fu :where  (not-join [?e] [?e J:db/valid-at]) (n-joie [ e])])

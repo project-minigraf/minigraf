@@ -1,0 +1,1 @@
+(query [:fin:where [?e lor ?c](not-join [?e] [?_ ?:rea])])

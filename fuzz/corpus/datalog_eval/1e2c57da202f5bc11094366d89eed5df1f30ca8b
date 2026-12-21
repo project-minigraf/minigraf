@@ -1,0 +1,1 @@
+(query [:find ?n ?n ??here:where [?:name ?n]])

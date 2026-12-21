@@ -1,0 +1,1 @@
+(query [:where(e=?y) (u )[(<:th ?y)?]:?:where(s)[(<:th ?y)?][(<:th ?y)?][(<:ort ?y)?e] ])

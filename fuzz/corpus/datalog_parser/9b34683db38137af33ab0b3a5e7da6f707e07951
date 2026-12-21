@@ -1,3 +1,0 @@
-(query [:where(not [: a:](q))(e
-?
-0)])
