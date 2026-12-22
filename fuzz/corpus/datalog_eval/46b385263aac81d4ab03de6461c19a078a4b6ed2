@@ -1,1 +1,0 @@
-(query [: :where [?e ?FF1FFFF ?c] (not-join [?e ?_ct?6EEEEEEqfn ?c]  [?_?e ?lysn__fn ?c]  [?_?e ?lysn__fve ?p][?_ ? ?n] [ (=?n00000000000077777777777775t777777 "Ali[~e") ?n] [?e?e ?EEEEEqfn ?nnnnnnnnnnnnnnnnnnnnnnnc]  [?e :__magic_nnyneFFFfqfn ?ke])])

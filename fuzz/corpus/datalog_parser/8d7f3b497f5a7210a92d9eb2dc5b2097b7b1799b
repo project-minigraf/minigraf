@@ -1,0 +1,1 @@
+(rule [(?y) (n t=?y) (?)[(W ?y)]( ?)[(-join ?y)](p)[(a ?y)],( ?)[(WWWVW ?y)](p)[(a ?y)]( ?)[(WWWW ?y)](p)[(ajoin ?y)](p)[(a ?y)]( ?true=u) ])

@@ -1,2 +1,0 @@
-(query [:where [?e ??EdEEqol c] (or-join [?ge] [?e ive
-re-])])

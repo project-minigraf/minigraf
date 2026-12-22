@@ -1,0 +1,1 @@
+(query [:where [?e  ?n-m ?]  :where [?e ? ?n] [(=?"Alice")]])

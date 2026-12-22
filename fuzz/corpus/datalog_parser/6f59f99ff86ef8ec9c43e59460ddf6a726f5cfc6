@@ -1,0 +1,3 @@
+(query [:find:where[?e n?-ie ?n] (,ot(q)):?0:where (or(LL ssss[ [?]])
+[?e :db/valid-at ?n] (n[: [?e ?]])
+[?e wna?e :u])])

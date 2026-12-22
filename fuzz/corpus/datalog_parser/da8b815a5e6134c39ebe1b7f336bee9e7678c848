@@ -1,0 +1,1 @@
+(query[:where [e: ?ne][?e n ?l] (not(pLp)[(a ?)])])

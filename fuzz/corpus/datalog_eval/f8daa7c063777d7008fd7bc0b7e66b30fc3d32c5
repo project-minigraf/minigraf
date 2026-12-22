@@ -1,0 +1,1 @@
+(query [:find ?:where [?:color ?] (not-join[?_z_fb9eA] [: ?:e])])

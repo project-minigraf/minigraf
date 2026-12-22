@@ -1,0 +1,1 @@
+(query[:where(not-join[] (q= ) (nd )(s)[(vh ?y)?y](sc)[(+:h ?)] (snn)[(+)?u])])

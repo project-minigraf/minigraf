@@ -1,0 +1,3 @@
+(query[:?1:where(or[?1 a ee]) [q -e q](or
+[?e e ee]) [q -e q](or[?e na e]) [q -e q](or
+[? no ee])[q -e q](noi:r[?e e])])

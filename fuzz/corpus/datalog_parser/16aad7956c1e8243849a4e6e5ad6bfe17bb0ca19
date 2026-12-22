@@ -1,1 +1,0 @@
-(query[::where(not(q= =) (nts=) (ul:eny) (l [ ([])])[e on e])])

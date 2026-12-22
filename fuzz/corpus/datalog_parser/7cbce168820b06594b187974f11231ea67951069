@@ -1,0 +1,1 @@
+(query[::where(or(L: B)[?e a e])(t()e)])

@@ -1,0 +1,1 @@
+(query  [:where(or(js)):?1:where [(=2:)?] (or(L)):where (or(Lo))])

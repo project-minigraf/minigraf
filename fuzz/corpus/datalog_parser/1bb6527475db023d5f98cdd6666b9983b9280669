@@ -1,1 +1,0 @@
-(query  [:where (or(Lh ?eV_jss))::where (or(?h ?eojvs3)) (or(nns))])

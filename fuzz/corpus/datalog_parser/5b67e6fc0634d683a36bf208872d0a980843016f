@@ -1,1 +1,0 @@
-(query[:where [(=3:)?y][(=3:)?y][(=:db/valid-3:)?y][(=:Tvalid3:)?y][(=3:)?tey]  ])

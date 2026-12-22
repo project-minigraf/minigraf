@@ -1,0 +1,1 @@
+(query [:fnf :where [?e ?nae ?n] [(< ?n "A?ice") ?n]  :where [?e vhe ?n] [(< ?n "ce")]])

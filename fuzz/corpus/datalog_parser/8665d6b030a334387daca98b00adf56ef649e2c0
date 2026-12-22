@@ -1,1 +1,0 @@
-(query[:1:where [q e n](or(L[?])(not(q)) [e wlpe e])])

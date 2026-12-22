@@ -1,0 +1,1 @@
+(query [::where [:as,e ?n][:: ?n][:a?e :nam ?][(= ?n "")]])

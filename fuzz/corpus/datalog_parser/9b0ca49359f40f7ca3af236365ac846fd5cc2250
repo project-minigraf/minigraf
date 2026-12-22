@@ -1,0 +1,2 @@
+(query [:where [?o m ?] [?e : ?n](not
+[?e ae ?n])])

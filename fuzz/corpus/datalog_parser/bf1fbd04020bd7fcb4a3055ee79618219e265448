@@ -1,0 +1,1 @@
+(query[:where (not-join[] (???0?5)[(h ?y)])])

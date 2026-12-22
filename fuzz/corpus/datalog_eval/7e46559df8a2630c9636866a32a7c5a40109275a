@@ -1,0 +1,2 @@
+(query[:?h?  :where [?e ?name ?n] [(= ?n" Alice")] :w :where [?e ?name ?n?c] (or(q:w=fr?_ [in0Fht?])
+ )])

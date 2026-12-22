@@ -1,0 +1,1 @@
+(query [ :where   [?e ?GeGGGG ?n] [ (+?n "Alice") ?n]  :where [?e aGGG ?n]   [ (+?n "Alice") ?n]  :where [?e ?  ?n] [ (+?"lice")]])

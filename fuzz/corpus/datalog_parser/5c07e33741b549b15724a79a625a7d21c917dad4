@@ -1,1 +1,0 @@
-(query [:1?:where [e g q] (or(u=yy)(e= y) (u=yy) (ul=y) [eL au])(-(q)j)])

@@ -1,0 +1,1 @@
+(query [:where [e m ?](not(u=y) (ze=e) (tr::)[q::])])

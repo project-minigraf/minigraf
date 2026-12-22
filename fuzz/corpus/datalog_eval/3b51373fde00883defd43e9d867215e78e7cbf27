@@ -1,0 +1,2 @@
+(query [:where [?eA m ?] (not(XnX-t)(t)(l::::::)
+)])

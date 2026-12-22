@@ -1,0 +1,1 @@
+(query[:with ?e:where [?e e ?] (no):find ?ei ?3d ?nf ?])

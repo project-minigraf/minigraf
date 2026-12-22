@@ -1,0 +1,1 @@
+(query[:where (or(LLs))[(*4-3)?R]:where (or(L s))[(*4-7)??R]:e:e])

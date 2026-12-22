@@ -1,2 +1,0 @@
-(rule[(s)
-(not-join[] (r)(r)(l))])

@@ -1,1 +1,0 @@
-(query [:where [e e ?] (not-join[ ?_ ?_?n][ad e:rehu])])

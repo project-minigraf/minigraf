@@ -1,9 +1,0 @@
-(query [:fi:where [?_?e :n?-me ?ne?]  [?e -me ?n] (not(q)[?e we ?n] (ry :
-[: [?em:anan]])
-[?e wname ?n] (nret= y [: [?e ?]])
-[?e wnme e])(not(q?ent= sss
-[: [?e aran/]])
-[?e wname ?n] (no:
-[: ])
-[?e wname ?n] 
-[?e wnam twu])])

@@ -1,0 +1,2 @@
+(query[:where(or-join[](LLdn)
+[?s__ :d tjue]) [(=0:)?q]   (or(LWWWOW[]))])

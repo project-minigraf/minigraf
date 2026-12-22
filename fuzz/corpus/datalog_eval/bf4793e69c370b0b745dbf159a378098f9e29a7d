@@ -1,0 +1,1 @@
+(query [:where [?e EEqfnl ?oc] (or-join [?ooooooooo ?n001016:07] [?e i])])

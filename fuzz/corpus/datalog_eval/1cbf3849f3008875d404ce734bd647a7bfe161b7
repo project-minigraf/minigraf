@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e :color ?c] (--0$quo--jtIIIn$u?/aAAAAAh$heOOOOOOIIIIIIIIdnI-IhIfalseindOOOOOOI+I$quh$2h-Xn$uh:SM$h$IIIInIIi:namOOOOOOIIIIIIIIn$h$7hhe)])

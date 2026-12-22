@@ -1,0 +1,1 @@
+(query[: :where [?e n ?n] (not[(a :)?e][(a:)?e](Y)[(a:_g)?e](Y))])

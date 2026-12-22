@@ -1,3 +1,0 @@
-(query [:where [rnot:nt ?] 	[?x a ?] (se)[?x :qt ?] (?ye[[<
-]])[xl :-tt ?] (ss[[?x 
-]])[?x sst ?a]])

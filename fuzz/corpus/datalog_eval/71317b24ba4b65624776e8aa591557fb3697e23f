@@ -1,0 +1,1 @@
+(query [:n :w :where [?e ?nam3e ?p]  :e :where [? ?name ?n]  :where [?e ?name ?n] [(= ?n "Alice")] :w :where [?eZ ?name ??a?n ] : ])
