@@ -1,0 +1,1 @@
+(query [:with   ?e ?:where [?	 :Ne ?n](transact[ ]):with ?e ? ?   ?:find (count ?e):where [?e:fae ?n]])

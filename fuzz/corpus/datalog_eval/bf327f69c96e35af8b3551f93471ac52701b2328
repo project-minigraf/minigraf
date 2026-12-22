@@ -1,0 +1,1 @@
+(query [ :where[:eO:or ?c](or[_:we[]])])

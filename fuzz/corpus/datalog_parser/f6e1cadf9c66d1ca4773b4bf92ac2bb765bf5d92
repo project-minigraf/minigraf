@@ -1,0 +1,2 @@
+(query [:where [?	me ?n](not-join[?jjj ? ](n )[? 2db?])
+])

@@ -1,0 +1,1 @@
+(query [:where( e:e):where(RO ?y:e)[(fx:?) ?n][(fx ?y) ?](AO ?y:e)[(fx:y) ?n][(fx ?y) ?n](AAO ?y:e)[(x:?y) ?n][(fx ?y) ?n] ])

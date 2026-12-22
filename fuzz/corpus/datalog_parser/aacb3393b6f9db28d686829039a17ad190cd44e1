@@ -1,1 +1,0 @@
-(update [:max-work $work :max-writes $writes :valid-from $from :valid-to $to :valid-at $at :query-memory-limit $ounds :where [ ?v] :assert [[$e $a ?v]]])

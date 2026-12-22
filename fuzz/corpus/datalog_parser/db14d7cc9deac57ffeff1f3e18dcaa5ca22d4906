@@ -1,2 +1,0 @@
-(query [:with  ? ?:where(not-join[?e][?e:db/tx-id ( [:rue])])
-(ount e)]),,

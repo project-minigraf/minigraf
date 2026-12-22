@@ -1,0 +1,1 @@
+(query [:find ?e:any-valid-time:where [?e :Nme ?n] (not[?e:db/valid-from sccc?ccA01e])])

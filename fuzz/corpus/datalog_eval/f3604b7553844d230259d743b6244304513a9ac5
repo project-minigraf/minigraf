@@ -1,1 +1,0 @@
-(query[:where [(=:ru"")?e ][( =:ru"")?n ][(=:nu:ave)]])

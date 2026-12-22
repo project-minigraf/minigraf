@@ -1,1 +1,0 @@
-(query [:find  ?e :where[?eW:Ne ?n] (no[?n]):where  [?e Name ?nvvvvv] (not [?e aaa ?_][?e afsa eeeue]):where  [?e :Name ?n] (not [?e ia anaa?_][?e aaa eeerue]):where  [?e :Name ?nvvvvv] (not [?e :bne ?_][?e aaa eygeeerueue])])

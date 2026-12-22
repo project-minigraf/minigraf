@@ -1,0 +1,1 @@
+(query [:where(-rq)(-q)])

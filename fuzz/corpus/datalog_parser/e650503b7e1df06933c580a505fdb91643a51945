@@ -1,0 +1,1 @@
+(query [:where [?e :Na ?n] (not [c:d"][aee"][:e:db/valid-at"eKe"][:2 :db/valid-at"ee"][:e :db/valid-at"bnaOOee"][:e/2 :db/valid-at"]ide"])])

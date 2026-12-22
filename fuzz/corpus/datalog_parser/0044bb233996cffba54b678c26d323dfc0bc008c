@@ -1,0 +1,1 @@
+(query [:where[e 6e](e ?y)(n/T)[(float? ?y)]])

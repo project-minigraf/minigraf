@@ -1,1 +1,0 @@
-(update [:max-work $w :max-derived-facts $fs :max-iterations $rounds :where [$e :a ?v] :assert [[$e $a ?v]]])

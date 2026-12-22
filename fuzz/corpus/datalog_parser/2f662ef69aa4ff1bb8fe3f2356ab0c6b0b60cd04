@@ -1,0 +1,3 @@
+(query [:with ?e  ?:where [?	 :Name ?n](not-join[?e][?:dbid (q)])
+ (cou ?e) :where [?	 :Name ?n](not-join[?e][?:e/dbnalid (query [:e])])
+:find (count ?e) :where [?e:n ?n],,])

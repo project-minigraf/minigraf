@@ -1,2 +1,0 @@
-(query [:find ?c:where [?e :cor ?k] (no{=2=v}[?e :?active] i):as-of/]
-)

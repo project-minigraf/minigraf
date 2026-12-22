@@ -1,0 +1,1 @@
+(query [, :where (not-join [?_7E4] [(>=?"e")?s] [?e ?:agen0il])])

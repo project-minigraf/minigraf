@@ -1,0 +1,2 @@
+(query [:where [?	 :Name ?n](not-join[][?e:db/ (query [:2ue])])
+:find (count ?e) ?e ?:where [?	 :Nme ?n](not-join[][?e:id (qu [:ue])]) (count ?e) ])

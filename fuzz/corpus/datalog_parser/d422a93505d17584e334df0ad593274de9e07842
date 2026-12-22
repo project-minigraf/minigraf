@@ -1,0 +1,3 @@
+(query [:with  ?e ?:where [?	 :Name ?n](not(n:T)[(fxfx 35) ] (n:T)[(fh 35)  ?n]  (n:T?eT)[(fx ?n)  ] (n:T)[(fx 53)   ])
+:find (count ?e) :where [?e:nae ?n],,])
+,,

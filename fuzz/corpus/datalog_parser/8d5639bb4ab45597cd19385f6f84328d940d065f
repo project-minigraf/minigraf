@@ -1,0 +1,2 @@
+(query [:where [z :m o](not-join[][f:a()])
+])

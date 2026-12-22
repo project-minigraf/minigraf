@@ -1,0 +1,2 @@
+(query[:where(rule[]) [?_e _ ?n] [(= ?n "cd")]])
+

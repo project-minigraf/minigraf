@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e 4n ] (ne ?y:T)[(fx ?y) ] (ne ?y)[(fx ?y)  ?n] (Ie O)[(fx ?y)  ?n] (nd:T)[(fx ?y) ] (ne ?y:T)[(fx ?y)  ?n] (nd qq:db/volid-fromw)[(fx ?y)  ?n] (nd tOhd:T)[(fx ?y) ] (ne ?y:T)[(fx ?y)  ?n] (nd tOqhewIe AA3O)[(fx ?y)  ?n] (Ie O)[(fx ?y)  ?n] (nd:T)[(fx ?y) ] (e ?q X)])

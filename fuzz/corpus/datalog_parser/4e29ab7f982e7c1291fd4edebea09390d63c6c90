@@ -1,0 +1,1 @@
+(update [:max-work $work :max-writes $wri :where [$e :a m ] :assert [[te ma false?]]])

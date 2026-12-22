@@ -1,1 +1,0 @@
-(query [:where[TT?e:?lc oork][TTTTDT:db/valid-to:f][TTTT:db/valid-to:grc][4col 2](h [:u])])

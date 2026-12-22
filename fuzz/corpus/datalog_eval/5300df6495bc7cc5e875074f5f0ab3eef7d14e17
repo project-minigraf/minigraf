@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e FF?FFFF ?c] (not-join [?e] [ooTTTTTTTT? :ec?ol orC][TTTTTTTTTTTTTTTTTTTTTT?e :c?ol orc][:__magicTTT? :ec ?chc][:__magicTTA? :ec?ol orc][:__magicTTT? :ec?ol orC][Tereie])])

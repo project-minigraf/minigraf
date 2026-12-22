@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e FF ?c] (not-jnin [00=0e000000p8000=0===00e000e=1=03e=0 0u0e])])

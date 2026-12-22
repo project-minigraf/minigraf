@@ -1,0 +1,1 @@
+(query [:find ?e?e :where[?ej:n _][?e?e Wa aa] (not [?e :banzzzz ?e?e]):where(not [?e ad ?e?e]):where [?e:aaaaae e_] (t [e])])

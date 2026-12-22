@@ -1,0 +1,3 @@
+(query [:find(count ?e) (count ?e) ?n;[:r)
+:find (count ?e)
+(count ?e) :where [?e:nae ?n]])

@@ -1,1 +1,0 @@
-(query [:where(or-join[ ?_ ???g][a+0])])

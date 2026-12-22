@@ -1,0 +1,1 @@
+(query[:where[?e:m ?] (or [? e r])(n:w)])

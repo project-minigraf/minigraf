@@ -1,0 +1,4 @@
+(query [:find ?e:where (ot(EE[e ])
+) [?e :e ?n] (鑉n)(鑉not
+) [?e :e ?] (鑉ot
+) [?e :e ?n] (鑉not)0[??e  ?y]])

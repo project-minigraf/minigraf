@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?nmjFqfn ?]  [?e ?lnu-FFnied ?rrrrrrc] [?e ?lyfn? g]  [?e:db/tx-id ?rrrrrrc]  [90968e ?n] [(>=?n "e")]])

@@ -1,0 +1,2 @@
+(query [:with ?   ?:where(not-join[?e][?:e/d ([:e])] () ) re [?]n,])
+,,

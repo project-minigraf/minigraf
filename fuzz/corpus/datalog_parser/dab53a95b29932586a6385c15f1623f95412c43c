@@ -1,1 +1,0 @@
-(query [:find ?e0:where[?e0:nan ?](not(qT)[(fx ?y)  ?n] (TT)[(fx ?y)  ?n] ( trS+15>T)[(fx ?y)?]n4(> ?) ) [x]6?])

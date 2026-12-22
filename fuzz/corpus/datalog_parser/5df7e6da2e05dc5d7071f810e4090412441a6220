@@ -1,0 +1,1 @@
+(query [:where[?1 a n][?:- _][$9:db/valid-to ?n]])

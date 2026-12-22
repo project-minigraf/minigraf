@@ -1,0 +1,1 @@
+(query [:where(p ?e 7)(A:_)(E:n,0)(A5:w)])

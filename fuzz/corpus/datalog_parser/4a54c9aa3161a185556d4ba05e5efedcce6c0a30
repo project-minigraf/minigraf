@@ -1,1 +1,0 @@
-(query[:where[?e 3_][?E 1tn](not [?:db/tx-id ?e])])

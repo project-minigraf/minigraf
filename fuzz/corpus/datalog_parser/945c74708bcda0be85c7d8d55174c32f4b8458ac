@@ -1,0 +1,1 @@
+(update [:max-work $wo:max-writes $rou:where [$e :aP ?v]:assert [[$e ?_ false]]])

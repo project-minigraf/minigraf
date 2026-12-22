@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e ame ?n] (not [c?ee/0 :db/valid-at"i"][:e:db/valid-at""][:e/:m ?_])])

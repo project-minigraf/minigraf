@@ -1,0 +1,1 @@
+(query [:where  (i)[(in?fxx ?y)  ] (n0)[(in?fxx ?)] [(in?fxx )8]])

@@ -1,2 +1,0 @@
-(query[ :where[(not-in?:a:o)](lean?e [?ehO:ohere[?]])
-])

@@ -1,0 +1,1 @@
+(query [:where [? aie ?n] (n[?]):where  [?e :eN ?n] :where [?e :e ?vv] (not[$e:db/valid-to ?_][ 8ia e])])

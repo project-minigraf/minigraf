@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e 0n ] (ne ?y -?q:T)[(ref? ?y) ] (qlm0e <)])

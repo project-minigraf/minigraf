@@ -1,0 +1,1 @@
+(query [:where (A :?ω)(A:?)(E:1)(AA :w 0)])

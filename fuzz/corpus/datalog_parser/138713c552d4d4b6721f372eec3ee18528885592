@@ -1,1 +1,0 @@
-(query[:where[? ? n] (or (and(qAA)(d)) )[0xa y]])

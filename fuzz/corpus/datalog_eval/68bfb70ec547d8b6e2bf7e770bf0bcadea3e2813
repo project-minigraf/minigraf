@@ -1,0 +1,1 @@
+(query [, :where [?e ?6666FnFnne ?n]  (not-join [?_ct?6000000157 ?n] [(>=?n "`===e")?l] [?e ? nil])])

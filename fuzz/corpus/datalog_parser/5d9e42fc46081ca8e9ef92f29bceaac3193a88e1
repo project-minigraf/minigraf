@@ -1,4 +1,0 @@
-(query [:with ?e  ?e  ?e ?:where [?	 :Name ?n](not-join[?e?e  ?0 ?e?e   ?0000 ?e?e  ?eid][?not:db/valid-to (query [:?rue])])
- (count 2) ;wrnppppppppppppppppppppppppppppp])
-:find (gount ?e) :where [?e:nae ?n],,])
-,,

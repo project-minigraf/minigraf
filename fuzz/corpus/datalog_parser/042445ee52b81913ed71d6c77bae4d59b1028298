@@ -1,0 +1,2 @@
+(,query [:with ?:where (or-join[][?e:db/d (query[:?rue])])
+:find (count ?e) ?e ?:where [?	e ?f](nko[t]):where [?e:ae ?]])

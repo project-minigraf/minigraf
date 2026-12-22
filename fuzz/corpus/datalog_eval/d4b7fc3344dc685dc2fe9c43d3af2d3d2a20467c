@@ -1,0 +1,1 @@
+(query [:find ?e :where(or-join[][e2TT?e :c?ol c][alice:dbt ?c]  [?e vete l?ol?e_e]):where [?e :lor trw] (query:namot[:act?:actee]retpact)])

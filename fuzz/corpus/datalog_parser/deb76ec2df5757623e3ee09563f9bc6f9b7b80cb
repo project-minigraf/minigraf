@@ -1,0 +1,7 @@
+(query [:with ?e  ?e ?:where [?	 ?_Xme ?n](not-join[][?e:db/valid (query [:?rue])])
+:find (count  ?e) ;whe?erue]))])
+:find (count ?e) ;wryount ?e) ;werue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][?e:db/nalie (query [:?rue])])
+:find (count ?e) ;wry [nt n:wh4451b ?_6];wry [:wi[:?e@rue])])
+:find (count ?e) :where [?e:nae ?n],,])
+,,

@@ -1,0 +1,1 @@
+(query[ :where [:e :o ?c] (not-join[][?e ?0:e] [?e ?ccd:Fui])])

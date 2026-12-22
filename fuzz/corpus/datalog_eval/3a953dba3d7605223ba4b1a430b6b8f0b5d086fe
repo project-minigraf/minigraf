@@ -1,0 +1,2 @@
+(query [:find ? :where [?e a(inn "")](qr[:fhn(ne nil[?]nil[])])
+])

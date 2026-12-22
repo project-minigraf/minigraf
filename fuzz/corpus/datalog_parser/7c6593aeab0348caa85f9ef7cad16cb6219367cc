@@ -1,0 +1,1 @@
+(query [:where (E58:?)(s:n5n0)(not(qry [e[?]]))(orr(que))(or(q :Fze)(not(qry [e[?]]))(oe[e]))(oe 0)])

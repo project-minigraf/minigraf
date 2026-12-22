@@ -1,2 +1,0 @@
-(query [:where(or(or(not(EEE) [?e:db/valid-from scc]
-) [?e :e ?n] ) )])

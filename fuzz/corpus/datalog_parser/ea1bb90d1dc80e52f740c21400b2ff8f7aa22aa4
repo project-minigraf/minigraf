@@ -1,0 +1,1 @@
+(query [:find  ?e :where [?e :name ?q] (nr[?e HHeee]):where  [$e ?La n?vvvv ] [$e ?Nme ?nvvgvvv ] [$e ?Name ?gvvv ](not [?j :c cccc?erue]):where  [$e ae ?nvv](not [?j :? -][$0?a ?_][$u:db/valid-to ?_][ 0aaaee:ban])])

@@ -1,0 +1,2 @@
+(query [:where [?	 :Name ?n](not-join[](q-==ry [:wra])[?e:id (qu)])
+:where [?e:A ?n]])

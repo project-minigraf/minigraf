@@ -1,0 +1,2 @@
+(query [:with   ?e ?:where [?	 :me ?n](or-join[][?e:d ?_][?e nil ?_][? 6(i[:?erue])])
+:find (count ?e) :where [?e:nae ?n]])

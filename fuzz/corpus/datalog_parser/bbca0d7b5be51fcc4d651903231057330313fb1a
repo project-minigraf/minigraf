@@ -1,3 +1,0 @@
-(query [:where [?	 ame ?n](not-join[?e][(fx ?e)])
-:find (co ?e) :where [?e:e ?n],,])
-,,

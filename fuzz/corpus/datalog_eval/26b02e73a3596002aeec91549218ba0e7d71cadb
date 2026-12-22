@@ -1,0 +1,1 @@
+(query [ :where [?mm :c?ol o][:__T :ol orc][:__:c?ol oc][:T :col orc][:__T :olunufn ?_] (not-join [? ?lu]  [?e ?nn ?c] )])

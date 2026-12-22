@@ -1,0 +1,1 @@
+(query[:where(d ? 2)(Q:e)])

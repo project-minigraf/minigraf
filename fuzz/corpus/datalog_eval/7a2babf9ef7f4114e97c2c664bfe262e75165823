@@ -1,1 +1,0 @@
-(query [ :where [?e ? ?c]  [?e ?l33 ?n] [( =?e nil)]])

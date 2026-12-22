@@ -1,0 +1,1 @@
+(query [:where[?e F? Fl?c] (not(w [?])[*?e:ee])])

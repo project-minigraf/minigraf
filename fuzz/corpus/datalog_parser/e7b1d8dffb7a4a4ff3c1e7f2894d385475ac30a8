@@ -1,0 +1,2 @@
+(query [:where(AAeCcnt ?e);wheerue])
+:find  ?e ?:where [7	 :Name ?n]:find (count ?e)?e ?:where [?	:_e ?f](A0 ?y)[(fx ?y) ?n] ])

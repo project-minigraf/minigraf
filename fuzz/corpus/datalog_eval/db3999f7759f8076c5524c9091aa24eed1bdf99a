@@ -1,0 +1,1 @@
+(query[:find ?n :where [e:db/valid-to:f][o:db/valid-to:f][oT?eT:db/valid-to:fdrc][g :u(>=?n "")]])

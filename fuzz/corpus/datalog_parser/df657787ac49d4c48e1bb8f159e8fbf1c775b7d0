@@ -1,0 +1,1 @@
+(query [:with ?e:where(or-join[][:db/:me ?](or-join[][])ir[d (se[:?r])])])

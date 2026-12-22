@@ -1,0 +1,1 @@
+(query [:where (or-join [ ?u  ?14  ? ?eid ?c_HK_][?e:db/valid-from rue])])

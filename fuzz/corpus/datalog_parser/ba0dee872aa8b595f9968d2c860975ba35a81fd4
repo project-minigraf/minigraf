@@ -1,1 +1,0 @@
-(update [:max-work $worites :valid-from $from  :valid-at $at :query-memory-limit $mem :max-derived-facts :here [$e :a ?v] :art [[$e $a ?v]]])

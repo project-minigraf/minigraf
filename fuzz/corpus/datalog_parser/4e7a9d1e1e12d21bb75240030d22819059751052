@@ -1,0 +1,1 @@
+(query [:where[(*#{} 2)?_]:where[(*#{"?jjqA2"0} 2)?i]:where [?_:nae ?n],,[(/#{} 2)?_]])

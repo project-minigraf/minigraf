@@ -1,0 +1,2 @@
+(query [:with ?c:where [?e olor ?c] (not[?e r ?c] (i?e ?n,-))]
+)

@@ -1,0 +1,1 @@
+(query [:where[?:Nam ?n] (not [?:b?$u]) [?e :Na$n] (n)])

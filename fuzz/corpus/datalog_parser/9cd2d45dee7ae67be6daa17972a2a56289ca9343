@@ -1,0 +1,1 @@
+(query [:where [?:e ?n](not-join[?ejnet ?TTTT ?yTTTTTT ?rTTT ?trSTT e ][?jje]),,]),,

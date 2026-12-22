@@ -1,2 +1,0 @@
-(query [:with ?? :where  [?	 e n](not-join[]
-[jjjjjj / ?nw] (or)) [eee ]?n])

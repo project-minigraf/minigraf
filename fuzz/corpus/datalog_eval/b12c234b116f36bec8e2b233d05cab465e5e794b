@@ -1,0 +1,1 @@
+(query [ :where [?mm?ec q? nf?]  [?m lyzcolor ?c] (not  [?e t ?g]  [:e1:db/tx-id ?c]  [?e EE?_EFEEqf-ign?e e])])

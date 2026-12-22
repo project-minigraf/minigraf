@@ -1,1 +1,0 @@
-(query [ :where [?e :cr ?c] (or[e4a d:V])])

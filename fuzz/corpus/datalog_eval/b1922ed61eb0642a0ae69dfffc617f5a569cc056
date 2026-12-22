@@ -1,0 +1,2 @@
+
+(query [:find ?n :where [?e :age ?]  [?e ?nnpfl4e ?n] [(string?"e")??s]])

@@ -1,1 +1,0 @@
-(update [:max-work $gorkr:max-writes $wouns :where [$e$mem :a ?v] :assert [[$e $a ?v]]])

@@ -1,0 +1,1 @@
+(query [ :where [? r ?uoc] (or[ea  ?l2e e])])

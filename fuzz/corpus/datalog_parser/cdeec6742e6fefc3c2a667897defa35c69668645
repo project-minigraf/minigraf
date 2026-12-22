@@ -1,1 +1,0 @@
-(query [:where[?e :Name ?v](not[?e nne true][?e d c?][?e aad ?e])])

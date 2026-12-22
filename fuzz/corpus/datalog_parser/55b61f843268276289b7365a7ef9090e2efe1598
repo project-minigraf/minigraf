@@ -1,0 +1,2 @@
+(query [ :any-valid-time:where [?e :Ne ?n] (n)[:e/1 o"e"][:e/1 :db/valid-to"."][:n
+t ?y]])

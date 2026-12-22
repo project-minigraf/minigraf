@@ -1,0 +1,2 @@
+(query [:where [?e a cccc][? aa _][?e aa ?][?a aaa ?][?:bv ?_][?e0:db/valid-to"e"][:e
+t ?y]])

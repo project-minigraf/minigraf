@@ -1,0 +1,1 @@
+(query [:find  ? :where [?e N ?n] (not [?e :aa ?nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn][Ce ?_a_AAt e])])

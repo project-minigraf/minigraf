@@ -1,0 +1,1 @@
+(query [:find ?ed ?e :where [?e :lor ?trw] (not-join [?e] [Catie?:activeta therbo?e] [Cactif?:activeta trwher?__e]):where [?e :lo ??e]  (not-join [?e] [:ieC:activeta trbol?]):where [?e :lor ?e] [d?:iveva trw] (not-join [?e] [:actie?:activeta trwherbool?e_e])])

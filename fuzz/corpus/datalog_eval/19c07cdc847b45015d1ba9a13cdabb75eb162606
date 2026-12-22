@@ -1,1 +1,0 @@
-(query [:find ?e :where [? ?lynnueF ?c]  [?e ?lynn?EFF ?C] (not-join [?e] [?e Dactivar ?hec])])

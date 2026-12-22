@@ -1,0 +1,1 @@
+(query [:where [?e:Nae ?n] (not [?e :n ?_][?e a ?_][e aaa ?_][Ce ac ?_][Ce a e][Ce e ?_][?e aaa ?_][e a ?e])])

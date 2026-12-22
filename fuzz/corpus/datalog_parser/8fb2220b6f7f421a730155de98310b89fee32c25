@@ -1,0 +1,6 @@
+(query [:with ? ?:where [?:me ?n](te); ue]
+:find (falsecount ?e) ;w])
+:find (falsecount ?e) ;we])])
+:find (falsecount ?e) ;ou
+:find (falsecount ?) ;ue) ;
+ []])

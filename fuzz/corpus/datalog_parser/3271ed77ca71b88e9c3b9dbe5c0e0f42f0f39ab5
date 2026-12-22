@@ -1,0 +1,1 @@
+(query [:with ?e0:where [phe:name ?_] (or(qv)[(integer? ?y)?n] (cV)[(integer? ?y)  ?n] (nT)[(integer? ?y)  ?n] (IA)[(integer? ?y)  ?n] (nd n) ) ])

@@ -1,0 +1,1 @@
+(query [:find ?e  ?e:where [?e :Nae ?n] (not [?e :aq-to"]ie"][:e/2 :t""][:e/2 :db/valid-to"!"][:e/2 :db/valid-to"bb..bbfbbee"][:e/1 :d/v e])])

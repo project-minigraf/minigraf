@@ -1,0 +1,1 @@
+(query [:where (or (or(q809:?)(or(q :f)(not(qry [[]]))(o[])))(qr(o[e])))])

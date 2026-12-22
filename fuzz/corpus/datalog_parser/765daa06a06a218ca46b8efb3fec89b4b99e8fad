@@ -1,0 +1,9 @@
+(query [:with ?e  ?
+:find  ?e ?:where [?	 :Name ?n](trsact[][?e:db/valid (query [:?rue])])
+:find (count ?e) ;wr])
+:find (count ?e) ;ay[[:?rue])])
+:find (count ?e) ;wry [:w])])
+:find (count ?e)(count ?e) ;wr
+:find (count ?e) ;wjewwe])])
+:find (count ?e) ;where erue])])
+:find (count ?e) :where [?e:nae ?n]])
