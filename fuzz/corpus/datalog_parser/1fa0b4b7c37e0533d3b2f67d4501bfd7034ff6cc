@@ -1,1 +1,0 @@
-(query [:find ?e  ?e :where [?e m:ae] (not [?e :b ue]):where   [e:?Name ?] (not [?e n ccc][?e:db/valid-from ?_][Ce aaaactee eecee])])

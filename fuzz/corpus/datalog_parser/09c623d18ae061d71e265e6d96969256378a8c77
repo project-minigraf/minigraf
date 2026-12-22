@@ -1,0 +1,1 @@
+(query [:find ??1:where(or(pp ?_>)(qua[p(e,)]??) ) (or(pA ?_?y) ) [6t y]])

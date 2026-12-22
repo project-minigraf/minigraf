@@ -1,0 +1,1 @@
+(update [:max-work $1 :max-derived-facts $r:where [v] :assert])

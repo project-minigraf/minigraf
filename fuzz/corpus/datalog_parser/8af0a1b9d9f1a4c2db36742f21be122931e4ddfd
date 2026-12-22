@@ -1,3 +1,0 @@
-(rule [(par) [?z :e ?n] (not(qtE)
-) (not(q)
-)(not(q) ) [x ?_t y]])

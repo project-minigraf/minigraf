@@ -1,1 +1,0 @@
-(query [ :where [?Cmmmufn ?ynEEEEEEzcolor ?c] (not-join [?lysnuqqq?e ?ftx-id ?k]  [?e n ?g]  [?essssss:db/tx-id ?c]  [?e ?lEd e])])

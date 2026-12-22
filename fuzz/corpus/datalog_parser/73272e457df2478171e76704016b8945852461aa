@@ -1,2 +1,0 @@
-(query[:with  ?u
-:find (row-number ?e) :w])

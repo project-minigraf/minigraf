@@ -1,0 +1,2 @@
+(query [:find ?e :where [?e :ne "u\re$"][?e a cc][?e a ?_][?e aa _][?0 :db/valid-to"]["][:e/e
+t? y]])

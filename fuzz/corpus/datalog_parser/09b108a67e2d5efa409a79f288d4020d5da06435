@@ -1,1 +1,0 @@
-(query [:where [?e :nm ?999999_][?:a ?][?:db/valid-from ?999999_][?:n ?_][?:diddt ?y]])

@@ -1,0 +1,1 @@
+(query [:with ?e :find (count ?e):where [?e:ne ?]])

@@ -1,0 +1,1 @@
+(query [:where[(*#{0} 2)?_]:where[(*#{"sVA2"0} 2)?_]:where[(*#{"EquA5"0} 2)?_]:where[(*#{"EquA"0} 2)?_]])

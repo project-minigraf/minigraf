@@ -1,1 +1,0 @@
-(query [:find ?n :where [?e ?ynnufn ?c]  [?e ?_y"Bob"]  [?Ne ? ?n] [(>=8 "e")?1]])

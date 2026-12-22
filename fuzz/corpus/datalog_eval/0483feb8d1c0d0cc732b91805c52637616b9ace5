@@ -1,2 +1,0 @@
-(query [ :where [?ehO:r ?c] (or[?e?e?_  _fn ?a]  [?e:db/tx-id ?c]  [?e nre[?e()]])
-])

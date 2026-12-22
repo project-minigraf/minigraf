@@ -1,0 +1,1 @@
+(query [, :where [? ?F1Fnjne ?n] (not-join [?_cn] [(>=?n "`=e")?] [?e ?nlfn0 nil])])

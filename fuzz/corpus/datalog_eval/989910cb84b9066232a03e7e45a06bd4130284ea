@@ -1,0 +1,2 @@
+(query [ :where(e qq?e:w?e quamop [ :where [?e lo](no?J [=])])(not-join [?e] [?ere [?e :colc] (not-[?e atuh])])
+ [?e :co ?c] (not-join [?e] [?e ?ccid:Fatue])])

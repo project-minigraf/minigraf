@@ -1,0 +1,2 @@
+(query [:with ? :where [?	ame ?n](not-join[?e ?d ?e ][p0?ejj ed ?e]
+):find (noLA_ ?e) :where [?e:nae ?d],,]),

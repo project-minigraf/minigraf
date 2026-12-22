@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e 2?e?n ]  [?e 2?e?n ] (ne ?y:nmte/)[(f1 ?y) ?nn] (Ie AAAI)[(+0 ?y)  ?] (l tAA)[(fx ?y)  ?] (Ie A)[(/0 ?y)  ?] (d tAA)[(fx ?y)  ?] (Ie AAAI)[(/1 ?y)  ?n](Ie AI)[(/0 ?y)  ?] (d AtAAw)[(/0 ?y)  ?] (d tAA)[(fx ?y)   ?] (Ie AAAI)[(/0 ?y)  ?] (d tAA)[(fx ?y)  ?n](---ee AAAI)[(/2 ?y)  ?](Ie AAAI)[(/0 ?y)  ?n] (nd X)])

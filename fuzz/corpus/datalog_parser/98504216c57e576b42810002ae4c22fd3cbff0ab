@@ -1,1 +1,0 @@
-(query [:find ?ee :where [0? "Afcee"][:ul ?e "A"][:eu a a] (not [?eul:db/tx-id ?e?e]):where [?e C ?d]])

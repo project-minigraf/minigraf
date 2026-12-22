@@ -1,0 +1,1 @@
+(query [:where(O ?y:e)[(X 5) ?n][(fx ?y)?] ])

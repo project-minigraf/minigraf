@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e  ?:e]:where [?e :e ??n] (n ?y)[(fx ?y)  ?n] (nd:T)[(fx 34)  ] (n:T)[(x 36)  ?n]  (n5 ?y)[(fx ?y) ] (m:nT)[(fx ?y)  ?n]])

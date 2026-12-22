@@ -1,1 +1,0 @@
-(query [:where [?X a n?] [? Name vvv] (not [?e :ne tccc][:e:db/valid-to"u"][? d e])])

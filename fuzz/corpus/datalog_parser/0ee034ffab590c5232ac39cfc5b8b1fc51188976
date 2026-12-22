@@ -1,1 +1,0 @@
-(query [:with ?e:where(n[]):find(count ?e) :where[?e:nae ?n]])

@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e FF ?c] (nin [00?]  [0=0===0=1=03e=0 0u0e])])

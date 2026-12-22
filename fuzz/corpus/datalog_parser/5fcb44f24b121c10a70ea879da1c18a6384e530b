@@ -1,0 +1,2 @@
+(query [:find ?e :where [?e :me ?n](not [?e ?_i-Y(query [:?ee])])
+:find  ?:where [?	e ?n](not-join[][?e:db/val(qu [:?ere])]) [?e:nae ?n]])

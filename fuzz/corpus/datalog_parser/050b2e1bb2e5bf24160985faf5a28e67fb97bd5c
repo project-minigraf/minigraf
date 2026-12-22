@@ -1,0 +1,2 @@
+(query [:where [?	e ?n](not-join[?,?_A7jjj ?n] (ofren0)(A8Aw(E440) )[? :db/tx-id ?e ])])
+,,

@@ -1,0 +1,1 @@
+(query [:find ?n ?e ??ns?qun ?Ac:distinct :where [?e ?nm2EVu ?EEfnc]  [?_llllllllllllllllllllllllllllllllll?_lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll?e ??ns?qun ?a]  [?e/ ??nsnsu8fun ?Ac]  [?0 ?l4e ?n] [(,=?n "e")?]])

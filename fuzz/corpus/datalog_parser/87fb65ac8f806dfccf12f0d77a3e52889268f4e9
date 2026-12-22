@@ -1,0 +1,1 @@
+(query [:where(qO ?y)[(keyword? ?y)  ?n] ])

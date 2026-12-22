@@ -1,1 +1,0 @@
-(query [:where [?	:e ?n](not-join[?e][?:/(qu)])[t:nae ?n]])

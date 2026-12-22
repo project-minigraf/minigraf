@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?nmjFqeF4444EEEEEEqfn ?c]  [?_?e :_ufnEqfn ?c]  [?_?e :?lyn2EEEEEEqfn ?c]  [?_?e :_uf4444444444444EEEEEqfn ?c]  [?_?e :_mga_ ?c]  [?e ?-----20626e ?n] [(>=?n "e")]])

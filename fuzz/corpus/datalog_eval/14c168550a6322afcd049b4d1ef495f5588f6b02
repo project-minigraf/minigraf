@@ -1,0 +1,2 @@
+(query [:find ?n :where [?h ?nm ?c]:find,?n:where [?e ? ?n] [(>=:?e(ynurq  "[:w(]e"))]]
+)

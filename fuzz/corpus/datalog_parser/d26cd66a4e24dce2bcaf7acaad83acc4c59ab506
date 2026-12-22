@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e aaae ?_][?:d ?_][?e a cc][?:db/tx-count c][?e :aa _] (nlt ?m[e])])

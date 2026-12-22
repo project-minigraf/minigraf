@@ -1,0 +1,1 @@
+(query [:find ?e :where(or-join[][oo:c?ol c][TT?oo:c?ol oc][TTTee l  orc][?e o:w]ret)])

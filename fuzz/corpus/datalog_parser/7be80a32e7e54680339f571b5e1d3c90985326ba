@@ -1,0 +1,1 @@
+(query [:where  [$e e v][$e ?Nne ?vgv ](not [?j :banaa  e]):where  [$e ?Name ?v ](not [$um:db/valid-to ?_])])

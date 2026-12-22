@@ -1,0 +1,1 @@
+(query [ :where [?mmL  ??nnlyfn ?g]  [$-mm ?nlnyfn ?g]  [$e:db/tx-id ?1c] [?e ? ?c] (not-jo  [?e ?fn>])])

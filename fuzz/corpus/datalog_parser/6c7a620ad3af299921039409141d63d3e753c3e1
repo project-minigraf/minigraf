@@ -1,1 +1,0 @@
-(query [:find ?:where[?e z ?] (not[c:db/valid-at"ee"])])

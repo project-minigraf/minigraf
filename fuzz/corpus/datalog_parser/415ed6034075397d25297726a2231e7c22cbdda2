@@ -1,1 +1,0 @@
-(query [:find ?e  ?e :where [?e :Name ?] (nrule ot [eHe])[$e ?Ne ?v?] (nrule ot [eHe])[$e ?Ne ?vg ](not [? :bae tccrue][$0?a ?_][$u:db/valid-to ?h][ 0reee :ban])])

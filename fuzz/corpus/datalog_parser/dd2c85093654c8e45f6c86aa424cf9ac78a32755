@@ -1,1 +1,0 @@
-(update [:max-work $work :max-writes $wri:valid-at facts :max-iterations $rounds :where [$e :a ?v]$at :query-memory-limit $m])

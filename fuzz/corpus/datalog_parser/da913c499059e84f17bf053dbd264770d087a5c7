@@ -1,1 +1,0 @@
-(query[:where[? 3e?n] (n ?y:T)[(float? ?y)?] (n e)])

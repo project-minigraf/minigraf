@@ -1,8 +1,0 @@
-(query [:with ?e  ?e ?:where [?	 :NXme ?n](transactCd ?e 7hewre 330  XXXXX?e) ;whe?er((count ?e);we?eru]e)])
-:find  ?e ?:where [?	 :Name ?n](not-join[](query [:where (A#{}s) 0])[?e:tb/valid (query [:?rue])])
-:find (count ?e) ;t3:w[:weee  ?e?e])])
-:find  ?e ?:where [?	 :Name ?n](not-join[](query [:where (A#{}s) 0])[?e:db/valid (query [:?ruhe?erue])])
-:find  ?e ?:where [?	 :Name ?n](not-join[](query [:where (A#{}s) 0])[?e:db/valid (query [:?rue])])
-:find (count ?e) ;i])
-:find  ?e ?:where [?	 :Name ?n](not-join[](query [:where (A#{}s) 0])[?e:db/valid (que7776)])
-:find (count ?e) :where [?e:nae ?n]])

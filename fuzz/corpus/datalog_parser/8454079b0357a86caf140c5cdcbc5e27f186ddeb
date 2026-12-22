@@ -1,2 +1,0 @@
-(query [:find ?e :where [?e z  ?_][?e:db/valid-to"be"](query [:e[?eey]])
-(n ?y:T)[(fx ?y)](n X)])

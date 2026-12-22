@@ -1,0 +1,1 @@
+(update [:valid-from  $rot:valid-from $e [[$e ]]])

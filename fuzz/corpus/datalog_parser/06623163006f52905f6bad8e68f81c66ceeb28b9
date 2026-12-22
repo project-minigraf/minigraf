@@ -1,0 +1,1 @@
+(query [:where (or [nee:a ?] (or(eD) [	?:db/valid-from ?_] )  ) ])

@@ -1,0 +1,3 @@
+(query [:where [(-:rue"") ?n ](rule[(-r)]false)
+(que[:?lu])[(>
+?n 6)]])

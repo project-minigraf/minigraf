@@ -1,2 +1,0 @@
-(query [ :where [?e zcolor ?] (not-join [?e] [_YYyYY o333q nO?c](q [ (nin [?e y])])
- [?_?e nn ?c]  [?e? ? e])])

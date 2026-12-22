@@ -1,0 +1,4 @@
+(query [ :where (not?yoin [?e] [?ere (not-join?lunr [7e] [?e atuh])])
+ [?e :color ?c] (not-joie  ?[ee [?e :cr ?c] (not4join [?e] [?e atuh])])
+ [?e :color ?c] (not-join [?e] [?epe [?e :color ?c] (not-john [?e] [uh])])
+ [?e :color ?c] (n/t-join [?e] [?e ?ccid:Fatue])])

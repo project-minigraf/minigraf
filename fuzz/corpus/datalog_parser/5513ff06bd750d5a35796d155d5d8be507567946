@@ -1,0 +1,3 @@
+(query [:where(or(nN,?y ?u) (nO,?y ?u)(nO,?y ?u) )])
+
+;

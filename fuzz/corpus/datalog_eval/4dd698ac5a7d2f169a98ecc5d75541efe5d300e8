@@ -1,0 +1,1 @@
+(query [:find ?n:where [?e ?nmjBq ?c]:find ?n :where [?e n ?c]:find ?n :where [?e ?EEn ?c](query [ ]) [?e lul716e ?n] [(n "?ae")]])

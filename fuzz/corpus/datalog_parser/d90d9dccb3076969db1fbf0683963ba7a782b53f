@@ -1,1 +1,0 @@
-(query [:find ?e :where(ACd ?e true)(que ?e true:hw75)(que> true >)])

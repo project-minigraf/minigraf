@@ -1,2 +1,0 @@
-(query [:where [?e z  ?_][?e:db/valid-to"be"][:/
-t ?y]])

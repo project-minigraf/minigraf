@@ -1,2 +1,0 @@
-(query [:where [?or /C](not(qr[?e ])(qqqA)(t)(r)) (not(er))]
-)

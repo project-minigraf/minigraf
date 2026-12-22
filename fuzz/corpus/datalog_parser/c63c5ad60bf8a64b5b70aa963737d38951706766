@@ -1,0 +1,1 @@
+(query [:where [?:nae ?,](not [244561b ?_6](n:Tn:T)[(fx 70)  ] (n:T)):where(eeKh ?y)[?x(fy) ?n] (ld tAA)[(fx ?x)  ?n] (not [?:b ?_?]) ])

@@ -1,1 +1,0 @@
-(update [:max-work $w :max-derived-facts $fx:where [$e :a?v] :assert [[ects ?v]]])

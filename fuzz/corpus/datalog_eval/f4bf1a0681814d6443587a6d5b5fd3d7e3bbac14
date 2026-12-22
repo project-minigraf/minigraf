@@ -1,0 +1,1 @@
+(query [:where  [( any-in? ""1)](quey _, :wre K?)])

@@ -1,3 +1,0 @@
-(query [:find ?n :where [?e ?lu?tx-id :c]  [?e qfn ?g]  [?e ?lynnf?lynnueFFnnnnueFFnnutrueEn ?g]  [?e ?lynnfn ?g]  [$e:dEE?_EF ?g]  [$e:db/tx-innueFFnnnnueFFnnutrueEn ?g]  [?e ?lynnfn ?g]  [$e:dEEn ?g]  [$e:db/tx-id :c]  [?e nnfn ?g]  [$e:db/tx-id :c]  [?e qfn ?g]  [?e ?lnf?lyFFnnutrueEn ?g]  [?e ?lynnfn ?g]  [$e:d ?g]  [?e ?lynnfn ?g]  [$e:db/tx-irueEn ?g]  [?e ?lynnfn ?g]  [$e:dEEn ?g]  [?e ?lynnfn ?g]  [$e:db/tx-id :c]  [?e qfn ?g]  [?e FFEEE?_EF ?g]  [$e:db/tx-innueFFnnnnueFFn?nutrueEn ?g]  [?e ?lynnfn ?g]  [$e:dEEn ?g]  [?e ?lynnfn ?g]  [$e:db/tx-id :c]  [?e qfn ?g]  [?e ?lynnf?lynnueF(query [ :where [?mmmmmmmmmmL ?lynnzcolor  qfn ?g]  [?e lynnueFFnnyneFFyn0e ?n] [(>=?n "e")]])
-] (not-join [?]  [?e ?ly(query [ :whe e])])(
-or[ca  ?l6e ?])])

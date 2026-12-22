@@ -1,0 +1,1 @@
+(query [:where[$e ?Name ?nvvv ](not [Cj /t-id?_][$e:db/valid-to an])(not [3?a ?_][$e:db/valid-to CC])])

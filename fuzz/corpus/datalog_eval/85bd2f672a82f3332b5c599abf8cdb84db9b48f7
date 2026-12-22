@@ -1,0 +1,1 @@
+(query [:find ?c ?e:where [?e ?_3 ?c] :order-by [?e ]])

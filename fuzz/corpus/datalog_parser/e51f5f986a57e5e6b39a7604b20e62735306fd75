@@ -1,0 +1,2 @@
+(query[:where [?3:v ?nu] (or(enm,?q3 ?n) )[? :6 ?or] (or(nO,?y ?u)(nO,?y ?u))])
+;

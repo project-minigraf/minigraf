@@ -1,0 +1,5 @@
+(query [:with ?e :where [?	 :Nme ?n](transactCd ?e 7hewr30  XXXXX?e) ;whe?e(((ount ?e);we?eru]e)])
+:find  ?e ?:where [?	 :Name ?n](not-join[](query [:where (A#{}s) 1])[?e:tb/valid (query [:?r?e?e])])
+:find  ?e ?:where [?	 :Name ?n](not-join[](query [:where (A#{}s) 0])[?e:db/valid (query [:?rmhe?erue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[](query [ (A#{}s) 0])[?e:dalid (query [:?rue])]) [?	 :Name ?n](not-join[](query [:where (A#{}s) 0])[?e:db/valid (que7776)])
+:find (count ?e) :where [?e:nae ?n]])

@@ -1,0 +1,3 @@
+(query [:with ? ?:where [?	  :Lame ?n](not-join[? ?e ][?lljJjj ??e/d ?e])
+:find  ?e :find (count ?e) :where [?e:nae ?n],,])
+,,

@@ -1,4 +1,0 @@
-(query [:with ?e ?e  ?e ?:where [?	me ?n](or-join[?_][?e:al (mi [:ue])])
-:find   ?e ?:where [?	me ?n](or-join[?_][?e:al (mi [:ue])])
-:find (toult ?e) :where [?e:nae n](or-join[?_][?e:d/va])
-])

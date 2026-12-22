@@ -1,0 +1,1 @@
+(query [:where [?e FFFF ?c] (not-j[0.0e=00800000.100j])])

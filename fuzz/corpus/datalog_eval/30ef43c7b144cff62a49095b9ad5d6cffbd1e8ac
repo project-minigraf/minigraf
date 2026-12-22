@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?nmj9Fqfn ?c]  [?e unuEnpfle4 ?n]  [?e ?lynnueVFufn ?s]  [?e :db/valid-from ?n] [(>=?n "'e")?s]  [?e ??lynnueVFufn ?s]  [?e :db/valid-from ?n][(>=2 ")ne")?]])

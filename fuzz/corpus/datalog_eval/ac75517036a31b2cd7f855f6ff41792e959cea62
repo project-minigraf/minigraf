@@ -1,2 +1,0 @@
-(query [:where (i(q<:A<>)) (nkt(q<CC)) (nkt(q<CCCCC)) (nkt(q<CCC)) (nkt(q<CC)) (nkt(qCCCCC)) (nkt(qBCCC)) (nkt(q<CC)) (nkt(q<CCCCCCCCCCC))]
-)

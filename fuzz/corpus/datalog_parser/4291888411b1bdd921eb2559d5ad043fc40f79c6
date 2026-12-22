@@ -1,0 +1,1 @@
+(query [:with ?e:where [phe:name ?_] (or(TTTTT)[(integer? ?y)  ?n] (nd)[(integer? ?y)  ?n] (nd tAAATTTTTT)[(integer? ?y)  ?n] (nh T)[(integer? ?y)  ?n] (ndac)[(integer? ?y)  ?n] (AAA)[(integer? ?y)  ?n] (T)[(integer? ?y)  ?n] (T)[(integer? ?y)  ?n] ( ty) ) [2xa0ent ?y]])

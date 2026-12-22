@@ -1,0 +1,1 @@
+(query[:where(or(or(D 6)(A 7)))])

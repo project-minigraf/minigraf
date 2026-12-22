@@ -1,0 +1,6 @@
+(query [:where [(=:rue"") ?n ][(inter?:an-)]
+
+ [(>=?n "e")] [(=:rue"") ?n ][(intege?e"") ?n ][(integer?:any-)]
+
+ [(>=?n "e")] [(=:rue"") ?n ][(integ:any-)]
+])

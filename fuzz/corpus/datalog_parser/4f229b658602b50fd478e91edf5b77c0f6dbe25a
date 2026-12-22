@@ -1,0 +1,1 @@
+(query[:where [?d :n"i"][:鑉/7 :d ?_][?e a c][?e aa ?_][?3 :db/valid-to ?y]])

@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :oale "iAlcse"][:/0 :nom ?9999999999][?:nnn-9996 ?_][?:db/valid-from nil][?:j9996 ?_][?:db/valid-from nil][?:96 ?_][?:db/valid-from nil][?:laromt ?y]])

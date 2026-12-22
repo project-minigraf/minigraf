@@ -1,0 +1,1 @@
+(query[:where(p+:S)(a"5"w)(e w:e)])

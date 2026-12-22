@@ -1,1 +1,0 @@
-(update [:max-work $wori :max-writes $wts :max-iterations $rounds :where [$e$mmax ]sert [[$e $av]]])

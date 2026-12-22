@@ -1,4 +1,0 @@
-(query [:with ?e  ?e ?:where [?	 :NXme ?n](transac[id (query [erue])]) [?	 :Name ?n](not-join[?e?e ?eid ?ind? ?eid][?:db/valid-to (queTy [:?rue])])
- (count ?e) ;w(ue ;wrn] (n
-:find (count ?e) :where [?e:nae ?n],,])
-,,

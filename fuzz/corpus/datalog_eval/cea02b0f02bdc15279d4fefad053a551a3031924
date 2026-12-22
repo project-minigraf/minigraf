@@ -1,2 +1,0 @@
-(query [:where (q_:F(CC)) (nkt(q<C)) (t(q<Cer))]
-)

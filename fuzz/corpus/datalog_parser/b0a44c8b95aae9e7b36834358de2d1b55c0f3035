@@ -1,0 +1,1 @@
+(query[:where(not[(r:x)])(q[ query q [?e ?n] (Not [?e])]) [?e :nnme ?n] (not [?e :banzd true])])

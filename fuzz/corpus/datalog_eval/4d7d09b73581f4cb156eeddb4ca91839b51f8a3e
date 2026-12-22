@@ -1,0 +1,1 @@
+(query[:find ?n :where [?e ?nmj  ?c] [? ?l7w ?n] [(>9 "ne")]])

@@ -1,0 +1,12 @@
+(query [:with ?e  ?e ?:where [?	 :e ?n](transact[][?e:db/validb/valid (query [:?rue])])
+:find (count ?e) ;ind ])
+  ?e ?:where [?	 :Name ?n](not-join[][?e:alid (query [:?rue])])
+:find (count ?e) ;])
+:find  ?e ?:where [?	 :Name ?n](not-join[][AAA7?e:db/valid (q)])
+:find (count ?e) ;wrrue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[][?e:dbuealid (query [:?r])])
+:find (count ?e) ;w
+ ?e ?(count ?e) ;zhe?e)
+:find  ?e ?:where [?	 :Name ?n](not-join[][?e:db/valid (query [:?rue])])
+:find (count ?e) ;i)])
+:find (count ?e) :where [?e:nae ?n]])

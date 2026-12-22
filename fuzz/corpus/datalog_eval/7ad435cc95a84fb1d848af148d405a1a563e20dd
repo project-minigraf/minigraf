@@ -1,0 +1,1 @@
+(rule[(r)(not-join[?e] [?e a ?c])])

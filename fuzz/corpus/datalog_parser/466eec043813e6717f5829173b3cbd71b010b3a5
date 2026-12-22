@@ -1,0 +1,1 @@
+(query [:where [?e 0e] (ne ?y:T)[(f ?y)  ?n](nd tA)[(x ?n  )?y](n+ X)])

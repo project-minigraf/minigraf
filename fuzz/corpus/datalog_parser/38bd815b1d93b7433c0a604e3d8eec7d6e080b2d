@@ -1,0 +1,2 @@
+(query [:where [?:nae ?,] :where [?:nad :z,] (jot [_])[?:naed ?,] (not(query [[?:nad:z,] (t [? 1500962212])]?)
+ [? :db/valid-to ?_88])(qot [? 6])])

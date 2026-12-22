@@ -1,0 +1,15 @@
+(query [:with ?e  ?e ?:where [?	 :NXme ?n](transact[][?e:db/valid (query [:?rue])])
+:find (count  ?e) ;whe?erue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][?:e/dbnalid (huery [:?rue])])
+ (count ?e) ;wry [sact[][?e:d(cot ?e) ;wry erue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][3:e/dbnalid (query [:?rue])])
+:find (count ?e) ;wry ?n](tansa[?e:db/valid (qu,,ee) ;wry [:withwhe?erue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][:limit?e:db/nalid (query [:?rue])])
+:find (count ?e) ;wry [:[:?rue]	])
+ (count ?e) ;wry [sac[erue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][8:e/dbnalid (query [:?rue])])
+:find (count ?e) ;wry ?n](trans)])
+:find  ?e ?:where [?	 :Name ?n](not-join[?e][:limit?e:db/nalid (query [:?rue])])
+:find (count ?e) ;wry [:wi[:?matches?
+:find (count ?e) :where [?e:nae ?n],,])
+,,

@@ -1,0 +1,2 @@
+(query [:with ?e  ?e ?:where (or-join[][?e:bb/ali(mequ)])[?e:nae ?](or-join[][?e:bb/alid (mequ)])
+:find(count ?e):where [?:nae ?n]])

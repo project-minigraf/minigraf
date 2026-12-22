@@ -1,0 +1,1 @@
+(query [:where [?_?:nae ?,] [?:nd ?z](not [? _ 16])(not [?:32 ?_])(not [? :b ?])])

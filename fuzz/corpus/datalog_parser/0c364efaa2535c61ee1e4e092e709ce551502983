@@ -1,0 +1,3 @@
+(query [:with ?:where [?	:Nme ?n](not-join[?e][?_?:enad (ere)])
+:find (count ?e) :where [?e:nae ?n]])
+,

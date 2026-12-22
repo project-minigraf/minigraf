@@ -1,0 +1,1 @@
+(query [:where[? :e ?n] (or(D:f) [n?:eaea ?n] (or(e) [n?:eaea ?_][?:db/valid-from ?_?_n] (OkA) ) (OkI) ) [8xa5een ?y]])

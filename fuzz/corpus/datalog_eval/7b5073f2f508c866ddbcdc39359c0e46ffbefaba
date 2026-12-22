@@ -1,0 +1,1 @@
+(query [:any-valid-time:where [?e ?nmjFqfnEEufn ?a?lneqynufn]  [?e ?yns-id ?cg]  [?e:db/tx-id nil]  [?e ?EEE ?n] [(>=?n "e")]])

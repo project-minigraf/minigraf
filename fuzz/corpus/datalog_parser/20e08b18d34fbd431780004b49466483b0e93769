@@ -1,0 +1,1 @@
+(update [:max-work $ork :max-writes $wact :where [$e :a Dv] :assert [[$e $a ?cv]]])

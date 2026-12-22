@@ -1,0 +1,1 @@
+(query [:find ? :where   [?qqq ?lyEEEEEn ?]  [?m 5 ?n] [(=?n"e")?NNNNNNN?c]    (or-join[?][e?=ae])])

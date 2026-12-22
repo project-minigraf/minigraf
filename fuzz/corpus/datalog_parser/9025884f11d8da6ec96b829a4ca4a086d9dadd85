@@ -1,0 +1,4 @@
+(query [:with ?  ?e ?:where [?	 :Name ?n](not-join[?e][/nlid (q[:?rrue])])
+:find ?e ?:where [4	:Ne ?n](oi:7niln[e?j1j?d ])
+:find (count ?) :where [?e:? ea],,])
+,,

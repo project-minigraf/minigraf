@@ -1,2 +1,0 @@
-(query [:where [(=:rue"") ?n ][(integer?:any) ?n ][(integer?:any-)]
-[(integer?:any) ?n ][(hnteger?:any-)]])

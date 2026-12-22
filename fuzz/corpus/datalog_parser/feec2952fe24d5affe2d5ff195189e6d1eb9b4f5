@@ -1,1 +1,0 @@
-(query [:find ?e :where [?E le ?n](not [-e ene e])(not [:e :bne tre]):where [?e e n] (not[?_  :a tue])(not [?e :be tR])])

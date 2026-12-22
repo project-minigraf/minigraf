@@ -1,0 +1,1 @@
+(update [:max-work $w :valid-from $from :valid-to $to :valid-at $at :query-memory-limit $mem :max-derived-facts ts :max-iterations $nds :where [e :a ?v] :assert [[$e $a enamefal]]])

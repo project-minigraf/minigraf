@@ -1,2 +1,0 @@
-(query [:with ?e  ?  ?e ?:where [?	 :N ?n]
-:find (count ?e) :where [?e:e ?n]])

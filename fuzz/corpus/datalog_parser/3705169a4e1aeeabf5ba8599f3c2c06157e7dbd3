@@ -1,7 +1,0 @@
-(query [:with ?  ?e ?:where [?	 :Name ?n](not-join[?e][?:W/dbnalid (query [ue])])
-:find  ?e ?:where [?	 :Name ?n](not-join[?ejj161jjyqjjjnjjlceaod ?e ][?jjjjjjjjhjjllllljjjj ??e/d ?e])(not-join[?jjjjjjyqjjjjjjjjjjjjjj ??d ?e ][?jjjjjjjjjjjllllljjjj ??e/d ?e])
-:find  ?e ?:where [?	 :Name ?n](not-join[?e][?:e/dbnalid (query [:?rue])])
-:find (count ?e) ;wry ?y ?n](transacue])])
-:find  ?e ?:where [?	 :Name ?n](not-join[??e/ ?n? :valceaod ?e ][?jjjjjjjjhjjyqjjjj][?:e/dbnalid (quer[:?rue])])
-:find (countnt ?e) :where [?e:nae ?n],,])
-,,

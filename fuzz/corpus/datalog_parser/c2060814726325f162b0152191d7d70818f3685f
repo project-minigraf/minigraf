@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e :?aea ?][?:ea ?_][?:db/valid-from ?000000_][?:db/valid-from ?y]])

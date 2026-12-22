@@ -1,0 +1,4 @@
+(query [:with ?e  ?e ?:where  [?	 :e Fn](not-join[]
+[?e :name cccc?_][?e aa ?_][?e aaa ?_][CeCiere a(q e  [:?rue])])
+(ne ?y:T);whew[:?
+:find (count ?e) :where [?e:nae :?n]])

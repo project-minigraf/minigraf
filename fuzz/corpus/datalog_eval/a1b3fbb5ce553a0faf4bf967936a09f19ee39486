@@ -1,0 +1,1 @@
+(query [:where [??:iveiveva tr] (not-join [?e] [tie?:activeta e])])

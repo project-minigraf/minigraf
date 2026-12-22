@@ -1,0 +1,1 @@
+(query [:any-valid-time :where [?m ?l?FynEEEdEf ?c]  [?e ?n ?c] [?e:db/tx-id ?] (notjnin [e e])])

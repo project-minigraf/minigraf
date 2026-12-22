@@ -1,0 +1,2 @@
+(query[:where(qry [:u (no [-?*] [?e ?ensn ?]  [?e ?l=e oc ?]  [?e ??k 1ac:u])])  
+[(+ 0"e")]])

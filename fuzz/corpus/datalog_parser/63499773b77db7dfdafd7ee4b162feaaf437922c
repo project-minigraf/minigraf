@@ -1,0 +1,1 @@
+(query [:where(not [?_:n"_"][:te/1 e""][:te/1:db/tx-id:n] (e>)[3-()])])

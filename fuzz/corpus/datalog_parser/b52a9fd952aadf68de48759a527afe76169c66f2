@@ -1,7 +1,0 @@
-(query [:find (count  ?e)
-:find  ?e ?:where [?	 :Na ?n](not-join[?_?e][?:e/dbnalid (q[])])
- (count ?e) ;wry[s:wire [?	)
-:find  ?e ?:where [?	 :Name ?n](not-join[?_?e][?:e/dbid (quer [:?rue])])
- (count ?e) ;ryc ?n](trans)
-:find  ?e ?:where [?	 :Name ?n](not-join[?_?e][?:e/dbnalid (query [:?rue])])])
-,,

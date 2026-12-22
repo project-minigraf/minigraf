@@ -1,1 +1,0 @@
-(query [:where [?e :e n] (or-join [ ?e ?e ?_ ?_nw] (or(P) )[? H"e"][:e/1 aaa ?_][?e aa???atrafsact ?_][?e:db/valid-to"_bb"][:e/1 act ?_][?e:db/valid-to"e"][:e/1 vali ?tr0][?e:db/valid?d ?e ],[d ?ejjjj ?jn])])

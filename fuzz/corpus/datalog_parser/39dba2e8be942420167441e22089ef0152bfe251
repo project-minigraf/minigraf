@@ -1,0 +1,1 @@
+(query [:where [?e :name ?n](or(edaaddD) [:me? -a en] (OAAD) [en?me? -a :en] (OAA) ) [6le "Al"][:e/0 ?nele "p(aee"][:e/1 ? ?n](or(edD-D) [n?:eame ?] (D) [n? :eme ?n] (AA) [n? :ame ?n] (ddaaddJ) [:senm? -a :1en] (OAA) ) ])

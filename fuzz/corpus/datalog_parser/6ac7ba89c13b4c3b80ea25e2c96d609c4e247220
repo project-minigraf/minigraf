@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e e n] (nl$6$fx$i$634$e3$m$mi$3e$rti$21$3$mi$2$4$mi$33$0) [? :p ?y]])

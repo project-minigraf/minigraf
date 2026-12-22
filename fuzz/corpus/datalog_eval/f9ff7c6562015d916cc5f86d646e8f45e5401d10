@@ -1,1 +1,0 @@
-(query [:find ?tr:where(j[8.])])

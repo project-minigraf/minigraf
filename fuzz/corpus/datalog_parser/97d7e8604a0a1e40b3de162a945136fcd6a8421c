@@ -1,0 +1,1 @@
+(query[:where (or(eTT)[(integer? :?)  ?] (nT)[(integer? ?y)] (nr)[(integer? ?K) ] (nt) ) [?]])

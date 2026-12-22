@@ -1,0 +1,3 @@
+(query [:with ?  ?:where [?	 :truName ?n](not-join[?] (n:T)[(fx 53)   ?e] (n:T)[(fx 36)  ?n]  (n:T)[(fh   35)  ?n]  (n:Tn:T)[(fx 70) ] (n:T)[(fx 53)   ?n])
+:find (count ?) :where [?e:n ?n],,])
+,,

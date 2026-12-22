@@ -1,0 +1,1 @@
+(query [:where [?e :name ?n] (or(edDD) [?:vlad _HK][?e:db/valid-from scce][?e:db/valid-from s?][?e:db/valid-from cc0e?_][?:frob/val n] (A) ) [6xa5eent ?y]])

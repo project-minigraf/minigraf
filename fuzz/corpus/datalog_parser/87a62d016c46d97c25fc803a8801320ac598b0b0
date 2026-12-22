@@ -1,0 +1,1 @@
+(query[ :where [> :m en](or-join[][e:db/valid-from ?c_])])

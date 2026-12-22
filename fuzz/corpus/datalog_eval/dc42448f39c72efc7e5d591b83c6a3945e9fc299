@@ -1,1 +1,0 @@
-(query [:find ?e :where  [e ?e ?nk]  [6e ?n]  (or-join[][e=ae])])

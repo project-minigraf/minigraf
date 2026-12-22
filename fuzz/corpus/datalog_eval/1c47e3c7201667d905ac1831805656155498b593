@@ -1,1 +1,0 @@
-(query [:distinct:where [?e ?E ?q]  [?e ?lyn ?NNNNNNLN]])

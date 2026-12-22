@@ -1,1 +1,0 @@
-(query [:where [(string?$ee)][(string?$e)][(string?$ee)][(string?$e)(strining?$e)]])

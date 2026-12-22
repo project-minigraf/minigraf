@@ -1,0 +1,3 @@
+(query [:find ?e :where [?e :ame ?n](not-join[?e][?:m s?_O_][?e:db/valid-from ?s_H_][?e:db/valid-from ?s])
+:find (count ?e) ;wry ) ;
+:find  ? ?:where [?	 a ?n](not-join[?][?e/:db/valid-from ?s_HA24ez][Ce aa a_r])])

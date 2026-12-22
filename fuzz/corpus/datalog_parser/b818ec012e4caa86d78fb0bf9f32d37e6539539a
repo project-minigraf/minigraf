@@ -1,1 +1,0 @@
-(query [  :where [?	 e ?n](not-join[?5j ?d ? ]j)e])

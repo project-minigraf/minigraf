@@ -1,0 +1,1 @@
+(rule [(p) [?e  e:n] (not(q>>) [n? :e n] [n? m e](E)[n:ame n])])

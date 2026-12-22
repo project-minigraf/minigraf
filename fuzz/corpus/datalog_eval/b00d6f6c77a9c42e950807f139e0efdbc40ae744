@@ -1,2 +1,0 @@
-(query [:find ?n :where [?u?e ? ?n] [(>=?n(query  "[:whr-oin]  KKK an ]e]"))]]
-)

@@ -1,0 +1,1 @@
+(query [ :where [?V 6_][?e,nal"e"][?e/ 8en] (not		[:e/:db/tx-id e]):where [?e e ?n]]);

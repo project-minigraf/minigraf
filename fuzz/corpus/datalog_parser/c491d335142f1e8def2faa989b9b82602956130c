@@ -1,1 +1,0 @@
-(query [:where(qO ?y)[(x ?y)?n][(x ?y)]])
