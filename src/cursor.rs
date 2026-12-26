@@ -53,7 +53,7 @@ pub struct Cursor {
     failed: Option<anyhow::Error>,
     /// The state the answer is read from. It pins the committed generation,
     /// so no checkpoint reuses its pages while the cursor is open (#543).
-    _snapshot: Snapshot,
+    snapshot: Snapshot,
 }
 
 impl Cursor {
@@ -70,7 +70,7 @@ impl Cursor {
             rows: rows.into_iter(),
             stream,
             failed: None,
-            _snapshot: snapshot,
+            snapshot,
         })
     }
 
@@ -126,6 +126,49 @@ impl Cursor {
     /// value per variable.
     pub fn vars(&self) -> &[String] {
         &self.vars
+    }
+
+    /// The newest `tx_count` that recorded an assertion or retraction in the
+    /// history selected when this cursor opened, or zero for an empty history.
+    /// This covers the whole history before filters such as `:as-of` and
+    /// `:valid-at`. Empty or failed writes can leave gaps. Checkpoints and
+    /// index rebuilds do not advance the version.
+    ///
+    /// Within one open database (including its clones and prepared queries),
+    /// until the counter is exhausted, the version is at least a commit's
+    /// `tx_count` exactly when the history includes that commit's facts.
+    /// Reopening the same history preserves the number, but restores, imports
+    /// or lost writes can reuse numbers across opens. Compare only within one
+    /// open database.
+    ///
+    /// Rules, registered functions and the current time are outside the
+    /// version, so equal versions can give different answers. Reads inside a
+    /// write transaction can see staged facts and have no public version.
+    ///
+    /// A commit can be visible before its call returns, even if it later
+    /// returns an error. The version does not verify durability or guarantee
+    /// that later batches will succeed.
+    ///
+    /// # Errors
+    ///
+    /// Looking up the newest recorded transaction can fail while reading the
+    /// database file. This leaves the cursor's position unchanged.
+    ///
+    /// ```
+    /// # use minigraf::{Minigraf, MinigrafError};
+    /// # fn main() -> Result<(), MinigrafError> {
+    /// let db = Minigraf::in_memory()?;
+    /// db.execute("(transact [[:alice :age 30]])")?;
+    /// let query = "(query [:find ?age :as-of 1 :where [?e :age ?age]])";
+    /// let first = db.query(query)?;
+    /// db.execute("(transact [[:bob :age 42]])")?;
+    /// assert_eq!(first.snapshot_version()?, 1);
+    /// assert_eq!(db.query(query)?.snapshot_version()?, 2);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn snapshot_version(&self) -> Result<u64, MinigrafError> {
+        self.snapshot.version().map_err(MinigrafError::from)
     }
 
     /// The next batch of at most `max_rows` rows, or `None` once every row has
@@ -240,8 +283,127 @@ impl IntoIterator for Batch {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use crate::Minigraf;
     use crate::query::engine::{BATCH_ROWS, Counters};
+    use crate::storage::fault::{self, Fault, Site};
+    use crate::{Minigraf, OpenOptions};
+
+    const NUMBERS: &str = "(query [:find ?v :where [?e :n ?v]])";
+
+    fn check_version_fault(gap: bool, at: u64) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fault.graph");
+        let db = Minigraf::open(&path).unwrap();
+        db.execute("(transact [[:a :n 1] [:b :n 2]])").unwrap();
+        if gap {
+            db.execute("(transact [])").unwrap();
+        }
+        db.checkpoint().unwrap();
+        drop(db);
+
+        let db = OpenOptions::new()
+            .page_cache_size(0)
+            .path(path)
+            .open()
+            .unwrap();
+        assert_eq!(db.current_tx_count(), if gap { 2 } else { 1 });
+        let cursor = db.query(NUMBERS).unwrap();
+        fault::arm(Fault::ReadEio, at);
+        let result = cursor.snapshot_version();
+        let reads = fault::count();
+        assert_eq!(fault::disarm(), Some(Site::PageRead));
+        assert_eq!(reads, at + 1);
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), "INT-000");
+        assert!(error.to_string().contains("fault injection: EIO"));
+        assert_eq!(cursor.snapshot_version().unwrap(), 1);
+        let mut rows = cursor.collect::<Result<Vec<_>, _>>().unwrap();
+        rows.sort();
+        assert_eq!(rows, [vec![Value::Integer(1)], vec![Value::Integer(2)]]);
+    }
+
+    #[test]
+    fn snapshot_version_propagates_read_error() {
+        check_version_fault(false, 0);
+    }
+
+    #[test]
+    fn snapshot_version_propagates_read_error_with_gap() {
+        check_version_fault(true, 0);
+        check_version_fault(true, 1);
+    }
+
+    #[test]
+    fn snapshot_version_ignores_v7_header_gap() {
+        use crate::storage::LegacyHeaderV7;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.graph");
+        let mut bytes = std::fs::read("tests/golden/v7_2_0_12_basic.graph").unwrap();
+        let mut header = LegacyHeaderV7::detect(&bytes).unwrap().unwrap();
+        header.last_checkpointed_tx_count = 9;
+        header.header_checksum = header.checksum();
+        let encoded = header.to_bytes();
+        bytes[..encoded.len()].copy_from_slice(&encoded);
+        std::fs::write(&path, bytes).unwrap();
+
+        for read_only in [true, false] {
+            let db = OpenOptions::new()
+                .read_only(read_only)
+                .path(&path)
+                .open()
+                .unwrap();
+            assert_eq!(db.current_tx_count(), 9);
+            let cursor = db
+                .query("(query [:find ?v :where [:alice :age ?v]])")
+                .unwrap();
+            assert_eq!(cursor.snapshot_version().unwrap(), 3);
+            assert_eq!(
+                cursor.collect::<Result<Vec<_>, _>>().unwrap(),
+                [vec![Value::Integer(31)]]
+            );
+        }
+    }
+
+    #[test]
+    fn snapshot_version_bounds_page_reads() {
+        fn reads(n: u64) -> u64 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("transactions.graph");
+            let mut writer = crate::LogWriter::create(&path, OpenOptions::new()).unwrap();
+            for tx_count in 1..=n {
+                writer
+                    .append(&crate::FactRecord {
+                        entity: uuid::Uuid::nil(),
+                        attribute: ":n".into(),
+                        value: Value::Integer(1),
+                        tx_count,
+                        tx_id: tx_count,
+                        valid_from: 0,
+                        valid_to: i64::MAX,
+                        asserted: true,
+                    })
+                    .unwrap();
+            }
+            writer.finish().unwrap();
+            let db = OpenOptions::new()
+                .page_cache_size(0)
+                .path(path)
+                .open()
+                .unwrap();
+            let cursor = db.query(NUMBERS).unwrap();
+            fault::arm(Fault::ReadEio, u64::MAX);
+            let version = cursor.snapshot_version();
+            let count = fault::count();
+            assert_eq!(fault::disarm(), None);
+            assert_eq!(version.unwrap(), n);
+            count
+        }
+
+        let small = reads(1024);
+        let large = reads(65_536);
+        eprintln!("page reads: {small} and {large}");
+        assert!(large <= 4 * small.max(1), "{small} vs {large}");
+    }
 
     const AGES: &str = "(query [:find ?e ?a :where [?e :person/age ?a]])";
     const N: usize = 5000;

@@ -361,6 +361,34 @@ impl std::fmt::Debug for Snapshot {
 }
 
 impl Snapshot {
+    pub(crate) fn version(&self) -> Result<u64> {
+        if let Some(pos) = self.pending_len.checked_sub(1) {
+            let pending = self.read_pending()?;
+            let prefix = pending
+                .facts
+                .get(..=pos)
+                .ok_or_else(|| err_coded!(ErrorCode::Int045, pos))?;
+            let newest = if self.pending_len <= pending.first_irregular {
+                prefix.last()
+            } else {
+                prefix.iter().max_by_key(|f| f.tx_count)
+            };
+            return Ok(newest.map_or(0, |f| f.tx_count));
+        }
+        let Some(reader) = &self.committed else {
+            return Ok(0);
+        };
+        let source = reader
+            .log_source()
+            .ok_or_else(|| err_coded!(ErrorCode::Int049, "committed reader has no index keys"))?;
+        // A checkpoint can save an allocation that never published facts.
+        let saved = source.last_tx();
+        if saved == 0 || source.dict().tx_id_lookup(saved)?.is_some() {
+            return Ok(saved);
+        }
+        Ok(source.tx_order()?.last.map_or(0, |(count, _)| count))
+    }
+
     pub(crate) fn set_work(&mut self, work: Option<Arc<crate::query::work::Work>>) -> Result<()> {
         if let Some(work) = &work
             && let Some(reader) = &self.committed
@@ -1556,6 +1584,17 @@ mod tests {
             valid_to: VALID_TIME_FOREVER,
             asserted: true,
         }
+    }
+
+    #[test]
+    fn snapshot_version_uses_only_the_captured_irregular_prefix() {
+        let storage = FactStorage::new();
+        storage
+            .load_facts([fact_at(1, 3, 300), fact_at(2, 2, 200)])
+            .unwrap();
+        let snapshot = storage.snapshot().unwrap();
+        storage.load_fact(fact_at(3, 4, 400)).unwrap();
+        assert_eq!(snapshot.version().unwrap(), 3);
     }
 
     /// `first_irregular` is the first fact whose `tx_count` or `tx_id` falls,
