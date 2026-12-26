@@ -685,6 +685,10 @@ impl Inner {
             .write_lock
             .lock()
             .map_err(|_| err_coded!(ErrorCode::Api001))?;
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        if slot.owned {
+            version_races::pause(version_races::Point::Waiting);
+        }
         while slot.owned {
             slot = self
                 .write_free
@@ -1231,7 +1235,11 @@ impl Minigraf {
             DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api012, "retract"),
             DatalogCommand::Rule(_) => bail_coded!(ErrorCode::Api012, "rule"),
         }
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Selecting);
         let snapshot = self.inner.fact_storage.snapshot()?;
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Selected);
         let answer = self.read_executor(snapshot.clone()).open(cmd)?;
         Cursor::open(answer, snapshot)
     }
@@ -2419,7 +2427,11 @@ impl TxState {
 
             // WAL succeeded — now apply facts to shared FactStorage, in one
             // batch so no query sees part of the transaction (#554).
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            version_races::pause(version_races::Point::Allocated);
             let _ = inner.fact_storage.load_facts(stamped)?;
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            version_races::pause(version_races::Point::Published);
 
             // Trigger auto-checkpoint AFTER facts are in FactStorage so the
             // checkpoint captures the newly written facts.
@@ -4767,3 +4779,6 @@ mod update_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod commit_version_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod version_races;

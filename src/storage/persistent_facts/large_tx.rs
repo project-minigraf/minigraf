@@ -9,6 +9,8 @@
 //! The caller holds the database's write lock throughout.
 
 use super::PersistentFactStorage;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+use crate::db::version_races;
 use crate::error::{ErrorCode, bail_coded, err_coded};
 use crate::graph::storage::{check_one_window_per_triple, check_valid_windows};
 use crate::graph::types::{Fact, TxId};
@@ -337,12 +339,16 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
         }
         self.dirty = false;
         let reader = self.activate(new_meta);
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Synced);
         self.storage.publish(
             reader,
             new_meta.generation,
             tx.pending_len,
             std::mem::take(&mut tx.freed),
         );
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Published);
         Ok(())
     }
 
