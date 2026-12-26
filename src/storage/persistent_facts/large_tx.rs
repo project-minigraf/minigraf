@@ -86,10 +86,11 @@ impl LargeTx {
         self.tx_id
     }
 
-    /// Whether a statement wrote facts into the working trees. A transaction
-    /// with none commits nothing and takes no `tx_count`, as a small one.
-    pub(crate) fn wrote(&self) -> bool {
-        self.written
+    /// The reserved `tx_count` if a statement wrote facts into the working
+    /// trees. Otherwise, like a small transaction with nothing staged, this
+    /// transaction commits nothing and consumes no number.
+    pub(crate) fn written_tx_count(&self) -> Option<u64> {
+        self.written.then_some(self.tx_count)
     }
 }
 
