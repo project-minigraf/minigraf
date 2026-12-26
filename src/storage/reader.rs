@@ -219,12 +219,6 @@ impl OnDiskReader {
         }
     }
 
-    fn dict(&self) -> DictReader<'_> {
-        DictReader::new(self.dict_root, &self.backend, &self.cache)
-            .with_shared(&self.shared)
-            .with_work(self.work.as_deref())
-    }
-
     /// Facts of every `index` entry starting with `prefix`.
     #[cfg(test)]
     fn scan(
@@ -717,6 +711,12 @@ impl KeySource for OnDiskReader {
 impl LogSource for OnDiskReader {
     fn last_tx(&self) -> u64 {
         self.last_tx
+    }
+
+    fn dict(&self) -> DictReader<'_> {
+        DictReader::new(self.dict_root, &self.backend, &self.cache)
+            .with_shared(&self.shared)
+            .with_work(self.work.as_deref())
     }
 
     fn walk(

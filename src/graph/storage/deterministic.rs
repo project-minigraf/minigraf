@@ -6,7 +6,7 @@ use super::*;
 use crate::storage::{CommittedReader, Scan};
 use shuttle::{Config, MaxSteps, Runner, scheduler::RandomScheduler, thread};
 
-fn check(workload: fn()) {
+fn check(workload: impl Fn() + Send + Sync + 'static) {
     if let Ok(schedule) = std::env::var("MINIGRAF_DST_REPLAY") {
         shuttle::replay(workload, &schedule);
         return;
@@ -72,6 +72,19 @@ fn whole_pairs(facts: Vec<Fact>, counts: &[usize]) {
     assert!(xs == ys, "attributes came from different transactions");
 }
 
+fn assert_prefix(snap: &Snapshot, version: u64) {
+    assert_eq!(
+        snap.version().unwrap(),
+        version,
+        "one snapshot saw two database states across rows and version"
+    );
+    let expected = (1..=version).flat_map(pair).collect();
+    assert!(
+        ids(snap.all_facts().unwrap()) == ids(expected),
+        "rows disagree with version"
+    );
+}
+
 #[test]
 fn batch_append_is_atomic() {
     check(|| {
@@ -85,9 +98,15 @@ fn batch_append_is_atomic() {
                 .unwrap();
         });
         let snap = storage.snapshot().unwrap();
-        whole_pairs(snap.all_facts().unwrap(), &[0, 2]);
+        let facts = snap.all_facts().unwrap();
+        let version = u64::from(!facts.is_empty());
+        whole_pairs(facts, &[0, 2]);
+        assert_prefix(&snap, version);
         writer.join().unwrap();
-        whole_pairs(storage.snapshot().unwrap().all_facts().unwrap(), &[2]);
+        assert_prefix(&snap, version);
+        let latest = storage.snapshot().unwrap();
+        whole_pairs(latest.all_facts().unwrap(), &[2]);
+        assert_prefix(&latest, 1);
     });
 }
 
@@ -119,50 +138,42 @@ fn one_snapshot_keeps_its_cutoff_across_scans() {
             xs.len() * 2,
             "snapshot grew after capture"
         );
+        assert_prefix(&snap, xs.len().try_into().unwrap());
     });
 }
 
-// Immutable committed facts isolate publication from page I/O. This is not
-// a model of checkpoint durability, B+tree traversal or the page allocator.
-struct Reader(Vec<Fact>);
+fn committed(facts: Vec<Fact>) -> Arc<dyn CommittedReader> {
+    use crate::storage::{backend::MemoryBackend, persistent_facts::PersistentFactStorage};
 
-impl CommittedReader for Reader {
-    fn all_facts(&self) -> Result<Vec<Fact>> {
-        Ok(self.0.clone())
-    }
-    fn facts_for_entity(&self, e: &EntityId) -> Result<Vec<Fact>> {
-        Ok(self.0.iter().filter(|f| f.entity == *e).cloned().collect())
-    }
-    fn facts_for_entity_attribute(&self, e: &EntityId, a: &str) -> Result<Vec<Fact>> {
-        Ok(self
-            .0
-            .iter()
-            .filter(|f| f.entity == *e && f.attribute == a)
-            .cloned()
-            .collect())
-    }
-    fn facts_for_attribute(&self, a: &str) -> Result<Vec<Fact>> {
-        Ok(self
-            .0
-            .iter()
-            .filter(|f| f.attribute == a)
-            .cloned()
-            .collect())
-    }
+    let mut file = PersistentFactStorage::new(MemoryBackend::new(), 0).unwrap();
+    file.storage().load_facts(facts).unwrap();
+    file.storage().restore_tx_counter().unwrap();
+    file.mark_dirty();
+    file.save().unwrap();
+    file.storage().snapshot().unwrap().committed.unwrap()
 }
 
 #[test]
 fn checkpoint_publication_preserves_readers_and_late_appends() {
-    check(|| {
+    // Keep index construction out of the recorded schedule. It uses
+    // instrumented storage locks, so it needs its own Shuttle run.
+    let (send, receive) = std::sync::mpsc::channel();
+    shuttle::check(move || {
+        send.send((committed(pair(1)), committed([pair(1), pair(2)].concat())))
+            .unwrap();
+    });
+    let (initial, next) = receive.recv().unwrap();
+    check(move || {
         let storage = FactStorage::new();
-        storage.set_committed(Arc::new(Reader(pair(1))), 1);
+        storage.set_committed(initial.clone(), 1);
         storage.load_facts(pair(2)).unwrap();
         let held = storage.snapshot().unwrap();
         let before = ids(held.all_facts().unwrap());
+        assert_prefix(&held, 2);
+        let next = next.clone();
         let checkpoint = storage.clone();
         let checkpoint = thread::spawn(move || {
-            let committed = [pair(1), pair(2)].concat();
-            checkpoint.publish(Arc::new(Reader(committed)), 2, 2, vec![7]);
+            checkpoint.publish(next, 2, 2, vec![7]);
         });
         let writer = storage.clone();
         let writer = thread::spawn(move || {
@@ -174,6 +185,8 @@ fn checkpoint_publication_preserves_readers_and_late_appends() {
             observed == before || observed == ids([pair(1), pair(2), pair(3)].concat()),
             "publication mixed committed and pending generations"
         );
+        let version = if observed == before { 2 } else { 3 };
+        assert_prefix(&snap, version);
         checkpoint.join().unwrap();
         writer.join().unwrap();
         assert!(
@@ -193,6 +206,9 @@ fn checkpoint_publication_preserves_readers_and_late_appends() {
                 == ids([pair(1), pair(2), pair(3)].concat()),
             "publication lost or duplicated a late append"
         );
+        assert_prefix(&held, 2);
+        assert_prefix(&snap, version);
+        assert_prefix(&storage.snapshot().unwrap(), 3);
         drop(held);
         drop(snap);
         assert!(

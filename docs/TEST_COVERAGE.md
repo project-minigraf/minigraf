@@ -2,10 +2,21 @@
 
 ## Coverage Summary
 
-**#1017 current reads after repeated updates.** The default native suite
-passes **2,292 tests, 23 ignored, 0 failed** (**2,315 total**). With
-`test-hooks`, 2,332 pass and 32 are ignored. The headless Firefox
-suites pass all **117 main-thread and 150 dedicated-worker tests**,
+**#1027 read and commit versions.** The default native suite passes
+**2,333 tests, 23 ignored, 0 failed** (**2,356 total**). With `test-hooks`,
+2,373 pass and 32 are ignored. Browser counts are unchanged at **117
+main-thread and 150 dedicated-worker tests**.
+
+- `tests/snapshot_version_test.rs` and `src/cursor.rs` cover direct and prepared
+  cursors, filters, gaps, reopen, migration, lookup failures and page reads.
+- `src/db/commit_version_tests.rs` and `src/db/version_races.rs` check borrowed
+  and owned commits, staged statements, publication and snapshot selection.
+  The three separate Shuttle workloads now check versions with rows.
+- `src/fault_matrix.rs` compares both commit methods before and after reopening
+  without a close-time save. See [recovery cases and I/O counts](testing/1027-snapshot-versions.md).
+
+**#1017 current reads after repeated updates.** The headless Firefox
+suites passed all 117 main-thread and 150 dedicated-worker tests,
 including IndexedDB and worker OPFS.
 
 - `src/graph/storage/retired.rs` counts ordinary reads at 1,000 and 10,000

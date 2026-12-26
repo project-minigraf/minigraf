@@ -879,3 +879,304 @@ fn faults_during_an_owned_normal_commit_on_a_full_database() {
 fn faults_during_an_owned_full_commit_on_a_normal_database() {
     with_owned(|| run_all_mixed(Mix::FullOnNormal));
 }
+
+mod versions {
+    use super::{
+        AnyTx, FactFilter, Fault, Minigraf, OpenOptions, Path, Site, SyncMode, TxOptions, fault,
+        with_owned,
+    };
+    use crate::{MinigrafError, QueryResult, Value};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Commit {
+        Append,
+        Automatic,
+        Large,
+    }
+    use Commit::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum State {
+        Old,
+        New,
+        Later(u64),
+    }
+    use State::*;
+
+    fn open(path: &Path, op: Commit) -> Minigraf {
+        OpenOptions::new()
+            .synchronous(SyncMode::Full)
+            .page_cache_size(0)
+            .wal_checkpoint_threshold(if op == Automatic { 2 } else { 1000 })
+            .path(path)
+            .open()
+            .unwrap()
+    }
+
+    fn write(db: &Minigraf, n: i64) -> u64 {
+        let QueryResult::Transacted(id) =
+            db.execute(&format!("(transact [[:item :n {n}]])")).unwrap()
+        else {
+            panic!("expected a transaction")
+        };
+        id
+    }
+
+    struct Times {
+        first: u64,
+        pending: u64,
+        committed: Option<u64>,
+    }
+
+    impl Times {
+        fn seed(db: &Minigraf) -> Self {
+            let first = write(db, 1);
+            db.checkpoint().unwrap();
+            let pending = write(db, 2);
+            assert_eq!(db.wal_synced(), Some(true));
+            assert_eq!(db.snapshot().unwrap().pending_len(), 1);
+            let mut times = Self {
+                first,
+                pending,
+                committed: None,
+            };
+            times.check(db, Old);
+            times
+        }
+
+        fn check(&mut self, db: &Minigraf, history: State) {
+            let cursor = db
+                .query(
+                    r#"(query [:find ?n :valid-at "9999-12-31" :where [?e :n ?n] :order-by [?n]])"#,
+                )
+                .unwrap();
+            let (version, values) = match history {
+                Old => (2, vec![1, 2]),
+                New => (3, vec![1, 2, 3, 4]),
+                Later(_) => (4, vec![1, 2, 3, 4, 5]),
+            };
+            assert_eq!(cursor.snapshot_version().unwrap(), version);
+            let rows: Vec<_> = cursor
+                .map(|row| match row.unwrap().as_slice() {
+                    [Value::Integer(n)] => *n,
+                    _ => panic!("expected one integer"),
+                })
+                .collect();
+            assert_eq!(rows, values);
+
+            let entity = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, b":item");
+            let mut log = Vec::new();
+            for record in db.fact_log(&FactFilter::new()).unwrap() {
+                let r = record.unwrap();
+                assert!(r.entity == entity);
+                assert_eq!(r.attribute, ":n");
+                assert!(r.asserted);
+                assert_eq!(r.valid_from, r.tx_id.cast_signed());
+                assert_eq!(r.valid_to, i64::MAX);
+                let Value::Integer(n) = r.value else {
+                    panic!("expected an integer")
+                };
+                if r.tx_count == 3 {
+                    self.committed.get_or_insert(r.tx_id);
+                }
+                log.push((r.tx_count, r.tx_id, n));
+            }
+            log.sort_unstable();
+            let mut expected = vec![(1, self.first, 1), (2, self.pending, 2)];
+            if history != Old {
+                let id = self.committed.unwrap();
+                expected.extend([(3, id, 3), (3, id, 4)]);
+            }
+            if let Later(id) = history {
+                expected.push((4, id, 5));
+            }
+            assert_eq!(log, expected);
+        }
+    }
+
+    fn stage(db: &Minigraf, op: Commit) -> AnyTx<'_> {
+        let chunk = if op == Large { 1 } else { 10 };
+        let mut tx = AnyTx::begin(db, TxOptions::new().chunk_facts(chunk)).unwrap();
+        tx.execute("(transact [[:item :n 3] [:item :n 4]])")
+            .unwrap();
+        tx
+    }
+
+    fn calls(op: Commit, fault: Fault) -> u64 {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir.path().join("count.graph"), op);
+        Times::seed(&db);
+        let tx = stage(&db, op);
+        fault::arm(fault, u64::MAX);
+        let result = tx.commit();
+        let count = fault::count();
+        assert_eq!(fault::disarm(), None);
+        result.unwrap();
+        count
+    }
+
+    fn commit(tx: AnyTx<'_>, versioned: bool) -> Result<Option<u64>, MinigrafError> {
+        if !versioned {
+            return tx.commit().map(|()| None);
+        }
+        match tx {
+            AnyTx::Borrowed(tx) => tx.commit_with_version(),
+            AnyTx::Owned(tx) => tx.commit_with_version(),
+        }
+    }
+
+    fn each_api(test: impl Fn(bool)) {
+        for versioned in [false, true] {
+            test(versioned);
+            with_owned(|| test(versioned));
+        }
+    }
+
+    #[test]
+    fn successful_commits_agree() {
+        for op in [Append, Automatic, Large] {
+            each_api(|versioned| {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("success.graph");
+                let db = open(&path, op);
+                let mut times = Times::seed(&db);
+                assert_eq!(
+                    commit(stage(&db, op), versioned).unwrap(),
+                    versioned.then_some(3)
+                );
+                times.check(&db, New);
+                db.power_loss();
+                times.check(&open(&path, op), New);
+            });
+        }
+    }
+
+    fn check(op: Commit, fault: Fault, at: u64, site: Site, live: State, recovered: State) {
+        each_api(|versioned| {
+            // A successful follow-up can checkpoint. Check it on a separate run.
+            for follow_up in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("fault.graph");
+                let db = open(&path, op);
+                let mut times = Times::seed(&db);
+                let tx = stage(&db, op);
+                fault::arm(fault, at);
+                let result = commit(tx, versioned);
+                assert_eq!(fault::disarm(), Some(site), "{op:?} {fault:?} at {at}");
+                let err = result.unwrap_err();
+                let code = if site == Site::WalRemove {
+                    "WAL-006"
+                } else {
+                    "INT-000"
+                };
+                assert_eq!(err.code(), code);
+                assert!(err.to_string().contains("fault injection: EIO"), "{err}");
+                times.check(&db, live);
+                if !follow_up {
+                    db.kill();
+                    times.check(&open(&path, op), recovered);
+                } else if site == Site::WalRemove {
+                    times.check(&db, Later(write(&db, 5)));
+                } else {
+                    let refused = match site {
+                        Site::WalWrite | Site::WalSync => "WAL-007",
+                        Site::PageWrite | Site::PageSync | Site::PageRead => "STG-046",
+                        _ => unreachable!(),
+                    };
+                    let Err(err) = db.execute("(transact [[:item :n 5]])") else {
+                        panic!("write after {site:?} succeeded")
+                    };
+                    assert_eq!(err.code(), refused);
+                    times.check(&db, live);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn wal_write_fails_or_tears() {
+        for fault in [Fault::Eio, Fault::Torn(9)] {
+            check(Append, fault, 0, Site::WalWrite, Old, Old);
+        }
+    }
+
+    #[test]
+    fn wal_sync_keeps_entry() {
+        check(Append, Fault::SyncEio, 0, Site::WalSync, Old, New);
+    }
+
+    #[test]
+    fn wal_sync_loses_entry() {
+        check(Append, Fault::SyncLost, 0, Site::WalSync, Old, Old);
+    }
+
+    // Writes end with the meta page and then WAL removal. An automatic
+    // checkpoint also has the transaction's WAL append before its pages.
+    fn wal_removal(op: Commit) -> u64 {
+        let writes = calls(op, Fault::Eio);
+        assert!(writes >= if op == Large { 3 } else { 4 });
+        writes - 1
+    }
+
+    #[test]
+    fn automatic_checkpoint_page_failure() {
+        for at in 1..wal_removal(Automatic) {
+            check(Automatic, Fault::Eio, at, Site::PageWrite, New, New);
+        }
+        for at in [1, 2] {
+            for fault in [Fault::SyncEio, Fault::SyncLost] {
+                check(Automatic, fault, at, Site::PageSync, New, New);
+            }
+        }
+    }
+
+    #[test]
+    fn automatic_checkpoint_wal_removal() {
+        check(
+            Automatic,
+            Fault::Eio,
+            wal_removal(Automatic),
+            Site::WalRemove,
+            New,
+            New,
+        );
+    }
+
+    #[test]
+    fn large_before_meta() {
+        let reads = calls(Large, Fault::ReadEio);
+        for at in 0..reads {
+            check(Large, Fault::ReadEio, at, Site::PageRead, Old, Old);
+        }
+        for at in 0..wal_removal(Large) {
+            for fault in [Fault::Eio, Fault::Torn(9)] {
+                check(Large, fault, at, Site::PageWrite, Old, Old);
+            }
+        }
+        for fault in [Fault::SyncEio, Fault::SyncLost] {
+            check(Large, fault, 0, Site::PageSync, Old, Old);
+        }
+    }
+
+    #[test]
+    fn large_final_sync_keeps_meta() {
+        check(Large, Fault::SyncEio, 1, Site::PageSync, Old, New);
+    }
+
+    #[test]
+    fn large_final_sync_loses_meta() {
+        check(Large, Fault::SyncLost, 1, Site::PageSync, Old, Old);
+    }
+
+    #[test]
+    fn large_wal_removal() {
+        check(
+            Large,
+            Fault::Eio,
+            wal_removal(Large),
+            Site::WalRemove,
+            New,
+            New,
+        );
+    }
+}

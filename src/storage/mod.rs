@@ -614,6 +614,7 @@ pub trait LogSource: KeySource {
     /// The `last_checkpointed_tx_count` of this generation: every committed
     /// fact has a `tx_count` at or below it.
     fn last_tx(&self) -> u64;
+    fn dict(&self) -> dict::DictReader<'_>;
     /// Visit, in key order, the keys of `index` that start with `prefix` and
     /// sort after `after` (all of them when `None`), until `visit` returns false.
     fn walk(

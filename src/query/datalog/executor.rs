@@ -144,13 +144,13 @@ pub(crate) enum Answer {
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub enum QueryResult {
-    /// Transaction completed successfully. The inner value is the transaction ID
-    /// (Unix milliseconds). Use [`crate::db::Minigraf::current_tx_count`] to retrieve
-    /// the monotonic counter (`:as-of N` value) after a write.
+    /// Successful transaction. The value is its timestamp in Unix
+    /// milliseconds. For a write's own `:as-of` number, use an explicit
+    /// transaction and [`crate::WriteTransaction::commit_with_version`].
     Transacted(TxId),
-    /// Retraction completed successfully. The inner value is the transaction ID
-    /// (Unix milliseconds). Use [`crate::db::Minigraf::current_tx_count`] to retrieve
-    /// the monotonic counter (`:as-of N` value) after a write.
+    /// Successful retraction. The value is its timestamp in Unix
+    /// milliseconds. Concurrent writers can advance the allocation
+    /// counter before the caller reads it.
     Retracted(TxId),
     /// Query results: list of variable bindings
     QueryResults {

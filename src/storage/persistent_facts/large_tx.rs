@@ -9,6 +9,8 @@
 //! The caller holds the database's write lock throughout.
 
 use super::PersistentFactStorage;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+use crate::db::version_races;
 use crate::error::{ErrorCode, bail_coded, err_coded};
 use crate::graph::storage::{check_one_window_per_triple, check_valid_windows};
 use crate::graph::types::{Fact, TxId};
@@ -86,10 +88,11 @@ impl LargeTx {
         self.tx_id
     }
 
-    /// Whether a statement wrote facts into the working trees. A transaction
-    /// with none commits nothing and takes no `tx_count`, as a small one.
-    pub(crate) fn wrote(&self) -> bool {
-        self.written
+    /// The reserved `tx_count` if a statement wrote facts into the working
+    /// trees. Otherwise, like a small transaction with nothing staged, this
+    /// transaction commits nothing and consumes no number.
+    pub(crate) fn written_tx_count(&self) -> Option<u64> {
+        self.written.then_some(self.tx_count)
     }
 }
 
@@ -336,12 +339,16 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
         }
         self.dirty = false;
         let reader = self.activate(new_meta);
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Synced);
         self.storage.publish(
             reader,
             new_meta.generation,
             tx.pending_len,
             std::mem::take(&mut tx.freed),
         );
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Published);
         Ok(())
     }
 

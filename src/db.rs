@@ -685,6 +685,10 @@ impl Inner {
             .write_lock
             .lock()
             .map_err(|_| err_coded!(ErrorCode::Api001))?;
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        if slot.owned {
+            version_races::pause(version_races::Point::Waiting);
+        }
         while slot.owned {
             slot = self
                 .write_free
@@ -967,28 +971,39 @@ impl Minigraf {
 
     /// Execute a Datalog command as a self-contained implicit transaction.
     ///
-    /// For file-backed databases, the WAL entry is written **before** facts are
-    /// applied to the in-memory store. A successful return means the facts are in
-    /// both the WAL and the in-memory store; a crash after this call returns will
-    /// replay the facts on next open.
+    /// An ordinary file-backed write appends its facts to the WAL **before**
+    /// applying them in memory. On success the facts are visible in memory
+    /// and recorded in the WAL unless a checkpoint has already moved them
+    /// into the database file. In either sync mode, a process crash preserves
+    /// the write. The next open replays any uncheckpointed entries.
     ///
-    /// If the WAL write fails, an error is returned and the in-memory store is
-    /// left unchanged. The WAL may then end in a partial entry, so later writes
-    /// through this handle fail with WAL-007 until the database is reopened or
-    /// a [`checkpoint`](Self::checkpoint) succeeds; reads keep working. Whether
-    /// the failed transaction is durable is unknown: after a reopen it is there
-    /// in full or not at all.
-    ///
-    /// Returns `Err` if called from the same thread that holds an active
-    /// `WriteTransaction` (use `tx.execute()` instead).
+    /// [`SyncMode::Full`] (the default) syncs the WAL before publication, so
+    /// the write also survives an OS crash or power loss. [`SyncMode::Normal`]
+    /// skips that sync. Recovery keeps the prefix of complete entries that
+    /// reached disk. A later successful `Full` write or checkpoint makes
+    /// earlier `Normal` writes durable. A large file-backed write commits
+    /// directly as a checkpoint and is durable in either mode.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
-    /// - A `WriteTransaction` is already active on **this thread** (deadlock prevention).
-    /// - Parsing fails.
-    /// - Execution fails.
-    /// - WAL write fails (file-backed databases).
+    /// Returns an error on parsing, execution or storage failure. Calling
+    /// this method on the same thread that holds an active [`WriteTransaction`]
+    /// returns `INT-001`. Use [`WriteTransaction::execute`] instead. The same
+    /// restriction applies on the thread that began an open owned transaction
+    /// on this database.
+    ///
+    /// If writing or syncing a WAL entry fails, the handle does not publish
+    /// the facts. Reads keep working, but the WAL may end in a partial entry.
+    /// Later fact writes through this handle fail with `WAL-007` until a
+    /// successful [`checkpoint`](Self::checkpoint) or reopen. After reopening,
+    /// the failed transaction is present in full or absent entirely.
+    ///
+    /// An automatic checkpoint can fail **after** the facts become visible.
+    /// If a large write's final meta page sync fails, this handle does not
+    /// show the write, but it may be present after reopening. Removing the
+    /// WAL can fail after the large write has committed.
+    /// After an I/O error, reopen and check the data before retrying.
+    /// See the [durability guide](https://github.com/project-minigraf/minigraf/blob/main/docs/DURABILITY.md#failures-while-running).
     pub fn execute(&self, input: &str) -> Result<QueryResult, MinigrafError> {
         self.execute_inner(input).map_err(MinigrafError::from)
     }
@@ -1220,7 +1235,11 @@ impl Minigraf {
             DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api012, "retract"),
             DatalogCommand::Rule(_) => bail_coded!(ErrorCode::Api012, "rule"),
         }
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Selecting);
         let snapshot = self.inner.fact_storage.snapshot()?;
+        #[cfg(all(test, not(target_arch = "wasm32")))]
+        version_races::pause(version_races::Point::Selected);
         let answer = self.read_executor(snapshot.clone()).open(cmd)?;
         Cursor::open(answer, snapshot)
     }
@@ -1509,14 +1528,21 @@ impl Minigraf {
         }
     }
 
-    /// Returns the current monotonic transaction counter.
+    /// Returns the transaction allocation counter, initially zero for a new
+    /// database. `:as-of N` compares each fact's `tx_count` against `N` in
+    /// this numbering.
     ///
-    /// This is the value that `:as-of N` compares against. After a successful
-    /// [`execute`](Self::execute) that returns [`QueryResult::Transacted`] or
-    /// [`QueryResult::Retracted`], this reflects the count of that transaction.
+    /// Each successful autocommit `transact` or `retract` increments the
+    /// counter once, regardless of batch size. An explicit transaction
+    /// increments it once for all the facts it commits across all statements,
+    /// including `update`. An explicit commit with no facts uses no number.
     ///
-    /// Starts at 0 for a new database and increments once per `transact`/`retract` call,
-    /// regardless of how many facts the batch contains.
+    /// The counter can advance before facts become visible, and empty or
+    /// failed writes can leave gaps. Another writer can also advance it
+    /// between a commit and this call. To identify a read's history, use
+    /// [`Cursor::snapshot_version`]. For an explicit write's own `:as-of`
+    /// number, use [`WriteTransaction::commit_with_version`] or
+    /// [`OwnedWriteTransaction::commit_with_version`].
     pub fn current_tx_count(&self) -> u64 {
         self.inner.fact_storage.current_tx_count()
     }
@@ -2356,16 +2382,15 @@ impl TxState {
 
     /// Commit what is staged. On an error the caller rolls back what is
     /// left (a large transaction's working state).
-    fn commit(&mut self, ctx: &mut WriteContext, inner: &Inner) -> Result<()> {
+    fn commit(&mut self, ctx: &mut WriteContext, inner: &Inner) -> Result<Option<u64>> {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.large.is_some() {
+        if let Some(tx) = &self.large {
             // A failed handle is refused; the caller rolls the transaction back.
             refuse_if_failed(ctx)?;
-            // No statement wrote a fact: nothing to commit, no tx_count taken.
-            if !self.large.as_ref().is_some_and(|tx| tx.wrote()) {
+            let version = tx.written_tx_count();
+            if version.is_none() {
                 self.rollback(ctx);
-            }
-            if let (
+            } else if let (
                 Some(tx),
                 WriteContext::File {
                     pfs,
@@ -2378,7 +2403,7 @@ impl TxState {
                 pfs.commit_large(tx)?;
                 Minigraf::delete_wal(wal, db_path, wal_entry_count)?;
             }
-            return Ok(());
+            return Ok(version);
         }
         let facts_to_commit = self.staged.take_facts();
 
@@ -2391,7 +2416,7 @@ impl TxState {
             // WAL write includes size validation — no separate check needed.
 
             // Write WAL entry FIRST — if this fails, no facts have been applied
-            // to shared FactStorage, so the database remains in a clean state.
+            // to shared FactStorage, so nothing is published on this handle.
             let should_checkpoint = WriteTransaction::wal_write_stamped_batch(
                 ctx,
                 &inner.options,
@@ -2402,15 +2427,20 @@ impl TxState {
 
             // WAL succeeded — now apply facts to shared FactStorage, in one
             // batch so no query sees part of the transaction (#554).
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            version_races::pause(version_races::Point::Allocated);
             let _ = inner.fact_storage.load_facts(stamped)?;
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            version_races::pause(version_races::Point::Published);
 
             // Trigger auto-checkpoint AFTER facts are in FactStorage so the
             // checkpoint captures the newly written facts.
             if should_checkpoint {
                 Minigraf::do_checkpoint(&inner.fact_storage, ctx)?;
             }
+            return Ok(Some(tx_count));
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Discard everything staged, and a large transaction's working state
@@ -2641,25 +2671,76 @@ impl<'a> WriteTransaction<'a> {
         statement::tx_chunk_facts(self.state.chunk_facts)
     }
 
-    /// Commit this transaction atomically.
+    /// Commit this transaction atomically and release the write lock.
+    /// Use [`Self::commit_with_version`] to obtain its version.
     ///
-    /// All buffered facts are stamped with a single `tx_count` / `tx_id`, then
-    /// the WAL entry is written (and synced, unless the transaction's mode is
-    /// `SyncMode::Normal`: [`TxOptions::synchronous`]) **before** any fact is
-    /// applied to the shared `FactStorage`.  This guarantees that if the WAL write fails the
-    /// database is left completely unchanged (clean rollback — no cleanup needed).
+    /// All buffered facts that this transaction commits are stamped with
+    /// a single `tx_count` and `tx_id`. An ordinary file-backed commit writes
+    /// those facts in one WAL entry before publishing them. The transaction's
+    /// mode ([`TxOptions::synchronous`]) governs the sync. [`SyncMode::Full`]
+    /// syncs the entry before publication and [`SyncMode::Normal`] skips it.
+    /// A large transaction commits as a checkpoint in either mode.
     ///
     /// # Errors
     ///
-    /// Returns an error if the WAL write or fact application fails.
-    pub fn commit(mut self) -> Result<(), MinigrafError> {
-        // On an error the drop rolls the transaction back.
-        self.state
+    /// Validation, storage or fact application can fail. A failed WAL
+    /// append leaves the facts unpublished on this handle, but recovery
+    /// may find a complete entry. If a large transaction's final meta page
+    /// sync fails, this handle does not show the transaction. After reopening,
+    /// it is present in full if the new meta page survived, otherwise absent.
+    ///
+    /// An automatic checkpoint can fail after publication, as can WAL
+    /// removal after a large commit. After an I/O error, reopen and check
+    /// the data before retrying.
+    /// See the [durability guide](https://github.com/project-minigraf/minigraf/blob/main/docs/DURABILITY.md#failures-while-running).
+    pub fn commit(self) -> Result<(), MinigrafError> {
+        self.commit_with_version().map(|_| ())
+    }
+
+    /// Commit as [`Self::commit`] does and return this transaction's version.
+    ///
+    /// `Some(v)` gives the `tx_count` stamped on every assertion and retraction
+    /// this transaction recorded, even if the current answer did not change.
+    /// `None` means the commit succeeded with no facts to record and used no
+    /// transaction number.
+    ///
+    /// Within one open database and its clones, until the counter is exhausted,
+    /// [`Cursor::snapshot_version`] is at least `v` exactly when the read's
+    /// history contains this commit, even if filters hide its facts. Compare
+    /// only within that open database. Numbers can be reused after a reopen.
+    ///
+    /// Versions exclude rules, registered functions and the current time.
+    /// Success reflects the chosen sync mode and does not independently
+    /// verify durability. Unsynced [`SyncMode::Normal`] writes can be lost.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::commit`]. An error carries no version.
+    /// An automatic checkpoint can fail after publication, as can WAL removal
+    /// after a large commit. After an I/O error, reopen and check the data
+    /// before retrying. See the [durability guide](https://github.com/project-minigraf/minigraf/blob/main/docs/DURABILITY.md#failures-while-running).
+    ///
+    /// ```
+    /// # use minigraf::{Minigraf, MinigrafError};
+    /// # fn main() -> Result<(), MinigrafError> {
+    /// let db = Minigraf::in_memory()?;
+    /// let mut tx = db.begin_write()?;
+    /// tx.execute("(transact [[:alice :age 30]])")?;
+    /// let version = tx.commit_with_version()?.unwrap();
+    /// let read = db.query("(query [:find ?age :where [?e :age ?age]])")?;
+    /// assert_eq!(read.snapshot_version()?, version);
+    /// assert_eq!(db.begin_write()?.commit_with_version()?, None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn commit_with_version(mut self) -> Result<Option<u64>, MinigrafError> {
+        let version = self
+            .state
             .commit(&mut self.guard.ctx, self.inner)
             .map_err(MinigrafError::from)?;
         self.committed = true;
         set_write_tx_active(false);
-        Ok(())
+        Ok(version)
     }
 
     /// Write a pre-stamped batch of facts to the WAL, synced if `sync` is
@@ -3012,15 +3093,58 @@ impl OwnedWriteTransaction {
             .map_err(MinigrafError::from)
     }
 
-    /// Commit this transaction atomically, as [`WriteTransaction::commit`]
-    /// does, and release the write lock. A commit that fails rolls the
-    /// transaction back.
+    /// Commit as [`WriteTransaction::commit`] does and release the write lock.
+    /// Use [`Self::commit_with_version`] to obtain its version.
     ///
     /// # Errors
     ///
-    /// As [`WriteTransaction::commit`]; `API-001` if the write lock is
-    /// poisoned.
-    pub fn commit(mut self) -> Result<(), MinigrafError> {
+    /// Returns the same errors as [`WriteTransaction::commit`], plus `API-001`
+    /// if the write lock is poisoned. If a large transaction's final meta
+    /// page sync fails, this handle does not show the transaction, but it
+    /// may be present after reopening. An automatic checkpoint can fail
+    /// after publication, as can WAL removal after a large commit. After
+    /// an I/O error, reopen and check the data before retrying.
+    /// See the [durability guide](https://github.com/project-minigraf/minigraf/blob/main/docs/DURABILITY.md#failures-while-running).
+    pub fn commit(self) -> Result<(), MinigrafError> {
+        self.commit_with_version().map(|_| ())
+    }
+
+    /// Commit and release the write lock, returning the `tx_count` of this
+    /// transaction's assertions and retractions as `Some(v)`. A successful
+    /// commit with no facts to record returns `None` and consumes no number.
+    ///
+    /// Within one open database and its clones, until the counter is exhausted,
+    /// [`Cursor::snapshot_version`] is at least `v` exactly when the read's
+    /// history contains this commit, even if filters hide its facts. Do not
+    /// compare versions across opens. Rules, registered functions and the
+    /// current time are outside the version.
+    ///
+    /// As with [`WriteTransaction::commit_with_version`], success reflects
+    /// the chosen sync mode and does not independently verify durability.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::commit`], including `API-001` for
+    /// a poisoned write lock. An error carries no version. An automatic
+    /// checkpoint can fail after publication, as can WAL removal after a
+    /// large commit. After an I/O error, reopen and check the data before
+    /// retrying. See the [durability guide](https://github.com/project-minigraf/minigraf/blob/main/docs/DURABILITY.md#failures-while-running).
+    ///
+    /// ```
+    /// # use minigraf::{Minigraf, MinigrafError};
+    /// # fn main() -> Result<(), MinigrafError> {
+    /// let db = Minigraf::in_memory()?;
+    /// let mut tx = db.begin_write_owned()?;
+    /// tx.execute("(transact [[:alice :age 30]])")?;
+    /// let commit = std::thread::spawn(move || tx.commit_with_version());
+    /// let version = commit.join().unwrap()?.unwrap();
+    /// let read = db.query("(query [:find ?age :where [?e :age ?age]])")?;
+    /// assert_eq!(read.snapshot_version()?, version);
+    /// assert_eq!(db.begin_write_owned()?.commit_with_version()?, None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn commit_with_version(mut self) -> Result<Option<u64>, MinigrafError> {
         let result = match self.db.inner.write_lock.lock() {
             Ok(mut slot) => {
                 let committed = self.state.commit(&mut slot.ctx, &self.db.inner);
@@ -4652,3 +4776,9 @@ mod incoming_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod update_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod commit_version_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod version_races;
