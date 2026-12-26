@@ -13,7 +13,7 @@ A file-backed database is two files in one directory:
 | `app.graph` | Every checkpointed fact: four indexes, a dictionary, long strings, a free list, and two meta pages | Permanent |
 | `app.graph.wal` | Every transaction committed since the last checkpoint, one CRC32-protected entry each | Created by the first write after a checkpoint, deleted by the next checkpoint |
 
-A transaction is **committed** when `execute("(transact ...)")`, `execute("(retract ...)")` or `WriteTransaction::commit()` returns `Ok`. On the ordinary path, where staged facts stay at or below `transaction_chunk_facts`, each commit writes one WAL entry and applies the facts in memory (a checkpoint may then move them into `app.graph`). A transaction is never applied in part: after a crash it is there in full or not at all. An ordinary `WriteTransaction` that is rolled back or dropped without `commit()` writes nothing. [Large transactions](#large-transactions) write working pages before commit and commit directly to `app.graph`.
+A successful `transact` or `retract` through `Minigraf::execute`, or a successful `commit()` or `commit_with_version()` on a borrowed or owned write transaction, confirms the commit. [Some errors come after publication](#failures-while-running). On the ordinary path, where staged facts stay at or below `transaction_chunk_facts`, a transaction with facts to record writes one WAL entry and applies the facts in memory. A checkpoint may then move them into `app.graph`. After a crash the transaction is there in full or absent entirely. Rolling back or dropping an ordinary transaction before commit writes nothing. [Large transactions](#large-transactions) write working pages before commit and commit directly to `app.graph`.
 
 A **checkpoint** copies the committed transactions from memory into `app.graph` and deletes the WAL. It runs:
 
@@ -26,6 +26,21 @@ A **checkpoint** copies the committed transactions from memory into `app.graph` 
 A checkpoint is copy-on-write. It writes new pages only where the current meta page does not point, syncs them, then writes the other meta page and syncs again. That meta page is the only commit point. A crash at any moment leaves the previous checkpoint intact, and transactions already in the WAL can be replayed. Every page carries a CRC32, its own page id and the checkpoint generation that wrote it, checked on every read.
 
 Rules (`(rule ...)`) and registered aggregates and predicates live in memory, not in the file. Register them again after every open (rule persistence is #241).
+
+## Read and commit versions
+
+In the next 3.0.0-line release, Rust callers can compare two versions to tell whether a concurrent read included a write.
+
+- `commit_with_version()?` on a `WriteTransaction` or `OwnedWriteTransaction` gives `Some(v)` for the `tx_count` stamped on all its assertions and retractions. Even retracting an absent fact records a retraction. `None` means the commit succeeded with nothing to record and used no number. An error carries no version.
+- `Cursor::snapshot_version()?` gives the newest recorded `tx_count` in the fact history selected by `Minigraf::query` or `PreparedQuery::query`, or 0 for an empty history. Later commits do not change it, even if you first ask after reading the last batch. The lookup can fail while reading the file without moving the cursor. A successful lookup does not guarantee delivery of later batches.
+
+**Within one open database**, the read's version is at least `v` exactly when its history includes that commit, even if `:as-of`, `:valid-at` or other filters hide its facts. This covers the handle, its clones and their cursors, prepared queries and transactions, until the `u64` counter runs out. `LogWriter::advance_tx_count(u64::MAX)` can exhaust it. Checkpoints and index rebuilds create no version. Empty or failed writes can leave gaps, and a concurrent writer can advance `current_tx_count()` before publishing its facts.
+
+Equal versions mean equal fact history within that scope. Answers can differ because rules, registered functions and the current time used by default for valid time are outside the version. Queries inside a write transaction can see staged facts and have no public version.
+
+**Neither number verifies durability.** A read can include a commit whose call has yet to return or returned an error. A successful commit has the guarantees of its [sync mode](#what-survives-a-crash). A power loss or a later failed sync can lose unsynced `Normal` commits.
+
+Reopening the same history preserves its number, but the file has no identity that lets you compare versions across opens. A restore, copy or import can put a different history behind the same number. After reopening, a later commit can reuse the number of a lost `Normal` commit or a failed write.
 
 ## What survives a crash
 
@@ -60,7 +75,7 @@ On a file-backed database, a transaction becomes **large** when its staged facts
 
 Before writing the first page, the transaction makes sure a WAL exists. If a crash interrupts the transaction before commit, the WAL header identifies the base generation to reopen; it does not contain the large transaction's writes. If it creates the WAL, it writes and syncs the header and syncs the parent directory, even in `Normal` mode; an existing WAL retains its earlier entries.
 
-A large `WriteTransaction` rolled back or dropped without `commit()` may therefore have created that WAL and written index and dictionary pages, long-value pages, and temporary claims-tree pages used to track triples replaced by a statement. These writes may include copies of earlier committed, uncheckpointed facts as well as the transaction's own facts. Rollback publishes no meta page and leaves the committed state unchanged: the written pages are free in the active generation or beyond its page count. It does not erase those bytes or delete the WAL. The handle is marked dirty so the next checkpoint writes a meta page before removing the WAL. A crash before the large transaction's commit point likewise leaves its facts uncommitted; only earlier transactions in the WAL are replayed.
+A large transaction rolled back or dropped before commit may therefore have created that WAL and written index and dictionary pages, long-value pages, and temporary claims-tree pages used to track triples replaced by a statement. These writes may include copies of earlier committed, uncheckpointed facts as well as the transaction's own facts. Rollback publishes no meta page and leaves the committed state unchanged: the written pages are free in the active generation or beyond its page count. It does not erase those bytes or delete the WAL. The handle is marked dirty so the next checkpoint writes a meta page before removing the WAL. A crash before the large transaction's commit point likewise leaves its facts uncommitted; only earlier transactions in the WAL are replayed.
 
 **What durability assumes.** A sync is only as good as the storage under it. Minigraf assumes that when `fdatasync`/`fsync` (`FlushFileBuffers` on Windows) returns, the data is on stable storage. Disks or controllers with a volatile write cache that ignore flushes, virtual machines with an "unsafe" disk cache mode, and some network or FUSE filesystems break that assumption, and a power loss there can lose committed transactions or tear a page. A torn or rotted page is detected by its checksum on the next read (`STG-029`); it is not silently read.
 
@@ -176,14 +191,18 @@ A read-only open (`OpenOptions::read_only(true)`) applies the WAL in memory but 
 
 ## Failures while running
 
-When a write or sync fails (a full disk, an I/O error), the call that hit it returns the error, with the operating system's message in it. The handle then protects the file:
+A write can return an I/O error before or after its facts become visible. This applies to autocommit `execute` and to both `commit()` and `commit_with_version()`.
 
-- **A WAL write fails.** The transaction is not applied in memory. Whether it is durable is unknown: if its entry reached the disk whole, it comes back on the next open. Every later write through the handle fails with `WAL-007` until the database is reopened or a `checkpoint()` succeeds. Queries keep working.
-- **A checkpoint fails** (automatic, explicit, at close, or in `rebuild_indexes()`). It is never retried on that handle, because after a failed `fsync` the kernel may have dropped the written pages while marking them clean. Every later write, checkpoint and index rebuild fails with `STG-046`; queries keep working; the close-time checkpoint is skipped. On reopen, the database reads the newest complete checkpoint and replays the WAL. An unsynced WAL entry in `Normal` mode may be lost if power fails.
+- **Appending or syncing a WAL entry fails.** The handle does not show the transaction. If a complete entry survives until reopen, recovery replays it. Reads keep working. Later fact writes through this handle fail with `WAL-007` until reopen or a successful checkpoint.
+- **A checkpoint page write or sync fails** (automatic, explicit, at close, or in `rebuild_indexes()`). An automatic checkpoint runs after publication, so the handle already shows the write. Reopening reads the newest complete checkpoint and replays the surviving WAL entries.
+- **A large commit fails while writing or syncing pages.** The handle does not show the transaction. If the new meta page was never written, the earlier checkpoint and WAL still govern recovery. If the final sync failed, the whole transaction may be present after reopening, depending on whether the new meta page survived.
+- **WAL removal fails after a checkpoint or large commit** (`WAL-006`). The save succeeded and the facts are visible. This failure alone does not block later writes. Replay skips entries the checkpoint already includes.
 
-An automatic checkpoint runs inside the write that reaches the threshold. If it fails, `transact` or `commit()` can return an error after the WAL entry was written and the facts were applied in memory. Before retrying a write that returned an I/O error, reopen the database and check whether the write took effect.
+After a page write or sync failure in a checkpoint or large commit, later writes, checkpoints and index rebuilds through that handle fail with `STG-046`. Queries keep working. Minigraf does not retry the save, even at close, because a failed sync can leave the kernel treating discarded pages as clean.
 
-To recover from either: fix the cause (free disk space, check the device and the kernel log), drop every clone of the handle, and open the database again.
+**If the outcome is uncertain, stop writing.** Keep `app.graph` and its WAL together. Do not delete or repair either file. To preserve the exact files, take an [atomic filesystem or volume snapshot](#backups) **before closing**. Dropping the last handle normally runs a best-effort checkpoint. After a failed WAL append it can save just the facts visible in memory and remove the WAL, discarding even a complete entry for the uncertain write.
+
+Fix the underlying problem (for example, free disk space or check the device and kernel log), drop every clone and reopen. Compare the data with the expected change before retrying. Check the fact log if the current answer alone cannot tell you whether the write took effect.
 
 ## Where a database can live
 
@@ -290,7 +309,7 @@ Every error has a code (`MinigrafError::code()`); the [error reference](https://
 |---|---|
 | **Retry later.** Nothing is wrong with the file | `STG-026` (another process holds the database: wait for it to exit) |
 | **Fix the setup.** The file is fine | `STG-025` (this process already has the file open: reuse that handle), `STG-027` (the filesystem cannot lock), `STG-042` (no file at the path, read-only open), `STG-043` (the log writer's target exists), `WAL-006` (the WAL could not be deleted after a checkpoint, usually directory permissions; nothing is lost) |
-| **Reopen.** The handle refuses writes; every committed transaction is in the WAL | `STG-046`, `WAL-007`, an I/O error from a write or checkpoint (fix the cause first), `API-001` (a thread panicked while holding the write lock) |
+| **Reopen.** The handle refuses further fact writes for the three codes listed here. Other I/O errors may also block writes. [Check the data before retrying a write](#failures-while-running). | `STG-046`, `WAL-007` (a successful checkpoint can also clear this refusal), `API-001` (a thread panicked while holding the write lock), or an I/O error from a write or checkpoint (fix the cause first) |
 | **Use another library version.** The file is not modified | `STG-006` (format newer than this library), `STG-028` (format older than v7: open with v2.x first), `WAL-002` (WAL from another version: open with that version and `checkpoint()`) |
 | **Check the file's origin.** The file is not modified | `STG-034` (unknown `required_features` bits: a defensive check that a released 3.x should never hit; see [Within v3](#within-v3)) |
 | **Repair.** Found by `verify()` | `STG-035`, `STG-038`, `STG-039` → `rebuild_indexes()`. `STG-036`, `STG-040` → restore |

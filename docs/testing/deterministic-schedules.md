@@ -23,13 +23,17 @@ no shared in-process snapshot and remains covered by recovery tests.
 
 `src/graph/storage/deterministic.rs` runs three small workloads against the
 **real** `FactStorage`, `Snapshot` and `Pins` implementations. Only their locks
-and transaction-counter atomic are substituted. The checkpoint reader is an
-immutable list of facts: disk pages, WAL and the allocator are outside this
-experiment. A yield in the batch's input iterator exposes the per-fact gap in
-the negative control; in the correct code the batch lock spans that yield.
+and transaction-counter atomic are substituted. Each workload checks that the
+snapshot version matches the rows, including after a concurrent append.
+The checkpoint workload builds two indexed readers on `MemoryBackend` in a
+separate Shuttle run, so a snapshot with no pending facts can look up its
+newest transaction. The recorded schedule covers publication and reads,
+excluding index construction, file I/O and the WAL. A yield in the batch's
+input iterator exposes the per-fact gap in the negative control. In the
+correct code the batch lock spans that yield.
 
 The substitutions require **all** of `cfg(test)`, `cfg(minigraf_shuttle)` and a
-native target. Shuttle 0.9.8 is a conditional, native dev dependency. Ordinary
+native target. Shuttle 0.9.12 is a conditional, native dev dependency. Ordinary
 tests, production builds and WASM use `std`; no public API, file format or
 production algorithm changes. `std::sync::Arc` remains the ownership primitive;
 the instrumented locks schedule access to the shared contents. Other modules'
@@ -103,6 +107,11 @@ correct page reclamation by the actual allocator. #558's page-overwrite defect
 was v2.x-only and is not claimed to exist on v3.
 
 ## Measurements and recommendation
+
+The measurements and saved schedules below predate #1027. They used an
+immutable list of facts for the checkpoint reader and did not check versions.
+See [read and commit version verification](1027-snapshot-versions.md) for
+the indexed workload.
 
 On the designated bench machine (Linux x86-64, Rust 1.99.1), all three deliberate
 faults were detected with seed 760 and a budget of 1,000 executions. Each saved
