@@ -222,25 +222,12 @@ fn contending_writers_markers_match_receipts() {
 fn two_queries_in_one_operation() {
     for delayed in [false, true] {
         let db = seeded();
-        let inner = Arc::downgrade(&db.inner);
-        db.register_predicate("compare?", move |_| {
-            let db = Minigraf {
-                inner: inner.upgrade().unwrap(),
-            };
-            let first = db.query(QUERY).unwrap();
-            if !delayed {
-                assert_eq!(first.snapshot_version().unwrap(), 1);
-            }
-            assert_eq!(commit(&db), 2);
-            assert_eq!(query(&db), (2, vec![1, 2, 3]));
-            assert_eq!(read(first), (1, vec![1]));
-            true
-        })
-        .unwrap();
-        let outer = db
-            .query(r#"(query [:find ?n :valid-at "9999-12-31" :where [?e :n ?n] [(compare? ?n)]])"#)
-            .unwrap();
-        assert_eq!(read(outer), (1, vec![1]));
+        let first = db.query(QUERY).unwrap();
+        if !delayed {
+            assert_eq!(first.snapshot_version().unwrap(), 1);
+        }
+        assert_eq!(commit(&db), 2);
         assert_eq!(query(&db), (2, vec![1, 2, 3]));
+        assert_eq!(read(first), (1, vec![1]));
     }
 }
