@@ -1171,11 +1171,13 @@ mod worker {
         put(&db, 0..3).await;
         let mut cursor = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
         let pq = db.prepare("(query [:find ?n :where [?e :n ?n]])").unwrap();
+        assert!(cursor.snapshot_version().is_ok());
         let other = BrowserDb::open_in_memory().unwrap();
         put(&other, 10..12).await;
         db.import_graph(other.export_graph().unwrap())
             .await
             .expect("import");
+        assert_eq!(code_of(&rejection(cursor.snapshot_version())), "API-018");
         assert_eq!(code_of(&rejection(cursor.next_batch(10))), "API-018");
         assert_eq!(
             code_of(&rejection(pq.execute(JsValue::UNDEFINED))),

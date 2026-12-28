@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Browser cursors expose `snapshotVersion(): bigint`, and `BrowserWriteTransaction.commitWithVersion()` resolves to the transaction's own number, or `undefined` if it recorded no facts ([#1031](https://github.com/project-minigraf/minigraf/issues/1031)). The number resolves only after the IndexedDB flush succeeds. After a memory or IndexedDB `importGraph()`, earlier cursors still return their rows, but their `snapshotVersion()` fails with `API-018`. `commit()` is unchanged.
+
 - Rust cursors from direct and prepared queries expose the selected fact history through `Cursor::snapshot_version()` ([#1027](https://github.com/project-minigraf/minigraf/issues/1027)). Both `WriteTransaction` and `OwnedWriteTransaction` offer `commit_with_version()`, returning the transaction's own `tx_count` or `None` if it recorded no facts. Existing `commit()` and `QueryResult` are unchanged. See [how to compare versions](docs/DURABILITY.md#read-and-commit-versions) and [when a write can return an error after publication](docs/DURABILITY.md#failures-while-running).
 
 - Browser write transactions accept literal `update` through `execute` and typed queries/updates through synchronous `executeWith(datalog, bindings?)`, using the prepared-query bind forms (#1015). Core update discovery is shared with native transactions; nothing is staged on failure and persistence starts only at commit. Lifecycle checks precede bind getters, and callback/getter reentry returns `INT-001`. Database and prepared entry points still reject updates. The former `tx_tests::update_entry_points_reject` test now checks transaction success while retaining database rejection checks.
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- `Cursor::snapshot_version()` no longer walks the whole transaction history when the last saved transaction number recorded no facts ([#1031](https://github.com/project-minigraf/minigraf/issues/1031)). The cost now follows the gap in the numbers, and reads of one checkpoint share the result.
 - Current point lookups and entity and attribute scans skip retired pending and staged values ([#1017](https://github.com/project-minigraf/minigraf/issues/1017)). Scans can check encoded keys when pending writes overlap checkpointed data. Repeated point lookups reuse live checkpointed values across ordinary checkpoints within a [1 MiB bound](docs/CONFIGURATION.md#current-point-lookups). Newly warmed keys can displace earlier entries. Historical reads and `update` work charges are unchanged.
 - Staged query indexes are built on demand rather than during statement acceptance (#944). Distribution size and staging/commit medians against `de068550d` are recorded in the [verification report](docs/testing/944-derived-writes.md).
 

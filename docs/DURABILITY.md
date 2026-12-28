@@ -29,10 +29,11 @@ Rules (`(rule ...)`) and registered aggregates and predicates live in memory, no
 
 ## Read and commit versions
 
-In the next 3.0.0-line release, Rust callers can compare two versions to tell whether a concurrent read included a write.
+In the next 3.0.0-line release, Rust and browser callers can compare two versions to tell whether a concurrent read included a write.
 
 - `commit_with_version()?` on a `WriteTransaction` or `OwnedWriteTransaction` gives `Some(v)` for the `tx_count` stamped on all its assertions and retractions. Even retracting an absent fact records a retraction. `None` means the commit succeeded with nothing to record and used no number. An error carries no version.
 - `Cursor::snapshot_version()?` gives the newest recorded `tx_count` in the fact history selected by `Minigraf::query` or `PreparedQuery::query`, or 0 for an empty history. Later commits do not change it, even if you first ask after reading the last batch. The lookup can fail while reading the file without moving the cursor. A successful lookup does not guarantee delivery of later batches.
+- In the browser, `BrowserCursor.snapshotVersion()` returns a `bigint`. `BrowserWriteTransaction.commitWithVersion()` returns a promise of a `bigint`, or of `undefined` when there was nothing to record. It resolves after the IndexedDB flush, so a rejected commit has no number even if reads already show its facts. An `importGraph()` starts a new history: earlier cursors then fail with `API-018` when asked for their version.
 
 **Within one open database**, the read's version is at least `v` exactly when its history includes that commit, even if `:as-of`, `:valid-at` or other filters hide its facts. This covers the handle, its clones and their cursors, prepared queries and transactions, until the `u64` counter runs out. `LogWriter::advance_tx_count(u64::MAX)` can exhaust it. Checkpoints and index rebuilds create no version. Empty or failed writes can leave gaps, and a concurrent writer can advance `current_tx_count()` before publishing its facts.
 

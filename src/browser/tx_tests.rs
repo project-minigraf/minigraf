@@ -475,6 +475,7 @@ async fn transaction_reentry_through_js_is_int001() {
             "execute",
             "executeWith",
             "commit",
+            "commitWithVersion",
             "rollback",
             "incomingRefs",
         ] {

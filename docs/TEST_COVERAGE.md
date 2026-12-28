@@ -2,9 +2,23 @@
 
 ## Coverage Summary
 
+**#1031 browser read and commit versions.** 14 new `wasm_bindgen_test` cases
+bring the browser inventory to **131 main-thread / 164 dedicated-worker
+tests**. Native counts are unchanged.
+
+- `src/browser/version_tests.rs` checks versions before, between and after
+  batches, filters, empty commits, numbers up to `u64::MAX` through JavaScript,
+  closed cursors, imports, a failed lookup and a call from a user function.
+- `src/browser/flush_tests.rs` checks that a number resolves only after its own
+  flush, and that failed, refused and unstarted flushes give none.
+- `tests/browser/versions.ts` checks the exact generated TypeScript types.
+- `snapshot_version_bounds_page_reads` now covers gaps of 1 and 1,000 numbers.
+  Page reads were the same at 1,024 and 65,536 transactions (4 and 24), and a
+  repeated lookup read none.
+
 **#1027 read and commit versions.** The default native suite passes
 **2,333 tests, 23 ignored, 0 failed** (**2,356 total**). With `test-hooks`,
-2,373 pass and 32 are ignored. Browser counts are unchanged at **117
+2,373 pass and 32 are ignored. Browser counts were unchanged at **117
 main-thread and 150 dedicated-worker tests**.
 
 - `tests/snapshot_version_test.rs` and `src/cursor.rs` cover direct and prepared
