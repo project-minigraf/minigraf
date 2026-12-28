@@ -381,12 +381,7 @@ impl Snapshot {
         let source = reader
             .log_source()
             .ok_or_else(|| err_coded!(ErrorCode::Int049, "committed reader has no index keys"))?;
-        // A checkpoint can save an allocation that never published facts.
-        let saved = source.last_tx();
-        if saved == 0 || source.dict().tx_id_lookup(saved)?.is_some() {
-            return Ok(saved);
-        }
-        Ok(source.tx_order()?.last.map_or(0, |(count, _)| count))
+        source.dict().newest_tx(source.last_tx())
     }
 
     pub(crate) fn set_work(&mut self, work: Option<Arc<crate::query::work::Work>>) -> Result<()> {

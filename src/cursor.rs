@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn snapshot_version_bounds_page_reads() {
-        fn reads(n: u64) -> u64 {
+        fn reads(n: u64, gap: u64) -> u64 {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("transactions.graph");
             let mut writer = crate::LogWriter::create(&path, OpenOptions::new()).unwrap();
@@ -384,6 +384,7 @@ mod tests {
                     })
                     .unwrap();
             }
+            writer.advance_tx_count(n + gap).unwrap();
             writer.finish().unwrap();
             let db = OpenOptions::new()
                 .page_cache_size(0)
@@ -396,13 +397,21 @@ mod tests {
             let count = fault::count();
             assert_eq!(fault::disarm(), None);
             assert_eq!(version.unwrap(), n);
+
+            let next = db.query(NUMBERS).unwrap();
+            fault::arm(Fault::ReadEio, 0);
+            let again = next.snapshot_version();
+            assert_eq!(fault::disarm(), None, "a repeated lookup reads no pages");
+            assert_eq!(again.unwrap(), n);
             count
         }
 
-        let small = reads(1024);
-        let large = reads(65_536);
-        eprintln!("page reads: {small} and {large}");
-        assert!(large <= 4 * small.max(1), "{small} vs {large}");
+        for gap in [0, 1, 1000] {
+            let small = reads(1024, gap);
+            let large = reads(65_536, gap);
+            eprintln!("gap {gap}, page reads: {small} and {large}");
+            assert!(large <= 4 * small.max(1), "gap {gap}: {small} vs {large}");
+        }
     }
 
     const AGES: &str = "(query [:find ?e ?a :where [?e :person/age ?a]])";

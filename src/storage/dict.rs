@@ -51,6 +51,7 @@ pub struct SharedDictCache {
     iids: std::sync::RwLock<HashMap<String, u32>>,
     names: std::sync::RwLock<HashMap<u32, String>>,
     tx_ids: std::sync::RwLock<HashMap<u64, u64>>,
+    newest_tx: std::sync::OnceLock<u64>,
 }
 
 fn shared_get<K: std::hash::Hash + Eq, V: Clone>(
@@ -180,6 +181,51 @@ impl<'a> DictReader<'a> {
             }
         }
         Ok(found)
+    }
+
+    /// The newest recorded transaction, or 0. `saved` is this meta's
+    /// `last_checkpointed_tx_count`, which can count allocations that never
+    /// published facts.
+    pub fn newest_tx(&mut self, saved: u64) -> Result<u64> {
+        if let Some(newest) = self.shared.and_then(|c| c.newest_tx.get()) {
+            return Ok(*newest);
+        }
+        let newest = if saved == 0 || self.tx_id_lookup(saved)?.is_some() {
+            saved
+        } else {
+            self.newest_tx_before(saved)?
+        };
+        if let Some(c) = self.shared {
+            return Ok(*c.newest_tx.get_or_init(|| newest));
+        }
+        Ok(newest)
+    }
+
+    /// Looks back in doubling steps, so the cost follows the gap before
+    /// `saved` and not the length of the history.
+    fn newest_tx_before(&self, saved: u64) -> Result<u64> {
+        if self.root == 0 {
+            return Ok(0);
+        }
+        let prefix = [keys::DICT_TX];
+        let mut step = 1u64;
+        loop {
+            let from = saved.saturating_sub(step);
+            let start = keys::dict_tx_key(from);
+            let mut cursor =
+                btree::LeafCursor::new(self.root, Some(&start), self.backend, self.cache)?;
+            let mut newest = 0;
+            while let Some((k, _)) = cursor.next_ref()? {
+                let Some(rest) = k.strip_prefix(&prefix) else {
+                    break;
+                };
+                newest = keys::Reader::new(rest).uint()?;
+            }
+            if newest != 0 || from == 0 {
+                return Ok(newest);
+            }
+            step = step.saturating_mul(2);
+        }
     }
 
     pub fn uuid_of(&mut self, eid: u64) -> Result<Uuid> {
