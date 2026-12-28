@@ -1,0 +1,1 @@
+(rule[(p)[(a ?y)](p)[(contains? ?WW ?y)][(contains? ? ?)][(contains? ?WW ?y)][(contains? W,y)]])

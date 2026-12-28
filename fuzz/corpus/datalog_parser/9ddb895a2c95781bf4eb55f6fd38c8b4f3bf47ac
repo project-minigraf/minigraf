@@ -1,0 +1,2 @@
+(query [:where [?e :n ?n] (not(e)
+[?e name ?n] [?e ?_ ?n] (ss)[ee : e])(not[?e ame ?n])])

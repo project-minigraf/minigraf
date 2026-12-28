@@ -1,1 +1,0 @@
-(query  [:where [?san1 e n](or(e))])

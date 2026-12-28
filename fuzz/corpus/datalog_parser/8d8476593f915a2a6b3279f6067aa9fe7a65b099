@@ -1,0 +1,1 @@
+(query[:where (or(LH ?xnn ?/_h ?e))(or(L)) (or(LLnnn ?h ?r-s)) (or(s))])

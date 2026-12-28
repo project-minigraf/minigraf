@@ -1,0 +1,6 @@
+(query [:fe :where [?e : ?n] (not(ery[])
+[?e ?_nw ?n]
+[?e ?_zname ?n] (oen
+[[taman ?]])
+[?e ?_wne ?n][?e ?_wnae ?n] (noe )
+[?e wna true])])

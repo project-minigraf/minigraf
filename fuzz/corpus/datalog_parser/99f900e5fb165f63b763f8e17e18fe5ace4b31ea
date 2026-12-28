@@ -1,0 +1,1 @@
+(query  [:?1:where [q e qee?n] (or(or(k?nr) (not-join[ ?_w ?n]  [es(not [au :banne])]) [essL tru]) [essLL true])(-nt(qu:c_no[?er])e)])

@@ -1,1 +1,0 @@
-(query[:where [w: q] [p:?:] (u)[?:P:a](i:)[? p:]])

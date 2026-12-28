@@ -1,0 +1,2 @@
+(query [:flo:where [? :ne ?n] [(!= :co"w")] [?e l ?omaaarsu] (not-join [?e] [?e tive
+re-])])

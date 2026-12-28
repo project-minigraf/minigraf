@@ -1,0 +1,2 @@
+(query [:where(le:nr) (le:u=1t:::::::::::::::::t==y) (le)
+])

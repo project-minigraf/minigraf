@@ -1,6 +1,0 @@
-(query [:?2:where [q e qee?] (or(s ?e :
-)
-[?e wn z?]( *oW ?e tr
-:[])
-[?e wname An] (fin ?e :i?)
-[?e w n?] (noee=?e:) )])

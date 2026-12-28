@@ -1,1 +1,0 @@
-(query[:where [:e Ae n][:e e en](not[:e n:n]):where [:e a ?] (not [:e Ʀa:n])])

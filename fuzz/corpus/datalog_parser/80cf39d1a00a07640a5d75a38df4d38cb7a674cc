@@ -1,0 +1,2 @@
+(query[:where(or-join[](leLLL)
+[?e ?nma ?n] (and(q0)[?e ?y ?n] (bb) [es true])(ts))])

@@ -1,0 +1,4 @@
+(query [: :where [?_?e m ?n?n] [ : ?e ?nil] (not
+[?e wnast e])(not(qu)
+[?e w e])(not(s3)
+[?e wname ru])])

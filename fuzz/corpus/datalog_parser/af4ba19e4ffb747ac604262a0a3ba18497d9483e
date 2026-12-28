@@ -1,0 +1,2 @@
+(query [:f :where [?e ?W?-me ?nfloat?] (ulru(eqr) [e ban/erue()])
+:fi:with ?e :i ::with ?e ::wheie ::with ?e :ih::find ?d( cu ?e)])

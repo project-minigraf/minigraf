@@ -1,0 +1,1 @@
+(query [:where (not-join[][A:nad ?n][f:n ?][f:me1 ?n][f:e ?][uf:1 ?n][f: ?n][fuf: ?][fuf:n-e0 ?][ff-[ ]?]x8)])

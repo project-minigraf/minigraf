@@ -1,2 +1,0 @@
-(query [:where [not:ne e](e[[/?]])[?x t ?][?x:pt ?B] [?x p ?BBB][?x :par ?B] (succ[[?
-]])[?x ssSsss0t B?BB]])

@@ -1,0 +1,2 @@
+(query [:where(not-join[][t:1 ?n][f:n ?][gf: n][f: n][f
+[]?]x6)])

@@ -1,0 +1,1 @@
+(query [:where(q=?y)[?x p BBB] (s:)[(+?x ?y)?s] ])

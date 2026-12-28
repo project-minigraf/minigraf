@@ -1,0 +1,1 @@
+(query [:where [?e :n? ??](not(hes))(not[=aeed true])(not[?e w 0])(not[?e w 0])])

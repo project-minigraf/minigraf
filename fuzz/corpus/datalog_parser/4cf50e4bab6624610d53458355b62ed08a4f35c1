@@ -1,0 +1,1 @@
+(query[:where(or-join[](//rt(r))(or-join[?_](nott?)))(or-join[?_](mormk6))])

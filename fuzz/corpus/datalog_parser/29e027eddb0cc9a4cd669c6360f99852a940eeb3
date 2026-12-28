@@ -1,0 +1,1 @@
+(query[:where[ I =?] (not-join[?zzzg](q))])

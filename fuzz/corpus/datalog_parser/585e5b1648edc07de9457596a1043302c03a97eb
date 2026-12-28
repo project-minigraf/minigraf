@@ -1,0 +1,7 @@
+(query [:fi:where [?_?e :n ?ne?]  [?e -me ?n] (not(q)[?e we ?n]
+[?e wname ?n] (t= y [: [?e ?]])
+[?e wnme e])(not(q?ent=)
+[?e wname ?n] (no:
+[: ])
+[?e wname ?n] 
+[?e wnam twu])])

@@ -1,2 +1,0 @@
-(query [:f:where (ss::)(f::n) (u y:) (u 
-::[])])

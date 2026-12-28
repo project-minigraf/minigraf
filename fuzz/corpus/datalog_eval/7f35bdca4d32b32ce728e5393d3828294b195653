@@ -1,2 +1,0 @@
-(query [:fi-sou :where [?e l mZaRs] (not(query [ :on [?e]])
-[?e :ve treA])])

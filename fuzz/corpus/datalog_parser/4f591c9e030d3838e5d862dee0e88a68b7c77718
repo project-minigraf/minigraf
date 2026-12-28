@@ -1,0 +1,3 @@
+(query [:where (not(u-n=sr:)
+)(not(sy) (p:r=q[ery[B]])
+)])

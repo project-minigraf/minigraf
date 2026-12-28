@@ -1,0 +1,1 @@
+(query[:where [(=2:tru)?eumanne][(=2:)?y]  [(=0:)?q]   (or(DL )[(=::)?y][(=2:)?q]  ) ])

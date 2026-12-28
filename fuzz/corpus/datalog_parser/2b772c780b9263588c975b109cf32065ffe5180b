@@ -1,0 +1,3 @@
+(rule [(as)
+(not(d:)(r)) (d::)
+(not(r)) ])

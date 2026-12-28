@@ -1,0 +1,1 @@
+(query[::where (not(-)[(a 3)](LR)[(a :b)](L-)[(a :)](L) [e d ru])])

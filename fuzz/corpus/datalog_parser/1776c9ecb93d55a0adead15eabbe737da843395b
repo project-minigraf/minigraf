@@ -1,0 +1,1 @@
+(rule [(?)  (or(and(qFL) [es()]) [:er e])])

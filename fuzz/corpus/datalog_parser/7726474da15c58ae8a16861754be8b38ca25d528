@@ -1,0 +1,1 @@
+(query  [:where (or(e ?eu ?B ?=y) (e ?e))])

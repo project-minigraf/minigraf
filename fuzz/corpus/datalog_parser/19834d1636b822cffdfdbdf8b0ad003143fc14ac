@@ -1,0 +1,3 @@
+(query[:where(or-join[]
+[?e rw  n](b)
+[?e wnane ?n] (bbbbb[]))])

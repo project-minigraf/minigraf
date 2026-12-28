@@ -1,0 +1,1 @@
+(query [:where (not(u)[ae:b u])(not(u) (r)[e b e])])

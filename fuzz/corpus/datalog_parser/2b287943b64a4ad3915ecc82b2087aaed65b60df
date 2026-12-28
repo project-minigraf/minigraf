@@ -1,0 +1,2 @@
+(query[:where(or-join[](e ?)(o ?
+6)(o ?z))(qr)])

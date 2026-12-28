@@ -1,0 +1,3 @@
+(query[:where [(=2:)?y]  [(=1:)?trueymanne][(=2:)?y]  [(=0:)?q]   (o([ ]) [i2Q=:wherr]) (not-join[ ?_wname ?y] (noe ;s:
+[: [?e ?]])
+[?e wnned truenne]   [(*8:)]) ])

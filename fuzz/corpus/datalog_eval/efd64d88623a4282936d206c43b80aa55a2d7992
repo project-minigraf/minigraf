@@ -1,1 +1,0 @@
-(query [:finnf :wL:where [?e :name ?p]  :where :wh:where [?e ?ne ?]])

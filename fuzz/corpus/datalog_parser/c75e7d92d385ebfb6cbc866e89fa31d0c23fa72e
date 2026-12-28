@@ -1,0 +1,1 @@
+(query [:where [rnot:nt ?] 	[?x a ?] (se)[?x :qt ?] (?)[xl :-t ?][?x sst ?a]])

@@ -1,0 +1,1 @@
+(query[:where(not-join[][f:me ?][f:f:3] (qr:))])

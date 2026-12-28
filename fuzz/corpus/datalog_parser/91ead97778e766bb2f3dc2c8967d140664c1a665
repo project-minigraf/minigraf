@@ -1,3 +1,0 @@
-(query[:where(or-join[](leLLLen)
-[?e m ?n] (bb[: [/:]])[?e w ?n]
-[?wr e P/P?ntru] (?erude[]))])

@@ -1,0 +1,1 @@
+(query [::where [?e suolor ?c] (not-join [](q ::reh[e [?ec] (not-  [:? ue])]) [:? a rue])])

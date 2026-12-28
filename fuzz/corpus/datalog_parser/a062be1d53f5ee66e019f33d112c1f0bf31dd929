@@ -1,0 +1,4 @@
+(query [:?2:where [q = qee?] (or(s ?e :
+)
+[?e wn z?][?e w An] (fin ?e :i?)
+[?e w n?] (noee=?e:) )])

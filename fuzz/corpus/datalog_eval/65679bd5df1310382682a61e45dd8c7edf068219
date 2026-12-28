@@ -1,0 +1,1 @@
+(query [:f :where [?e [l uY] ?t-jaa?c] (not-join [?e] [?e ve tYae-ree])])

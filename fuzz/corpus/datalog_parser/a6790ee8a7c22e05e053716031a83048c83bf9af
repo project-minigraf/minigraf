@@ -1,4 +1,0 @@
-(query [:where(not
-[? ?_ ?]
-[e ?_wnme ?n]
-[?e ?_me ue])])
