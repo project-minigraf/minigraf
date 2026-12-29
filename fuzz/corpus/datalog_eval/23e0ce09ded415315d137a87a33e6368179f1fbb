@@ -1,0 +1,2 @@
+(query[:where [? :c lc] (or(and[:<w])
+ )])

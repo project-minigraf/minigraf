@@ -1,0 +1,1 @@
+(query [: :where [?:n??_ ?n]:any-valid-time (or(u:r(?[h (not)])[re])(=-4x [ ]) )])

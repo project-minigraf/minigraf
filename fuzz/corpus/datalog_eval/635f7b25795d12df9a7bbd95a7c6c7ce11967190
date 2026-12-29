@@ -1,0 +1,2 @@
+(query[:ndsu :where [:col?me A aolaa?] (not(qd)(or::::++)
+)])

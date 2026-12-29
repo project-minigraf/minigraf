@@ -1,0 +1,1 @@
+(query[:o:where (or-join [n?e] [?e-])])

@@ -1,0 +1,4 @@
+(query [:where [?:?-e ?] (not
+[?_ w ?n?]
+[?_ e n?] (n)
+[?_ d vrum])])

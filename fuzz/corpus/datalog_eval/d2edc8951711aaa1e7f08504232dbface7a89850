@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :cs  ?](not[on-ije:age ?][-ije:age ?] [?e :,raue])])

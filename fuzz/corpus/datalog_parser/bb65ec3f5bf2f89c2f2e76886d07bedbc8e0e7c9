@@ -1,0 +1,1 @@
+(query [ :where (not(q19[ (o [a?ne])]) [tanduessse:d tr])(not [anduessse:b true])(not [ae bad tr])])

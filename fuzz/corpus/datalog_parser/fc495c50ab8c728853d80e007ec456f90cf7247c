@@ -1,0 +1,1 @@
+(query[:where [(=2:)?y]  [(=1:)?trueymanne][(=2:)?y]  [(=0:)?q]   (or(DLDL n[e e])(not-join[ ?_wnam?x?n] (noearp) (u[ ]) [i1Q=:wherr])[(=::)?y]  [=(1:)e] [(*8:)]) ])

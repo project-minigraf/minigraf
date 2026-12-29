@@ -1,0 +1,2 @@
+(query[:where(or-join[](- [essu])(and(e[[?x 
+]])[?p :pn Bn] (s:s)[(h ?yy)?fffff]))])

@@ -1,2 +1,0 @@
-(query [:f :where [?e l omaaa?/suc] (not(quey [::] (n) :e [?e])
-)])

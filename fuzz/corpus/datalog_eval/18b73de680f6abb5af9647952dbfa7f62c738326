@@ -1,1 +1,0 @@
-(query [ :where [?ena ?m2g ?p]  :where [(> ""4)]])

@@ -1,0 +1,1 @@
+(query[:where [(=3:)?y]  [(=1:)?ymanne][nil(=)?y]  (or(LLy?x) [(=1:)?ymanne][(=3:)?y]   [(=::)?y]   [lil(=3:)?y]  [(*7:)]) ])

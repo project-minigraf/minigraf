@@ -1,0 +1,1 @@
+(query[:where [(=2:)?y]  [(=0:)?q]   (or(onqu0Drrue)[(=::)?y][(=2:)?q]  ) ])

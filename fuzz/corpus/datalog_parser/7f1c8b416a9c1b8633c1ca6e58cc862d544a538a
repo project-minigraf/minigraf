@@ -1,0 +1,1 @@
+(query  [::where(or(u:- [])(and(o) [e?_LL true])(and(qu) [e?_LL te])(-nt(ag[?2wher])35 )[eLL t_rue])])

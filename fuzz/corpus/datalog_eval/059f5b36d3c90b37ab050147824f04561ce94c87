@@ -1,0 +1,1 @@
+(query[ ::where[?c? ?name ?Z?III] [(= nil"Alc")]])

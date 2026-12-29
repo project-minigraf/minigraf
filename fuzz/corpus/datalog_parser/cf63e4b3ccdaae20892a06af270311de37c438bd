@@ -1,1 +1,0 @@
-(query [:where [n: e][?:t ?](uc=) (u:)[?x r ?B]])

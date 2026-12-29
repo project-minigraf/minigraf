@@ -1,0 +1,1 @@
+(query [:where [zof?e :e ?n][:a?e :name ?n][:af?e :e ?n][:a?e :n?ge n][:bob :na? me][(= ?n "")]])

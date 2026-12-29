@@ -1,3 +1,0 @@
-(query [:?e :where [?e n?- ?n](qy [:e])
-  [?e e ?n] (not
-[?e m ?n] (y)[?e ?_wn ?n] [: d tr])])

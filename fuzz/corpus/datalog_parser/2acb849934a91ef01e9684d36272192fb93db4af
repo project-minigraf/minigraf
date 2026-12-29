@@ -1,0 +1,1 @@
+(query [:f :where[?e e ?n] (not[c e ?B_Bee?n][c:nt ?BBBee?n][?:e ?BBBtrue])])

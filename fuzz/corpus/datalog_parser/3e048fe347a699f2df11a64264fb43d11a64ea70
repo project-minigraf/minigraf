@@ -1,3 +1,0 @@
-(query[:where(or-join[](b)
-[?e wame ?n] (noe Z)
-[1 manOn-ame ?n?]( e ?d))])

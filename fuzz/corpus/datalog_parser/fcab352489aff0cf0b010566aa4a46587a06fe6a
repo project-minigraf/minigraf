@@ -1,0 +1,1 @@
+(query[:where(or-join[](and(q[:acsil])[? ?_wame ?n](n :)[(+:tH ?y)?y]))])

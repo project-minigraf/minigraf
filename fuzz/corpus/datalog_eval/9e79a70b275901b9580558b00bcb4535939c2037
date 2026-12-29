@@ -1,0 +1,1 @@
+(query [:with ?e:with ?_e_ :where [ ?e :w ?c] (noo ?z)])

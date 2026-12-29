@@ -1,0 +1,1 @@
+(query [:where [?e ?W? ?at?] (uu(br) [a]):finAe ::with ?e:::find ?d( wzt ?e)?:fy])

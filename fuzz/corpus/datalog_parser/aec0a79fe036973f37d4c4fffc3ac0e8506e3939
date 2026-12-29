@@ -1,0 +1,5 @@
+(query [:f:where [?e :ne ?n](not(q=?y)[c?x :pnt ?BFefn] (+**?*7:[(?y) [?x 
+]])[?_ :par ?Bn] (**a=?y
+re[(?y) ])[c?x ent ?n] (**=?
+3rle[[?x 
+]])[c:t ?])])

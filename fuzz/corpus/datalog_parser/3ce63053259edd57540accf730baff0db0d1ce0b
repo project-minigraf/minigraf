@@ -1,2 +1,0 @@
-(query[:where(or-join[](ub)
-[?e anne ?n] [?e ?ymawe ?n][?e we ?n] (ne ?eore))])

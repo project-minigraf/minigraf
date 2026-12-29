@@ -1,0 +1,1 @@
+(query  [:where(or(u-L) (or(o [ (n[ad ])]) [aE :db/tx-count eu]))])

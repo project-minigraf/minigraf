@@ -1,0 +1,3 @@
+(query[:where(or-join[](lLLen)
+[?e m ?n] (b[:[/:]])[?e w ?]
+[?wr e P/P?ntru] (?de[]))])

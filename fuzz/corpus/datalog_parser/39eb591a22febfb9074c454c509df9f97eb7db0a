@@ -1,5 +1,0 @@
-(query [:find ?e :where [?:nme ?n] (not(/
-[: [?e ?]])
-[?e :db/valid-to ?n] (ry
-[:[?an]])
-[?e :db/valid-to ?n] [?m :db/valid-to ?n] )])

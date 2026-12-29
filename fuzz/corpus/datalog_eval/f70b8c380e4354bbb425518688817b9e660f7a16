@@ -1,1 +1,0 @@
-(query [:finw :where [?e ?name ?2] [?E ?e ?n] [(= ?n "Alice")]])

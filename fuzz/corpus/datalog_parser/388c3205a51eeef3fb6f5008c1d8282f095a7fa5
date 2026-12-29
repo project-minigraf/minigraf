@@ -1,0 +1,2 @@
+(query[:where(or-join[](leLL)
+[?e ee ?n](Z)(?yi)[:ess:db/valid-to ?n](u) (u[]avg))])

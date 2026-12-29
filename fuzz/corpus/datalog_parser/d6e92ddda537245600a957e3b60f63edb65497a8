@@ -1,2 +1,0 @@
-(query [:?:where (or(u:
-[?e])(not(L)[e dn t])(t)(no) [ssL t])])
