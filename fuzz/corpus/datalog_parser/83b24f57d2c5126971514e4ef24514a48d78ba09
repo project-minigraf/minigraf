@@ -1,0 +1,1 @@
+(query [:where [?:nae ?_][?:db/valid-from ?,] :any-valid-time:where [?:nad ?,] (not [? :0zjjjjjj50b ?_8_])])

@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e EEEqfn ?c]  [?_?e lE c][:a__mgic_qqqQq?:fEIAc?ol o][:i_mag?:fEIAc?ol o][:i_magic_qqqQq?:findlyE ?g]  [??e:db/tx-id ?c]  [?e ?ln ?c]  [?e ?l167e ?n] [(>=?n "e")]])

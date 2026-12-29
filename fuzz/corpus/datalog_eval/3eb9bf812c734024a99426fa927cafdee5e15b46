@@ -1,0 +1,1 @@
+(query [ :where [?e EEEEzcolor ?c] (not-join [?g]  [:e:db/t ?g][:e:db/tx-id ?]  [:e:db/t ?g]  [:a6:db/tx-id ?c]  [?e ?lqqq2yFEEEEEAd e0])])

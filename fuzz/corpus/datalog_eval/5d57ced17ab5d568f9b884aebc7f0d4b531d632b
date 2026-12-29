@@ -1,2 +1,0 @@
-(query [:where[(/:e"i") ?n ]:where[(/:e"") ?n ]:where [(/r:ve)]])
-

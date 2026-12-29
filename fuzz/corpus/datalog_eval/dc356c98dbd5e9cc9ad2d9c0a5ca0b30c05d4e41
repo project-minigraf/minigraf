@@ -1,0 +1,1 @@
+(query [:where [:e :lor ?c]  [:e :nzur ?c] (nj-[?])(j-[?e])])

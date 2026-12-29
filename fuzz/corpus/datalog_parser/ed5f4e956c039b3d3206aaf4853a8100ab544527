@@ -1,0 +1,2 @@
+(query[:where [?4:s ?n] (or(eno,?qyn) )[? :va ?n](or(en,?y ?u) )])
+;

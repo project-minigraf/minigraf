@@ -1,0 +1,1 @@
+(query [:where[?:na n](or (and(Z"|e")(u:f) ) )])

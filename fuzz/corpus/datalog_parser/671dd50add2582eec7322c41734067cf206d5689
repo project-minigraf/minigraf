@@ -1,0 +1,1 @@
+(query [:where [?:Name ?n] (not [?e :bane ue])(not [?e :ne rue]):where [?e :nae ?n] (not [?:ba eؑω]):where[e? nme ?n] (n [?ue])])

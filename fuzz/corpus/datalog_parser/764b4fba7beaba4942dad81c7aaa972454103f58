@@ -1,0 +1,1 @@
+(query[:where [p:ne ?n](not(eT)[(f ?)])[6x y]])

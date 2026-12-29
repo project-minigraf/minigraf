@@ -1,0 +1,2 @@
+(query[:find ?e :where (r)
+[?e :e ?n] (n0)(q-)(q-)(ju)(q-)(-D)(q->1>)])

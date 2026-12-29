@@ -1,0 +1,1 @@
+(update [:max-work $wos :valid-from $fro  :valid-at $at :query-memory-limit $me :max-derived-facts  [[$e $a ?v]]])

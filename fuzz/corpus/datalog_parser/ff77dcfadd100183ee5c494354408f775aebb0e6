@@ -1,0 +1,1 @@
+(query [:find ?e :where[(fx ?y)  ?n] (n)[(fx ?y)?n] (TT/)[(x ?) ?n] (d7)(wA)(tTT)[(fx ?y ) ] ])

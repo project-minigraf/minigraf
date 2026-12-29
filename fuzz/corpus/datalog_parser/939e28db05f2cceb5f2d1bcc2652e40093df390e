@@ -1,1 +1,0 @@
-(update [:max-work $wnd :where rt [[e a v]]])

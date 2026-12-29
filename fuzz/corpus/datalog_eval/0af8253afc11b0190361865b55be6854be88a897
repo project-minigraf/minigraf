@@ -1,0 +1,1 @@
+(query [:where [?e :db/valid-from ?n] [e :db/valid-from ?n] [e :db/valid-from ?n] [(>= "")?]])

@@ -1,0 +1,3 @@
+(rule [(pr) [z e ?n](not(E1)
+) (not(q)
+)(not(q) )[x ?_t y]])

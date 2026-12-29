@@ -1,2 +1,0 @@
-(query[:where(not[?hn ?_:ra] (d
-?1)[ ?x [?e]*])])

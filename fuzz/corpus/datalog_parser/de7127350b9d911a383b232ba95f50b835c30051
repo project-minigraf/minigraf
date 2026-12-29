@@ -1,0 +1,1 @@
+(query [:where(qO ?y:e):where(DT)[(keyword? ?y)] :where(qO ?y)[(keyword? ?y)] ])

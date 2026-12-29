@@ -1,2 +1,0 @@
-(query [ :where(or-join[](r [ :where(o[][0():ae])])
-[0():ae])])

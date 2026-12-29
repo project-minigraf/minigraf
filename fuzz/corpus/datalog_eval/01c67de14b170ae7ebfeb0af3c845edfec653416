@@ -1,0 +1,1 @@
+(query[:where (e:w#{true:ww})(q2?:w)])

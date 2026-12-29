@@ -1,2 +1,0 @@
-(query [:where [?	ame ?n](not-join[?jj? ](no )[? 2db?])
-])

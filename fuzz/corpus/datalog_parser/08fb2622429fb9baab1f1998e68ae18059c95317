@@ -1,0 +1,1 @@
+(query [:where[(+#{"6"0} 2)?_]:where [?_:nae ?n],,[(*#{"EA6"0} 2)?_]:where [?e:nae ?nH],,[(*#{"Eq??e6"0}?_)?f]:where[(*#{"Equ3"0} 2)?_]])

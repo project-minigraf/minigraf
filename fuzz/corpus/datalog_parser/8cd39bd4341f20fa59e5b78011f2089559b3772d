@@ -1,3 +1,0 @@
-(query [:with  ??:where(not-join[?e ?e ?:w (cu,,,)][(qr)] 
-),])
-,,

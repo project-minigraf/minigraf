@@ -1,0 +1,2 @@
+(query [:where[?	:Ne ?n](not-join[?][/dbnd (y [rue])])(t ?e):find (count ?e) ,])
+,,

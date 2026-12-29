@@ -1,0 +1,1 @@
+(query [:where [?e :na/vodmf-rfam _][d:v?jjjjjjjjjjt ?y]])

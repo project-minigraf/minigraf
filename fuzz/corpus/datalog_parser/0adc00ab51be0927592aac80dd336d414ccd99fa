@@ -1,0 +1,1 @@
+(query[ :any-valid-time:where[ ?e:N ?n] (i8d ?U)(A:0)(t[? ])])

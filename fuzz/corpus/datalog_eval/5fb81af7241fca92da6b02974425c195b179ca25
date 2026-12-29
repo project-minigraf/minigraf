@@ -1,2 +1,0 @@
-(query [:where [(=:re"") ?n ][(!= ?n:ve)](qe!=ry [:fin:wh])
-[(>=?n"e")]])

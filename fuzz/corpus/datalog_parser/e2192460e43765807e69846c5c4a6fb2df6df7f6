@@ -1,0 +1,1 @@
+(query [:find ? :where[:e0 ?e"Afcee"][:ewn0 ?e "Afg"][:eu ?e""][:aulee/2 ?ine$n] (not [?eul:db/tx-id ?e?e]):where [?e Came ?nud]])

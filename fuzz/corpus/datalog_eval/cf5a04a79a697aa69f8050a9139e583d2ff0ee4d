@@ -1,2 +1,0 @@
-(query [:where(n/333_:Fi(q<)) (nkt(CC<<C)) (nkt(q<CCC)) (nkt(q<CC)) (nkt(q<CCCCCCCCCmuer))]
-)

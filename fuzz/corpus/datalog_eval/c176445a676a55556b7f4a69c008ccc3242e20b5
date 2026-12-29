@@ -1,3 +1,0 @@
-(query [:find ?e :where [?e FFFF ?c] (not-join [][ d ? ?](q
-r [wh]*B))]
-)

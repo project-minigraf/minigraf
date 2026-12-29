@@ -1,0 +1,1 @@
+(update [:max-work$work :max-writes $w :query-memory-limit $f :where [$e a ?v] :assert [[$e $a enalse?v]]])

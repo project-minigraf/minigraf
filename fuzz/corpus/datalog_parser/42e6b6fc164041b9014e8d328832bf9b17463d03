@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :? "cse"][:e/1 :db/valid-at"]i"][:e:db/valid-at"ee"][:e/5:dali"V[aee"][:e/2 :db/valid-at"]isaee"][:b/2 :db/valid-at"!ee"][:e:d"][ae"][:e/0 ?iP ?y]])

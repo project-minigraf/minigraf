@@ -1,0 +1,1 @@
+(query [:where [?	 ame ?n](not-join[][?e:dbr ?e_][?:diro ?e?_][?:b/nnn4 ?_][?:b/vd-(que[ e])]):find (count ?e) :where [?e:ne ?n]])

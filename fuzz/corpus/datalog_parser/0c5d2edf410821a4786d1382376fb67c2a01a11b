@@ -1,0 +1,2 @@
+(query [:where(or(or(e03891AA)  (not(qu0) [?e:db/va _][?e:db/valid-from s?](Ewr>)
+) [?e:e ?n] (n)) ) ])

@@ -1,0 +1,2 @@
+(query [:find ?e0:where [?e0:ne ?n] (n:na(p)
+) (not(qS0)(A?)(E)(S0)(p) ) [6t y]])

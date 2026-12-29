@@ -1,0 +1,4 @@
+(query [ :where [?eh ? ?g]  [?e:dbont ?c]  [?e ?n ?hhhhhhhhaaaaac] (or[?e?_  ?l0u ?])(qru:i[false ? _:where[?e :m()]])
+ (or[?e?_  ?l1e ?])(qruCi[fy _:where[?e :m()]])
+ (or[?e_  ?l2e ?])(qruCi[f_2e ?ey_:where[?e :m()]])
+])

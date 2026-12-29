@@ -1,0 +1,4 @@
+(query[:where[;l:wh
+(!=:t:CCC)][(!=:t:CCC)][;
+(!=:t:true)][;CC;
+(!=:t:d)]])

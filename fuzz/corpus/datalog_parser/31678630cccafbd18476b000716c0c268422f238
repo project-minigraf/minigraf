@@ -1,0 +1,3 @@
+(query [:find ?e ?:where [?	 :Name ?n](not-join[?_?e][?:e/dbli(quer)])
+:find ?:where [?	 :me n](not-join[?_Ce][?:e/dlid(q  [:e])]) :where [?e:nae ?n],,])
+,,

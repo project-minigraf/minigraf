@@ -1,0 +1,1 @@
+(rule [(puA) [?:e ?n] (not [n?:e ?n] [n? :e ?n](OAD) [n? a Hn] [n :e ?n] (dnh3) ) [x :a ?y]])

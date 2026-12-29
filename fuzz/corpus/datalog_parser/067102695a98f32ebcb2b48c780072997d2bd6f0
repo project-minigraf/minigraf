@@ -1,0 +1,3 @@
+(query[:where [?	 :me ?n](or-join[][?e:db()])
+:find ?:where(-k:o-aos
+nt ?e) :where [?e:nae ?n]])

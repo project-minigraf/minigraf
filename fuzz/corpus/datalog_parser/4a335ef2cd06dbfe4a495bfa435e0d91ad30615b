@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e 0:0 ](ne ?y:T)[(nil? ?y) ] (ne ?)[(il? ?y) ] (ne ?63?q:T)[(ref? ?y)  ](ne :nil0)(A?nAAA1  :fre)(AAA3i:n0  l)(A?nA:q0X)])

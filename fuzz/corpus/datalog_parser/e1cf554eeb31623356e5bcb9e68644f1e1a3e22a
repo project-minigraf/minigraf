@@ -1,0 +1,1 @@
+(query [:where[?e :na n](or-join[][?e:d ?_] (and(Z"|e5")(E:f54)(e)(d1(Sd)d) ) ) [0t ?y]])

@@ -1,0 +1,1 @@
+(update [:max-work $s :max-iterations $rnd :where [[$v]]])

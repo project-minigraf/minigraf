@@ -1,0 +1,2 @@
+(query [:where [?e nlu ?g](qy [ ])
+[? ?e ?n] [(>true"")?_]])
