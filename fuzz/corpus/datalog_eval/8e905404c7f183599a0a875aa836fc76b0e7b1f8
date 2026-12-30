@@ -1,0 +1,1 @@
+(query [:where [?e ?Elo ?] (not-join  [?e] [?e:zc:Fe])])

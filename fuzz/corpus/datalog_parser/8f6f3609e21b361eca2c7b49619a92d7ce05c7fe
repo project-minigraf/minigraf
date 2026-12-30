@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e1 ?i "csaee"][:e/1 ?le ?n] (st [ؑ߉]):where [?e :name ?n] (nmA[e]):where(so?[:d ]):where [0? "nil"][:e21 ?in ?]])

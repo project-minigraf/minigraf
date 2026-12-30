@@ -1,0 +1,3 @@
+(query[:with ? ?:where [?	me ?n](or-join[?_][?e:al (mi [:ue])])
+ [e:nal n](or-join[?_][?e:dva])
+])

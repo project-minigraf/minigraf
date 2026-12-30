@@ -1,0 +1,2 @@
+(query [:find ?e :where [?e ?GFFFF?nFFFF ?c] (not-join [?e] [?_VVVVVVVVVVVVVVV_ CCCCCCCCCCCCCCCCCCCC?d--eez ?e](q:qqq4?el? FwnnycccccAr))( not(qqm:o?_:cccccccbobAr))( not(qqm:ccccccccAr))( not(qqm:c/ccccccccccccccccbAr))( not(qq?_ccccccccccccccciccccArcccccccccccccc-id))]
+)

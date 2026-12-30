@@ -1,0 +1,1 @@
+(query [ :where [?e :Na ?n] (not [e/2 :db/valid-at"]a"][:e/ :db/valid-at" u"][:e/:db/valid-at ?_])])

@@ -1,1 +1,0 @@
-(query [:where [?e ?nfn ?c][?c ?lxfyne ?n] [(>=?n "e")]])

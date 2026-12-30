@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e 0:0e?n ] (ne ?y:T)[(nil? ?y) ]  (ne ?636m0429)[(nil? ?y) ] (ne ?q:T)[(ref? ?y) ] (neor(que[e[?]]ov))(or(Fuquery [e[?]]))(or?a_:T)[(nil?l?:limit)  ] (ne ?iqq0X)])

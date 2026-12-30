@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?n ?c]  [?e ?ljn ?e] [(>=:?n "e")]])

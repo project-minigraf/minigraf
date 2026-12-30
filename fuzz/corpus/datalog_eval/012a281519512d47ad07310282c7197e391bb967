@@ -1,0 +1,1 @@
+(query [ :where(qhr:w)(q:u true h [?])])

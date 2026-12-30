@@ -1,1 +1,0 @@
-(query [:where [?e/ ?Fq ?c]:find ?n :where [?e ?64e ?n] [(!=?e "e")]])

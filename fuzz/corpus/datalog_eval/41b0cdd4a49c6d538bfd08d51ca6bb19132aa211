@@ -1,2 +1,0 @@
-(query [ :where [?e ?o?nFFFF ?c] (not-join [?e] [?__ ?ivteez ?e](l ?FFFFGFF))]
-)

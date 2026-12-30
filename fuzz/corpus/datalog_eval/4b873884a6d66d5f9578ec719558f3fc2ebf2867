@@ -1,1 +1,0 @@
-(query [:where [? ?un:----]  [?e e ?n]])

@@ -1,2 +1,0 @@
-(query [:where [? :n ?n] (or(e:4)(A:?߉)(E:n)(A
-o))])

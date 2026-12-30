@@ -1,0 +1,1 @@
+(rule[(TT)(q)[? e ?n](not(TT))[2x y]])

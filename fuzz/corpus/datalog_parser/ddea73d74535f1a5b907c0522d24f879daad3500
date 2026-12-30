@@ -1,1 +1,0 @@
-(query [:where [?0:e ?] [3x ?n](or(ppp)[(x ?y) ?]) [5t ?]])

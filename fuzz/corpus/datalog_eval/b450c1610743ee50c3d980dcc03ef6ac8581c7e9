@@ -1,0 +1,1 @@
+(query [ :where [:e :o c] (not [-?*e])(qq:w[ebooAe])[?e :col?_r ?c] (not-join [?e] [?e ?c:Ftui])])

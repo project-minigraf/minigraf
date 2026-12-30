@@ -1,0 +1,1 @@
+(query [:find ?:where (E Nme)(not [A:ban rue]):where [?e me ?] (not[_:b true])])

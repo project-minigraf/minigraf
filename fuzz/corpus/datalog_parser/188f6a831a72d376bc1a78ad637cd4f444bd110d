@@ -1,0 +1,1 @@
+(rule[(l)(AA[:where]) [?e a,_] (or-join [?e ][?jjj ?j ?jn])])

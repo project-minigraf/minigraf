@@ -1,0 +1,2 @@
+(query [:with ?:where [?	 :Name ?n](not-join[][?e:dbA ?e?_][?:db/nnnAnA?4i3 ?_][?:db/valid-from ?e][?:nnnnjjnnjj (query [0 000002e])])
+:find (count ?e) :where [?e:nae ?n]])

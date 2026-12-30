@@ -1,0 +1,3 @@
+(query [:with ?e  ?e ?:where [?	 :NXme  ?n](not-join[?e][:lt?e:dbalid (query [:?rue])])
+:find (count ?e)?e ?:where [?	 :Name ?n](not-join[?e][:limit?e:db (query [:?rue])]) [?e:nae ?n],,])
+,,

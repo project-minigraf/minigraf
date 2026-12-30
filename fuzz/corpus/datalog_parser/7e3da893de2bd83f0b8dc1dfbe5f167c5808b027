@@ -1,2 +1,0 @@
-(query [:where(or(p ?_);[
-)(not(q:?)) ])

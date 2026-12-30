@@ -1,0 +1,1 @@
+(query [:where (or[?_e?_ ?_6e ?])])

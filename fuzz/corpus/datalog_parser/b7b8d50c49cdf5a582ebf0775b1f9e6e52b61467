@@ -1,0 +1,1 @@
+(query [:find ?e :where(not [?e :bannene true])(not [:1  :b- true])(not [?e :bnn true]) [?e :n ?n] (not[:e:dbbz  true])])

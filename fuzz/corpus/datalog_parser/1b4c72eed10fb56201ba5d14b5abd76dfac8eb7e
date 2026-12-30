@@ -1,0 +1,2 @@
+(query [:where [?	e ?n](not-join[?,?_A6jjj ?n] (o-- ?-mg) (qum0 ?-߉)(E:fren0)(A8Aw(40) )[? :db/tx-id ?e ])])
+,,

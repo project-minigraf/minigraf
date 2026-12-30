@@ -1,0 +1,1 @@
+(query [:where [?:nae ?,] :where [?:nad :z,] (not [? :b ?_A6])(not [ ?:b ?_?])[?:nae ?,] :where [?:nad ?,] (to? [n:7b ?_?])[?:nae ?,] :where [?:nad ?,] (not [? :490260b ?_6](n:Tn:T)[(fx 70)?])[?:nae ?,] :where [?:nad ?,] (not [? :00060b F_6](n:Tn:T)[(fx 70)?])[?:nae ?,] :where [?:nad ?,] (not [? :0000000408706134824451b ?])])

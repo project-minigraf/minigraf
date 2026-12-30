@@ -1,0 +1,1 @@
+(update [:max-work $work :max-writes $wr :max-iterations $run :where [e :a ?v] :assert [[e $a ?v]]])

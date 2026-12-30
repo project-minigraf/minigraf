@@ -1,0 +1,1 @@
+(query [:find ?c :where [?e 6 ?c] :order-by [?]])

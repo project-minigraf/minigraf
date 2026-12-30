@@ -1,0 +1,1 @@
+(query [:where [?e ?FA ?] (not-join [?e ?_ct]  [?e ?wu:afe])])

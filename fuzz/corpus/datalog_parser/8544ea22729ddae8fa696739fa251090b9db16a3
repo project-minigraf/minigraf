@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e :oom nil][:e/0 :0m nil][?:db/m nil][?:dall nil][?:dalfrom nil][?:nn- nil][?:db/van"Az"][:e/3 :na nil][?:dmtlm nil][?:dbmt ?y]])

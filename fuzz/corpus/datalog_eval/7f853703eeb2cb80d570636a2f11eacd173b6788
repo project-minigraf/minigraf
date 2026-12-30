@@ -1,1 +1,0 @@
-(query [:find ?e:where [?e l ?] (l [ev]7)(ne[eo]8re)])

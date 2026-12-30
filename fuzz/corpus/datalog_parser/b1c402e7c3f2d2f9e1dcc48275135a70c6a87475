@@ -1,0 +1,2 @@
+(query [:where [?	m ?n](not-join[?jjj ? ](n ))
+])

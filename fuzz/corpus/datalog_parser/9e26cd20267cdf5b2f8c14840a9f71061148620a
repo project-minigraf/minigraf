@@ -1,0 +1,1 @@
+(update[:max-work $work :max-writes $w :where [$e :a m ] :assert [[te ma fale0?]]])

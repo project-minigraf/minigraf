@@ -1,0 +1,2 @@
+(query [:where(not-join[]
+[?:e _][?e a ?_][:?a a e?_][Ce a ?])id])

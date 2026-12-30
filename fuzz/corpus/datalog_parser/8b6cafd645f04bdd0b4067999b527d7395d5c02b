@@ -1,0 +1,1 @@
+(query [:where [? :vala ?n] (or(e?y ?n)(e,? ?n) )])

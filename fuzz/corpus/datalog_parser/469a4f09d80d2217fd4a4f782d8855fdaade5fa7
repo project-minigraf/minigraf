@@ -1,0 +1,1 @@
+(query [:find  ? :where [?eW:me ?n] (not [?e :ba"e"][:e/1 ?plu ""][:e/1 :db/tx-count":e/zz"][:e/1 :db/valid-to"ee"][3e? c])])

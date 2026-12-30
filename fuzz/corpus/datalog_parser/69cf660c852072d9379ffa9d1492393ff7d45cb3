@@ -1,0 +1,1 @@
+(query[:where[(<"e"2)?](y[:wv])[(<"z"1)?]:where[(<"e"2)?](qry[:v])])

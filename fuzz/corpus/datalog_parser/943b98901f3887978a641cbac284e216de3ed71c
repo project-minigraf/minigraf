@@ -1,0 +1,1 @@
+(query [:with  ?o:where[?e :Na ?n] :with    ?a  ?o:where [?e N ?n] (not [?e :banne rue]):with ?o :with  ?e  ?o:where(not [?e :banne true]):with ? ?e ? :with   ??e ?o:where[?e :Na ?n] :with ?:with ?ze :e])

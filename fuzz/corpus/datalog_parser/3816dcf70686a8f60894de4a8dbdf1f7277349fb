@@ -1,0 +1,1 @@
+(update [ :max-writes $wri :valid-from $s :where [v] :assert [[$e $a ?v]]])

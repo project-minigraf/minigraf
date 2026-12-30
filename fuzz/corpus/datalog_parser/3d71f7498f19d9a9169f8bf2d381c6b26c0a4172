@@ -1,0 +1,1 @@
+(query [:where(or(pp ?y)(q) ) (or(a[p()]?8)(qe>d) ) ])

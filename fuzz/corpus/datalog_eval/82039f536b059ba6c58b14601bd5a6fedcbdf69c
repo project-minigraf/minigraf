@@ -1,0 +1,1 @@
+(query [:find ?c ?e:where [?e ?x3 ?c] (query[:distinct:a]):order-by [?e ]])

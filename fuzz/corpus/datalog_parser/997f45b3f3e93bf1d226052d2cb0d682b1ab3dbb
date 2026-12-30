@@ -1,1 +1,0 @@
-(query [:where [? :sa ?n] (or(en,?y ?n) )(or(e,?y ?n) )])

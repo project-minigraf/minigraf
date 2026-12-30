@@ -1,0 +1,1 @@
+(query [:where[(integer? 2)?_]:where[(*#{"uA"0} 2)?_]])

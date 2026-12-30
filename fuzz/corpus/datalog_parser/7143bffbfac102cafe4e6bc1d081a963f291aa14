@@ -1,0 +1,1 @@
+(query [:where[?:ma ?n] (nm:A[u]):where (s:nalA[u]) (nmt :nalA[e?an])])

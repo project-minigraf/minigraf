@@ -1,2 +1,0 @@
-(query [:where[?or /C] (not(CC<uner)) (not(qCCil)) (not(trer))(nw)]
-)

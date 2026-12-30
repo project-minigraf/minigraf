@@ -1,0 +1,1 @@
+(query [:where (or(ee:E)(A?:e2)(A:e)(A:e)(A?e 0)(A*n))])

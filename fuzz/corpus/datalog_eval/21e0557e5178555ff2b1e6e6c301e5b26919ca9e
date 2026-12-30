@@ -1,0 +1,2 @@
+(query [:where [?or /C]:where [??l /C] ( not(mq?q _:ccccccbccccccAr))( not(qqm? _:cccccccccccccAr))( not(qqm? _:cccccccbobAr))( not(qqm:cccccccccccaaqqm:cccccccccccccccccAr))( not(qqm? _b))]
+)

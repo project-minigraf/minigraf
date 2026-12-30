@@ -1,0 +1,3 @@
+(query [:with  ?:where(not-join[]
+[?:ame ?c_][?e c n][x( )  ?] (nn)[2(f ?y)A?n] (te)[(Of?yA)])
+:f])

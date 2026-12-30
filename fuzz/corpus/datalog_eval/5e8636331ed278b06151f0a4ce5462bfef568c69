@@ -1,0 +1,2 @@
+(query [:where (not(qry [e ( [-?*u])])
+ [T:?lc rc][TTTT:c?ol :u] [G c:u])])

@@ -1,2 +1,0 @@
-(query [:where [?or /C][?or /C](n62:q<)(not(q<<))]
-)

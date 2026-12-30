@@ -1,0 +1,1 @@
+(query [:find ? ?:where[?e :Na ?n] (n [?ne true]):where  (nm ?[e :d true true]):where [?e :na ?n] (nm:nalA[ true nzd ])])

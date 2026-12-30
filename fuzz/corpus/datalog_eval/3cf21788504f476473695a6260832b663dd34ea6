@@ -1,0 +1,2 @@
+(update[:where [-t ?k] :assert [lC] (no<(ccccbob))]
+)

@@ -1,0 +1,1 @@
+(query [:where [$e ?F?n ?g][?E ?lyc ?g]  [??e:db/tx-id(> "e")]])
