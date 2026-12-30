@@ -364,45 +364,82 @@ mod tests {
         }
     }
 
+    fn numbered(n: u64, gap: u64) -> (tempfile::TempDir, Minigraf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("transactions.graph");
+        let mut writer = crate::LogWriter::create(&path, OpenOptions::new()).unwrap();
+        for tx_count in 1..=n {
+            writer
+                .append(&crate::FactRecord {
+                    entity: uuid::Uuid::nil(),
+                    attribute: ":n".into(),
+                    value: Value::Integer(1),
+                    tx_count,
+                    tx_id: tx_count,
+                    valid_from: 0,
+                    valid_to: i64::MAX,
+                    asserted: true,
+                })
+                .unwrap();
+        }
+        writer.advance_tx_count(n + gap).unwrap();
+        writer.finish().unwrap();
+        let db = OpenOptions::new()
+            .page_cache_size(0)
+            .path(path)
+            .open()
+            .unwrap();
+        (dir, db)
+    }
+
     #[test]
     fn snapshot_version_bounds_page_reads() {
-        fn reads(n: u64) -> u64 {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("transactions.graph");
-            let mut writer = crate::LogWriter::create(&path, OpenOptions::new()).unwrap();
-            for tx_count in 1..=n {
-                writer
-                    .append(&crate::FactRecord {
-                        entity: uuid::Uuid::nil(),
-                        attribute: ":n".into(),
-                        value: Value::Integer(1),
-                        tx_count,
-                        tx_id: tx_count,
-                        valid_from: 0,
-                        valid_to: i64::MAX,
-                        asserted: true,
-                    })
-                    .unwrap();
-            }
-            writer.finish().unwrap();
-            let db = OpenOptions::new()
-                .page_cache_size(0)
-                .path(path)
-                .open()
-                .unwrap();
+        fn reads(n: u64, gap: u64) -> u64 {
+            let (_dir, db) = numbered(n, gap);
             let cursor = db.query(NUMBERS).unwrap();
             fault::arm(Fault::ReadEio, u64::MAX);
             let version = cursor.snapshot_version();
             let count = fault::count();
             assert_eq!(fault::disarm(), None);
             assert_eq!(version.unwrap(), n);
+
+            let next = db.query(NUMBERS).unwrap();
+            fault::arm(Fault::ReadEio, 0);
+            let again = next.snapshot_version();
+            assert_eq!(fault::disarm(), None, "a repeated lookup reads no pages");
+            assert_eq!(again.unwrap(), n);
             count
         }
 
-        let small = reads(1024);
-        let large = reads(65_536);
-        eprintln!("page reads: {small} and {large}");
-        assert!(large <= 4 * small.max(1), "{small} vs {large}");
+        for n in [1024, 65_536] {
+            let depth = reads(n, 0).max(1);
+            // 1,025 makes the last step scan about 1,000 recorded numbers.
+            for gap in [1u64, 1000, 1025] {
+                let steps = u64::from(gap.ilog2()) + 2;
+                let count = reads(n, gap);
+                eprintln!("{n} transactions, gap {gap}: {count} page reads, depth {depth}");
+                assert!(count <= 4 * depth * steps, "{n}, gap {gap}: {count}");
+            }
+        }
+    }
+
+    #[test]
+    fn snapshot_version_shares_nothing_from_a_failed_lookup() {
+        let (_dir, db) = numbered(1024, 1025);
+        let mut failed = 0;
+        loop {
+            let cursor = db.query(NUMBERS).unwrap();
+            fault::arm(Fault::ReadEio, failed);
+            let version = cursor.snapshot_version();
+            if fault::disarm().is_none() {
+                assert_eq!(version.unwrap(), 1024);
+                break;
+            }
+            assert!(version.is_err(), "read {failed} failed");
+            failed += 1;
+        }
+        eprintln!("{failed} failing reads");
+        assert!(failed > 12, "reaches the scan after the last step");
     }
 
     const AGES: &str = "(query [:find ?e ?a :where [?e :person/age ?a]])";

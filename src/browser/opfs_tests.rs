@@ -1171,11 +1171,13 @@ mod worker {
         put(&db, 0..3).await;
         let mut cursor = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
         let pq = db.prepare("(query [:find ?n :where [?e :n ?n]])").unwrap();
+        assert_eq!(cursor.snapshot_version().unwrap(), 1);
         let other = BrowserDb::open_in_memory().unwrap();
         put(&other, 10..12).await;
         db.import_graph(other.export_graph().unwrap())
             .await
             .expect("import");
+        assert_eq!(code_of(&rejection(cursor.snapshot_version())), "API-018");
         assert_eq!(code_of(&rejection(cursor.next_batch(10))), "API-018");
         assert_eq!(
             code_of(&rejection(pq.execute(JsValue::UNDEFINED))),
@@ -1199,6 +1201,8 @@ mod worker {
         let db = open(&name).await;
         put(&db, 0..3).await;
         let mut cursor = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
+        let mut closed = db.query("(query [:find ?n :where [?e :n ?n]])").unwrap();
+        closed.close();
         let other = BrowserDb::open_in_memory().unwrap();
         put(&other, 10..12).await;
         let image = other.export_graph().unwrap();
@@ -1224,6 +1228,8 @@ mod worker {
         busy(rejection(db.begin_write()));
         busy(rejection(db.close()));
         busy(rejection(cursor.next_batch(1)));
+        busy(rejection(cursor.snapshot_version()));
+        assert_eq!(code_of(&rejection(closed.snapshot_version())), "API-018");
         busy(rejection(db.execute("(transact [[:x :n 1]])".into()).await));
         assert_eq!(
             code_of(&rejection(BrowserDb::open_opfs(name.clone()).await)),

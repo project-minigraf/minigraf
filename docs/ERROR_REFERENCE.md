@@ -3675,11 +3675,13 @@ let mut log = src.fact_log(&FactFilter::new())?;
 
 **Error text**: `{} is closed`
 
-**Cause**: A language binding object was used after it was closed or finished, for example `append` or `finish` on a log writer after `finish` or `close`, or `execute` or `commit` on a write transaction after it committed (or failed to), rolled back, or its database was closed (#824). A finished transaction's `rollback` does nothing instead. Rust consumes these objects, so the Rust API never returns this code. Bindings cannot consume an object a caller still holds, so they return this error instead. A cursor or fact log reports the end (no more batches) after `close`, not this error. The `{}` names the object.
+**Cause**: A language binding object was used after it was closed or finished, for example `append` or `finish` on a log writer after `finish` or `close`, or `execute` or `commit` on a write transaction after it committed (or failed to), rolled back, or its database was closed (#824). A finished transaction's `rollback` does nothing instead. Rust consumes these objects, so the Rust API never returns this code. Bindings cannot consume an object a caller still holds, so they return this error instead. A cursor or fact log reports the end (no more batches) after `close`, not this error, but a closed cursor's `snapshotVersion()` does return it (#1031). The `{}` names the object.
 
 `BrowserDb.close()` in every mode also closes its cursors, prepared queries and
 transactions logically, even while those objects are still referenced. A
 successful OPFS `importGraph()` invalidates earlier cursors and prepared queries.
+After an `importGraph()` in the other modes they still return rows from the old
+history, and only `snapshotVersion()` fails.
 A failure at import publication closes the OPFS database itself. Disposal
 (`free()`, cursor `close()`, transaction `rollback()`, repeated database `close()`)
 remains permitted. API-018 takes precedence over busy (API-027) and an open

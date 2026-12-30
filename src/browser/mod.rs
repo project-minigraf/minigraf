@@ -31,6 +31,9 @@ mod opfs_tests;
 mod tx_tests;
 /// User-defined functions from JavaScript (#180).
 mod udfs;
+/// Read and commit versions (#1031).
+#[cfg(all(target_arch = "wasm32", feature = "browser", test))]
+mod version_tests;
 
 use crate::browser::backend::BrowserBackend;
 use crate::browser::buffer::BrowserBufferBackend;
@@ -70,6 +73,10 @@ struct Db {
     /// Bumped when an OPFS import publishes a new database: cursors and
     /// prepared queries from before are `API-018`.
     epoch: Cell<u64>,
+    /// Bumped when a memory or IndexedDB import replaces the history. Earlier
+    /// cursors stay readable, so this does not move `epoch`, but their
+    /// versions cannot be compared with the new history's (#1031).
+    history: Cell<u64>,
     /// OPFS mode's file and where it lives; `None` in the other modes.
     opfs: Option<OpfsMode>,
     /// First failed IndexedDB flush, independent of the replaceable pfs.
@@ -102,6 +109,7 @@ impl Db {
             importing: Cell::new(false),
             running: Cell::new(0),
             epoch: Cell::new(0),
+            history: Cell::new(0),
             opfs,
             failed_flush: Cell::new(None),
             flush_tail: RefCell::new(None),
@@ -325,8 +333,8 @@ fn refuse_in_tx(db: &Db) -> Result<(), JsValue> {
 /// backed by IndexedDB (`open`), or backed by an OPFS file in a dedicated
 /// worker (`openOpfs`).
 ///
-/// `execute`, `checkpoint`, `importGraph` and a transaction's `commit`
-/// return `Promise`s; the other methods are synchronous.
+/// `execute`, `checkpoint`, `importGraph` and a transaction's `commit` and
+/// `commitWithVersion` return `Promise`s; the other methods are synchronous.
 ///
 /// IndexedDB flushes are atomic and ordered. A failed flush rejects with
 /// `[STG-048]`; a failure preparing pages keeps its engine code. The handle
@@ -545,7 +553,11 @@ impl BrowserDb {
             let _running = self.inner.run();
             self.query_inner(datalog).map_err(to_js_error)?
         };
-        Ok(BrowserCursor::new(&self.inner, cursor))
+        Ok(BrowserCursor::new(
+            &self.inner,
+            cursor,
+            self.inner.history.get(),
+        ))
     }
 
     /// Parse and validate a `(query ...)` once, for running many times with
@@ -567,6 +579,7 @@ impl BrowserDb {
         let query = self.prepare_inner(datalog).map_err(to_js_error)?;
         Ok(BrowserPreparedQuery {
             epoch: self.inner.epoch.get(),
+            history: self.inner.history.get(),
             db: self.inner.clone(),
             query,
         })
@@ -685,6 +698,7 @@ impl BrowserDb {
             inner.fact_storage = new_pfs.storage().clone();
             inner.pfs = new_pfs;
             inner.withheld.clear();
+            self.inner.history.set(self.inner.history.get() + 1);
             FlushWork((|| {
                 let free = inner.pfs.free_page_ids().map_err(to_js_error)?;
                 let mut flush = take_flush(&mut inner.pfs, free)?;
@@ -980,10 +994,11 @@ fn commit_stamped(
 ///
 /// `commit()` returns a `Promise`: the staged facts are applied as one
 /// transaction (one `tx_count`) when it is called, and the promise resolves
-/// once they are stored in IndexedDB. `rollback()`, or freeing the object
-/// while open, discards them. After either, the transaction is finished:
-/// `execute`, `executeWith`, `incomingRefs` and `commit` fail with `[API-018]`, and `rollback`
-/// does nothing. Calls back into this transaction from a user function of its
+/// once they are stored in IndexedDB. `commitWithVersion()` does the same and
+/// resolves to that `tx_count`. `rollback()`, or freeing the object while
+/// open, discards the staged facts. After any of these, the transaction is
+/// finished: `execute`, `executeWith`, `incomingRefs`, `commit` and
+/// `commitWithVersion` fail with `[API-018]`, and `rollback` does nothing. Calls back into this transaction from a user function of its
 /// own statement fail with `[INT-001]` before checking whether the transaction
 /// has finished or validating arguments.
 ///
@@ -1102,26 +1117,31 @@ impl BrowserWriteTransaction {
     /// If `close()` runs before an IndexedDB flush starts, the flush is not
     /// started and the promise rejects with `[API-018]`.
     pub fn commit(&self) -> js_sys::Promise {
-        let mut slot = match self.borrow_staged() {
-            Ok(slot) => slot,
-            Err(e) => return js_sys::Promise::reject(&e),
-        };
-        if let Err(e) = self.db.admit() {
-            return js_sys::Promise::reject(&e);
-        }
-        let Some(staged) = slot.take() else {
-            return js_sys::Promise::reject(&finished());
-        };
-        let committed = {
-            let mut inner = self.db.borrow_mut();
-            inner.tx_open = false;
-            self.db
-                .refuse_failed_flush()
-                .and_then(|()| tx_commit(&mut inner, staged))
-        };
-        match committed {
+        match self.commit_applied() {
+            Ok((flushed, _)) => flushed,
             Err(e) => js_sys::Promise::reject(&e),
-            Ok(work) => self.db.flush(work),
+        }
+    }
+
+    /// `commit()`, whose promise resolves to the transaction number recorded
+    /// on the committed facts, or to `undefined` when there were none. Compare
+    /// it with a cursor's `snapshotVersion()` on the same open database.
+    /// Discard it when you call `importGraph()`, even if that rejects or this
+    /// promise is still pending: the number says nothing about an imported
+    /// history.
+    ///
+    /// A rejection carries no number, even if reads already show the facts.
+    #[wasm_bindgen(
+        js_name = commitWithVersion,
+        unchecked_return_type = "Promise<bigint | undefined>"
+    )]
+    pub fn commit_with_version(&self) -> js_sys::Promise {
+        match self.commit_applied() {
+            Ok((flushed, version)) => wasm_bindgen_futures::future_to_promise(async move {
+                wasm_bindgen_futures::JsFuture::from(flushed).await?;
+                Ok(version.into())
+            }),
+            Err(e) => js_sys::Promise::reject(&e),
         }
     }
 
@@ -1136,6 +1156,21 @@ impl BrowserWriteTransaction {
 }
 
 impl BrowserWriteTransaction {
+    /// Finish the transaction, apply its facts and queue their flush, all
+    /// before returning. Gives the flush and the facts' `tx_count`.
+    fn commit_applied(&self) -> Result<(js_sys::Promise, Option<u64>), JsValue> {
+        let mut slot = self.borrow_staged()?;
+        self.db.admit()?;
+        let staged = slot.take().ok_or_else(finished)?;
+        let (work, version) = {
+            let mut inner = self.db.borrow_mut();
+            inner.tx_open = false;
+            self.db.refuse_failed_flush()?;
+            tx_commit(&mut inner, staged)?
+        };
+        Ok((self.db.flush(work), version))
+    }
+
     /// Shared receivers let reentry reach this guard through the JS glue.
     fn borrow_staged(&self) -> Result<std::cell::RefMut<'_, Option<crate::db::Staged>>, JsValue> {
         self.staged
@@ -1298,20 +1333,21 @@ fn tx_execute_command(
     }
 }
 
-/// Validate staged facts before applying them. With no facts, return empty
-/// flush work so the caller can still wait for earlier IndexedDB writes.
+/// Validate staged facts before applying them, and return their `tx_count`.
+/// With no facts, return empty flush work so the caller can still wait for
+/// earlier IndexedDB writes.
 fn tx_commit(
     inner: &mut BrowserDbInner,
     mut staged: crate::db::Staged,
-) -> Result<FlushWork, JsValue> {
+) -> Result<(FlushWork, Option<u64>), JsValue> {
     let facts = staged.take_facts();
     if facts.is_empty() {
-        return Ok(FlushWork(Ok(Flush::default())));
+        return Ok((FlushWork(Ok(Flush::default())), None));
     }
     let (facts, tx_id) = crate::db::Staged::checked_for_commit(facts).map_err(to_js_error)?;
     let tx_count = inner.fact_storage.allocate_tx_count();
     let stamped = crate::db::Staged::stamp(facts, tx_id, tx_count);
-    Ok(commit_stamped(inner, stamped))
+    Ok((commit_stamped(inner, stamped), Some(tx_count)))
 }
 
 // ── BrowserCursor ───────────────────────────────────────────────────────────
@@ -1337,15 +1373,18 @@ pub struct BrowserCursor {
     db: Rc<Db>,
     /// The database's epoch when it opened (#441).
     epoch: u64,
+    /// The history it reads, which an import can replace in the database.
+    history: u64,
 }
 
 impl BrowserCursor {
-    fn new(db: &Rc<Db>, cursor: crate::Cursor) -> BrowserCursor {
+    fn new(db: &Rc<Db>, cursor: crate::Cursor, history: u64) -> BrowserCursor {
         BrowserCursor {
             vars: cursor.vars().to_vec(),
             cursor: Some(cursor),
             db: db.clone(),
             epoch: db.epoch.get(),
+            history,
         }
     }
 }
@@ -1377,7 +1416,29 @@ impl BrowserCursor {
         Ok(batch.map(|b| rows_to_json(b.rows())))
     }
 
-    /// Release the cursor's rows. Later `nextBatch()` calls return `undefined`.
+    /// The newest transaction number recorded in the history this cursor
+    /// reads, or `0n` for an empty history. Filters, later commits and the
+    /// rows read so far do not change it. It is at least the number from a
+    /// `commitWithVersion()` on the same open database exactly when the
+    /// history includes that commit, unless an `importGraph()` came between.
+    ///
+    /// `[API-018]` after `close()`, once its database is closed, or once an
+    /// import has replaced the history it reads. A failed lookup throws
+    /// without moving the cursor.
+    #[wasm_bindgen(js_name = snapshotVersion)]
+    pub fn snapshot_version(&self) -> Result<u64, JsValue> {
+        let cursor = self.cursor.as_ref().ok_or_else(|| closed_error("cursor"))?;
+        self.db.admit_from(self.epoch, "cursor")?;
+        if self.db.history.get() != self.history {
+            return Err(closed_error("cursor (an import replaced its database)"));
+        }
+        cursor
+            .snapshot_version()
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Release the cursor's rows. Later `nextBatch()` calls return
+    /// `undefined`, and `snapshotVersion()` throws `[API-018]`.
     pub fn close(&mut self) {
         self.cursor = None;
     }
@@ -1395,13 +1456,16 @@ impl BrowserCursor {
 ///
 /// It keeps its database open, and each run reads the database as it is then.
 /// Once the database is closed, or in OPFS mode replaced by an import, every
-/// method is `[API-018]`.
+/// method is `[API-018]`. After an import in the other modes it still reads
+/// the replaced data: prepare the query again to read the import.
 #[wasm_bindgen]
 pub struct BrowserPreparedQuery {
     /// Keeps the database alive while the prepared query is.
     db: Rc<Db>,
     /// The database's epoch when it was prepared (#441).
     epoch: u64,
+    /// The history it reads, which an import can replace in the database.
+    history: u64,
     query: PreparedQuery,
 }
 
@@ -1435,7 +1499,7 @@ impl BrowserPreparedQuery {
                 .query(&as_slice(&binds))
                 .map_err(|e| JsValue::from_str(&e.to_string()))?
         };
-        Ok(BrowserCursor::new(&self.db, cursor))
+        Ok(BrowserCursor::new(&self.db, cursor, self.history))
     }
 
     /// A new prepared query with `n` as its derived-facts limit; this one is
@@ -1474,6 +1538,7 @@ impl BrowserPreparedQuery {
         BrowserPreparedQuery {
             db: self.db.clone(),
             epoch: self.epoch,
+            history: self.history,
             query: set(self.query.clone()),
         }
     }
