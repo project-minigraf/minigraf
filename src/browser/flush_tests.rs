@@ -697,7 +697,7 @@ async fn versions_resolve_after_their_own_flush() {
     let n = name();
     let db = BrowserDb::open(&n).await.unwrap();
     db.execute(write(0, 2)).await.unwrap();
-    let fault = Fault::for_db(&db, "hold");
+    let first_fault = Fault::for_db(&db, "hold");
     let first = staged(&db, 2, 3).commit_with_version();
     let second = staged(&db, 3, 4).commit_with_version();
     let empty = staged(&db, 0, 0).commit_with_version();
@@ -708,14 +708,21 @@ async fn versions_resolve_after_their_own_flush() {
             .unwrap();
     }
     tick().await;
-    assert_eq!(fault.number("sent"), 1.0, "sent in order, one at a time");
+    assert_eq!(first_fault.number("sent"), 1.0, "one write at a time");
     assert_eq!(settled.length(), 0, "visible but not yet stored");
     assert_eq!(read_version(&db), 3);
-    fault.resume().await;
+    first_fault.restore.call0(&JsValue::NULL).unwrap();
+    let second_fault = Fault::for_db(&db, "hold");
+    first_fault.resume().await;
     assert_eq!(deadline(first).await.unwrap(), JsValue::from(2u64));
+    tick().await;
+    assert_eq!(second_fault.number("sent"), 1.0);
+    assert_eq!(settled.length(), 1, "the second write is not yet stored");
+    second_fault.resume().await;
     assert_eq!(deadline(second).await.unwrap(), JsValue::from(3u64));
     assert!(deadline(empty).await.unwrap().is_undefined());
-    drop(fault);
+    drop(second_fault);
+    drop(first_fault);
     db.close().unwrap();
     reopen(&n, vec![0, 1, 2, 3]).await;
 }
@@ -727,7 +734,9 @@ async fn a_failed_flush_gives_no_version() {
     db.execute(write(0, 2)).await.unwrap();
     let fault = Fault::for_db(&db, "abort");
     let failed = staged(&db, 2, 3).commit_with_version();
+    let queued = staged(&db, 0, 0).commit_with_version();
     code(deadline(failed).await, "STG-048");
+    code(deadline(queued).await, "STG-046");
     assert_eq!(read_version(&db), 2, "a read can include the failed commit");
     for end in [3, 4] {
         let refused = staged(&db, 3, end).commit_with_version();

@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
-- `Cursor::snapshot_version()` no longer walks the whole transaction history when the last saved transaction number recorded no facts ([#1031](https://github.com/project-minigraf/minigraf/issues/1031)). The cost now follows the gap in the numbers, and reads of one checkpoint share the result.
+- `Cursor::snapshot_version()` no longer walks the whole transaction history after one unused transaction number ([#1031](https://github.com/project-minigraf/minigraf/issues/1031)). It looks back from the last saved number in doubling steps, so the cost follows the size of the gap, and reads of one checkpoint share the result.
 - Current point lookups and entity and attribute scans skip retired pending and staged values ([#1017](https://github.com/project-minigraf/minigraf/issues/1017)). Scans can check encoded keys when pending writes overlap checkpointed data. Repeated point lookups reuse live checkpointed values across ordinary checkpoints within a [1 MiB bound](docs/CONFIGURATION.md#current-point-lookups). Newly warmed keys can displace earlier entries. Historical reads and `update` work charges are unchanged.
 - Staged query indexes are built on demand rather than during statement acceptance (#944). Distribution size and staging/commit medians against `de068550d` are recorded in the [verification report](docs/testing/944-derived-writes.md).
 

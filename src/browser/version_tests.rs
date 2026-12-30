@@ -280,7 +280,7 @@ async fn a_failed_lookup_leaves_the_rows_and_can_be_retried() {
     db.inner.borrow_mut().pfs.with_backend_mut(|b| {
         b.release(pages.iter().map(|(id, _)| *id).collect::<Vec<_>>());
     });
-    assert!(cursor.snapshot_version().is_err());
+    code(cursor.snapshot_version(), "INT-052");
     db.inner.borrow_mut().pfs.with_backend_mut(|b| {
         for (id, page) in &pages {
             b.write_page(*id, page).unwrap();

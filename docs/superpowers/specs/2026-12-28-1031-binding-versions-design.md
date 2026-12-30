@@ -57,6 +57,10 @@ belong to the replaced history, so `snapshotVersion()` alone returns `API-018`.
 This includes cursors opened later from a query prepared before the import, and
 an import whose flush fails after replacing the data in memory.
 
+A commit number is a plain integer and cannot be invalidated. After any import,
+including one that overlaps the commit, comparing it with a new cursor's
+version means nothing, so callers discard it.
+
 ## Browser commits
 
 `commit()` and `commitWithVersion()` share one path. The transaction finishes,

@@ -1126,6 +1126,9 @@ impl BrowserWriteTransaction {
     /// `commit()`, whose promise resolves to the transaction number recorded
     /// on the committed facts, or to `undefined` when there were none. Compare
     /// it with a cursor's `snapshotVersion()` on the same open database.
+    /// Discard it when you call `importGraph()`, even if that rejects or this
+    /// promise is still pending: the number says nothing about an imported
+    /// history.
     ///
     /// A rejection carries no number, even if reads already show the facts.
     #[wasm_bindgen(
@@ -1417,15 +1420,15 @@ impl BrowserCursor {
     /// reads, or `0n` for an empty history. Filters, later commits and the
     /// rows read so far do not change it. It is at least the number from a
     /// `commitWithVersion()` on the same open database exactly when the
-    /// history includes that commit.
+    /// history includes that commit, unless an `importGraph()` came between.
     ///
     /// `[API-018]` after `close()`, once its database is closed, or once an
     /// import has replaced the history it reads. A failed lookup throws
     /// without moving the cursor.
     #[wasm_bindgen(js_name = snapshotVersion)]
     pub fn snapshot_version(&self) -> Result<u64, JsValue> {
-        self.db.admit_from(self.epoch, "cursor")?;
         let cursor = self.cursor.as_ref().ok_or_else(|| closed_error("cursor"))?;
+        self.db.admit_from(self.epoch, "cursor")?;
         if self.db.history.get() != self.history {
             return Err(closed_error("cursor (an import replaced its database)"));
         }
@@ -1453,7 +1456,8 @@ impl BrowserCursor {
 ///
 /// It keeps its database open, and each run reads the database as it is then.
 /// Once the database is closed, or in OPFS mode replaced by an import, every
-/// method is `[API-018]`.
+/// method is `[API-018]`. After an import in the other modes it still reads
+/// the replaced data: prepare the query again to read the import.
 #[wasm_bindgen]
 pub struct BrowserPreparedQuery {
     /// Keeps the database alive while the prepared query is.
