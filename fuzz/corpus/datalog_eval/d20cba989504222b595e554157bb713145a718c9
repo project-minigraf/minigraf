@@ -1,0 +1,1 @@
+(query[:where [?e ?nmjFqfn ?c]  [?e ?_5 ?n] [(<,?n "d")]])

@@ -1,1 +1,0 @@
-(query [:find ?e:where [u ? _v?](not-join [?_tivese][aue?e ? e])])

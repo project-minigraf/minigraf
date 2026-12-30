@@ -1,0 +1,1 @@
+(query[:where(or(qe []))(or(q[[?]]))(or(e[e]))(or(e y))])

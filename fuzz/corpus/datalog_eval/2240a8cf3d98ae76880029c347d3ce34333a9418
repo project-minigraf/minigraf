@@ -1,0 +1,2 @@
+(query [:where  (_:t(q<q)) (not(q<r))(not(q<er))]
+)

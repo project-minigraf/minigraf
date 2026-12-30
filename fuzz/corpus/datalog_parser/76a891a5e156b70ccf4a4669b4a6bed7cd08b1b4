@@ -1,0 +1,1 @@
+(query[:where [?e 4?](ne ?y:/)[(x ?) ?nn] (Ie A)[(/2 ?y) ?n] ])

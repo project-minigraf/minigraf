@@ -1,0 +1,1 @@
+(query [:find ?n :where [?e ?l4e ?n] [(>= ""?n)]])

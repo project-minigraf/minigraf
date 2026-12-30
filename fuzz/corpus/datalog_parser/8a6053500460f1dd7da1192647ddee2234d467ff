@@ -1,0 +1,1 @@
+(query[:find ?:where[?:db/valid-fr ?_][?:db/valid-from ?027852_][?:db/valid-from ?9999999_]])

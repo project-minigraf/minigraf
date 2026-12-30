@@ -1,0 +1,1 @@
+(query [ :where (not [?_? de t])[e :Ne n] (not[ b:e ue])[?e :n ?n] (not [?_ d t])])

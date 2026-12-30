@@ -1,0 +1,1 @@
+(query [ :where [?mmmmm?e ?lysnufn ?U]  [?eque ?lunuynnfn ?c]  [?m ?Ezc ?xloocr] (not-join [?lysnufn ?c]  [?lysnufn :a ?c])])

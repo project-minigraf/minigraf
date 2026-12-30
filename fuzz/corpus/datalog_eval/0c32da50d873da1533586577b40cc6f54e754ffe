@@ -1,0 +1,2 @@
+(query [ :where [?h ?ufn ?b] [ ?e ? ?2] [(>=?e(y"[: a"))]]
+)

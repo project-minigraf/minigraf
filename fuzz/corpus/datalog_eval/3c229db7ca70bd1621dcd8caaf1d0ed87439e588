@@ -1,0 +1,1 @@
+(query [:where [?e FF?F c] (not-join [?e] [Tooo :col orc][:_?k_magiCTT?T :ec??ml orc][:_?a_kmgicTTT? ?ol o])])

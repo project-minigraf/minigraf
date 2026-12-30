@@ -1,1 +1,0 @@
-(query [:find ?e :where [?e r ?c] (-t:q n??)(qq?e :w qq)])

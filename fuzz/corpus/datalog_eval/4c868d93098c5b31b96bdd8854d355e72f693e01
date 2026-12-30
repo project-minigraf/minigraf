@@ -1,2 +1,0 @@
-(query[:where [?e ?loF ?c] (not(y:we[?])[
-*?e:ee])])

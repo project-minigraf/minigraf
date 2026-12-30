@@ -1,1 +1,0 @@
-(query [ :where [?:whr ?c] (or[ca  ?l4e ?])])

@@ -1,0 +1,1 @@
+(query [:where[?:ne ?] (not [? b ?_A3](l[[?y]])[ ?:b ?])[?:nd ?] (t[])])

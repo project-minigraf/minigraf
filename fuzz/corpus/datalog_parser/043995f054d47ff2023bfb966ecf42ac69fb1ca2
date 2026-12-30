@@ -1,2 +1,0 @@
-(query [:where(or-join[][?e:d ?](q)
-[?_ +(qyw[:?ere])]) [?e:na ?n]])

@@ -1,0 +1,1 @@
+(query [:where[?u e ?] (n [b]):where[?e N vv] (not[?g:db/valid-from meee])])

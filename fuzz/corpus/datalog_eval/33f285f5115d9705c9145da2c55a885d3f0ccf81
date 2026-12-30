@@ -1,2 +1,0 @@
-(query [:find ?e :where [?e FFFF?lysn ?_] (not-jn [?e*
-40738.9=0.=00000000.00000p000][000.])])

@@ -1,0 +1,1 @@
+(query[:where [?e :N ?](not[?:b true][e d c])])

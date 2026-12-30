@@ -1,0 +1,2 @@
+(query [:find ?e :where [?e :nae ""][:0002e/1 :n#{}][:m :n-#{}][:m :nomne-#{}][:m :in#{}][:m :n-#{}][:m :nomn#{}][:k :n#{}][:m :nemm#{}][:m :nole0""][t/en
+t ?y]])

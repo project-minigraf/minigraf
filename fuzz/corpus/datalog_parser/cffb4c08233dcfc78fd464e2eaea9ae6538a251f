@@ -1,3 +1,0 @@
-(query [:where [?	e ?n](not-join[?,?_A6jjj ?n] (ow(e440) )[? 2e ])
-])
-,

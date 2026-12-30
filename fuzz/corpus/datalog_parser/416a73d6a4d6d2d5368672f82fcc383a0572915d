@@ -1,0 +1,1 @@
+(query [:where [?:nae ?,] :where [?:nad :z,] (not [? :b ?_A6])(not [ ? ?:b_?])[?:nae ?,] :where [?:nad ?,] (not [? :db/valid-to ?_8_8])(qo [? +:b_?])[?:nae ?,] :where [?:nad ?,] (not [? :0:f_?])[?:nae ?,] :where [?:nad ?,] (not [? :db/valid-to ?_8_8])(qotot [])(not [ ? ?:b_?])[?:nae ?,] :where [?:nad ?] (not [? :db/valid-to ?_8_8])(qot [? :b16])(n[0000000_8])(no2 [=])])

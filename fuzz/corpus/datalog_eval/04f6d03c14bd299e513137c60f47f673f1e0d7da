@@ -1,0 +1,1 @@
+(query [:find ?e :where [?e l ?d] (q:um[ee])(q:uqqq:qqq)])

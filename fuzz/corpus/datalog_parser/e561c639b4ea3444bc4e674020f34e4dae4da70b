@@ -1,0 +1,1 @@
+(query[:where(C ?:b)(A ?e 3)(AA=?)(A* ?)])

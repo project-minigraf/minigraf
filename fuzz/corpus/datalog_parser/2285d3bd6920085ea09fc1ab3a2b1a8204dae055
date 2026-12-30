@@ -1,0 +1,2 @@
+(query [:with ?:where [?	2 ?n](not-join[](quf []75)(q?--)(q-) (qum---)(pu -)) 
+:find (count ?e) :where [?e:e ?V]])

@@ -1,0 +1,2 @@
+(query [:with ?c:where [?e :color ?c] (not[?e ?lynnueufn ?c]  [?e u ?c]  [?e ?lyn ?c]  [66627e ?n] [(<=?n "e")]  [] (ie?K[?e]-))]
+)

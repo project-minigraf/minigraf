@@ -1,2 +1,0 @@
-(query [:where [?or /C]( n_:Finot(qA))(not(q) (nu))]
-)

@@ -1,0 +1,14 @@
+(query [:where [(=:rue"") ?n ][(integer?teger?:any-)]
+
+ [(>=?n "e")] [(=:rue"") ?n ][(inGe?e"") ?n ][(iNteger?:any-)]
+
+ [(>=?n "e")] [(=:rue"") ?n ][(int:any-)]
+
+ [(>=?n "e")] [(=:rue"") ][(intege?e"") ?n ][(integmr?:any-)]
+
+ [(>=?n "e")] [(=:rue"") ?n ][(integ:any-)] [(=:rue"") ?n ][(int:any-)]
+
+ [(>=?n "e")] [(=:rue"") ][(intege?e"") ?n ][(integmr?:any-)]
+
+ [(>=?n "e")] [(=:rue"") ?n ][(integ:any-)]
+])

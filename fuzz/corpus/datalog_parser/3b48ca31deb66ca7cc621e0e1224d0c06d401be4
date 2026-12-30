@@ -1,0 +1,1 @@
+(query [:where(not [? ct ?_][e a ?][:db/tx-count a ?][])])

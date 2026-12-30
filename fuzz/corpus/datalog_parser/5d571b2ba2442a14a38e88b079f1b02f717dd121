@@ -1,0 +1,1 @@
+(query [:find ?e :where[?e :na"A"][:e/0 :nom ?9e?_][?:d9996 ?_][?:db/valid-from nil][?:db/valid-from nil][?:llllal ?y]])

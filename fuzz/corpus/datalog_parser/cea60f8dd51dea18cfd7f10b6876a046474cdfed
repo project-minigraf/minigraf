@@ -1,0 +1,6 @@
+(query [:with ?e  ?e ?:where [?	 ?NXme ?n](trr44(rule a[pp(T-TTTTTx31)])?? ed ?iqe>>wre 33696t> 4?ert ?yTTTTTTT ?trTTTTT2u 4?ert44?py ?eeer ?ye EE>>?ei ?ind ??ee    ?000 ?e) ;whe?eum])])
+:find  ?e ?:where [?	 :Name ?n](not-join[][?e:dbid (query [:?rue])])
+:find (count ?e) ;qnt ?e) ;whe?erue])])
+:find  ?e ?:where [?	 :Name ?n](not-join[][?e:db/valid (query [?_?ue])])
+:find (count ?e) ;in(cou
+:find (ct ?e) :where [?e:nae ?n]])

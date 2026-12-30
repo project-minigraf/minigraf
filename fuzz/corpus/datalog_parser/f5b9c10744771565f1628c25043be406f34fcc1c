@@ -1,0 +1,1 @@
+(query[ :where [?e :e ?_][E a _][e? a ?_][e a _][??e a ?][Eg 0_][?e a ?][u a _][-0a _] (lt[e])])

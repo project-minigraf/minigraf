@@ -1,0 +1,3 @@
+(query [:with ?  ?e ?:where [?	 :Name ?n](not-join[?e][rrrrrrg(f)  ?n]  (n:T??E)[(fx ?n)  ] )
+:find (count ?e) :where [?e:fae ?n],,])
+,,

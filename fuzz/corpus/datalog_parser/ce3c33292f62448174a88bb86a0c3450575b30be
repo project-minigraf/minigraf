@@ -1,1 +1,0 @@
-(rule [(r)[? e ?n](not(D) [n:ee ?n](A) [n:e n] )])
