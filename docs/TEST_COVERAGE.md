@@ -2,6 +2,25 @@
 
 ## Coverage Summary
 
+**#1037 browser transactions in user functions.** Four new browser tests
+bring the totals to **136 main-thread / 169 dedicated-worker tests**.
+Both suites passed in headless Chrome and Firefox.
+
+- `a_commit_from_a_function_preserves_the_outer_query_snapshot` checks that
+  the transaction sees its own writes. The outer query keeps all 3,000
+  original values. A fresh query sees only the new value, and the
+  transaction count rises by one.
+- `a_rollback_from_a_function_discards_the_write` checks that rollback
+  leaves the outer rows, stored values and transaction count unchanged.
+  A subsequent write succeeds.
+- `a_transaction_left_open_by_a_function_blocks_a_second_write_and_query`
+  checks that a later callback in the same query gets `INT-001` from
+  `beginWrite()`. The outer query finishes. A new query gets `INT-001`
+  until rollback.
+- `a_function_in_a_rule_may_begin_a_transaction_while_a_cursor_opens`
+  checks that the rule calls the function before the first `nextBatch()`.
+  Only a fresh query sees the committed row.
+
 **#1041 prepared queries after import.** One new browser test brings the
 totals to **132 main-thread / 165 dedicated-worker tests**. Both suites
 passed in headless Chrome and Firefox.

@@ -20,9 +20,16 @@
 //! one). This needs no `unsafe`, which the crate forbids.
 //!
 //! Every call runs synchronously inside the query that makes it. A query
-//! holds `inner.borrow()`, and no synchronous `BrowserDb` method takes
-//! `borrow_mut`, so a function may call `query`, `prepare`, `exportGraph`
-//! and the `register*` methods. `execute`, `checkpoint` and `importGraph`
+//! run by `BrowserDb`, a cursor or a prepared query holds no borrow of
+//! `inner` while a function runs. The function may call `query`, `prepare`,
+//! `beginWrite`, `exportGraph` and the `register*` methods. The outer query
+//! keeps its snapshot and sees no writes the function commits.
+//!
+//! A transaction's own statement holds `inner.borrow()`. Calls from its
+//! user functions to `beginWrite` or the transaction's own methods fail
+//! with `INT-001` before borrowing `inner` mutably.
+//!
+//! `execute`, `checkpoint` and `importGraph`
 //! are `async`: their bodies run from a microtask, after the outer query has
 //! returned.
 
@@ -264,7 +271,7 @@ fn value_to_js(v: &Value) -> JsValue {
 mod tests {
     use super::*;
     use crate::browser::tests::scratch;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use wasm_bindgen_test::*;
 
@@ -736,6 +743,179 @@ mod tests {
             .expect("resolves");
         let got = rows(&db, "(query [:find ?n :where [?e :n ?n]])").await;
         assert_eq!(got, serde_json::json!([[9]]), "the import landed");
+    }
+
+    const NUMBERS: &str = "(query [:find ?n :where [?e :n ?n] :order-by [?n :asc]])";
+
+    #[wasm_bindgen_test]
+    async fn a_commit_from_a_function_preserves_the_outer_query_snapshot() {
+        let db = scratch().await;
+        let facts = (0..3000)
+            .map(|n| format!("[:e{n} :n {n}]"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        db.execute(format!("(transact [{facts}])"))
+            .await
+            .expect("transact");
+        let before = db.inner.borrow().fact_storage.current_tx_count();
+        let mut retract = Some(format!("(retract [{facts}])"));
+        let promise = Rc::new(Cell::new(None));
+        let slot = promise.clone();
+        let inner_db = clone_db(&db);
+        db.register_predicate(
+            "commit?",
+            rust_fn(move |_| {
+                if let Some(retract) = retract.take() {
+                    let tx = inner_db.begin_write().expect("begin write");
+                    tx.execute(&retract).expect("retract");
+                    tx.execute("(transact [[:new :n 3000]])").expect("transact");
+                    let inside = tx.execute(NUMBERS).expect("query staged facts");
+                    let v: serde_json::Value = serde_json::from_str(&inside).unwrap();
+                    assert_eq!(v["results"], serde_json::json!([[3000]]));
+                    slot.set(Some(tx.commit()));
+                }
+                JsValue::TRUE
+            }),
+        )
+        .expect("register");
+        let got = rows(&db, "(query [:find ?n :where [?e :n ?n] [(commit? ?n)]])").await;
+        let mut got: Vec<[i64; 1]> = serde_json::from_value(got).expect("integer rows");
+        got.sort_unstable();
+        assert_eq!(got, (0..3000).map(|n| [n]).collect::<Vec<_>>());
+
+        wasm_bindgen_futures::JsFuture::from(promise.take().expect("commit started"))
+            .await
+            .expect("commit");
+        assert_eq!(rows(&db, NUMBERS).await, serde_json::json!([[3000]]));
+        assert_eq!(
+            db.inner.borrow().fact_storage.current_tx_count(),
+            before + 1
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn a_rollback_from_a_function_discards_the_write() {
+        let db = scratch().await;
+        numbers(&db).await;
+        let before = db.inner.borrow().fact_storage.current_tx_count();
+        let rolled_back = Rc::new(Cell::new(false));
+        let flag = rolled_back.clone();
+        let inner_db = clone_db(&db);
+        db.register_predicate(
+            "rollback?",
+            rust_fn(move |_| {
+                if !flag.get() {
+                    let tx = inner_db.begin_write().expect("begin write");
+                    tx.execute("(transact [[:d :n 4]])").expect("transact");
+                    tx.rollback().expect("rollback");
+                    flag.set(true);
+                }
+                JsValue::TRUE
+            }),
+        )
+        .expect("register");
+        let got = rows(
+            &db,
+            "(query [:find ?n :where [?e :n ?n] [(rollback? ?n)] :order-by [?n :asc]])",
+        )
+        .await;
+        assert!(rolled_back.get());
+        assert_eq!(got, serde_json::json!([[1], [2], [3]]));
+        assert_eq!(rows(&db, NUMBERS).await, got);
+        assert_eq!(db.inner.borrow().fact_storage.current_tx_count(), before);
+        db.execute("(transact [[:d :n 4]])".into())
+            .await
+            .expect("transact after rollback");
+        assert_eq!(
+            rows(&db, NUMBERS).await,
+            serde_json::json!([[1], [2], [3], [4]])
+        );
+    }
+
+    #[wasm_bindgen_test]
+    async fn a_transaction_left_open_by_a_function_blocks_a_second_write_and_query() {
+        let db = scratch().await;
+        numbers(&db).await;
+        let held = Rc::new(Cell::new(None));
+        let slot = held.clone();
+        let error = Rc::new(Cell::new(None));
+        let second = error.clone();
+        let inner_db = clone_db(&db);
+        let mut calls = 0;
+        db.register_predicate(
+            "hold?",
+            rust_fn(move |_| {
+                calls += 1;
+                match calls {
+                    1 => slot.set(Some(inner_db.begin_write().expect("begin write"))),
+                    2 => second.set(inner_db.begin_write().err()),
+                    _ => {}
+                }
+                JsValue::TRUE
+            }),
+        )
+        .expect("register");
+        let got = rows(
+            &db,
+            "(query [:find ?n :where [?e :n ?n] [(hold? ?n)] :order-by [?n :asc]])",
+        )
+        .await;
+        assert_eq!(got, serde_json::json!([[1], [2], [3]]));
+        let message = error
+            .take()
+            .expect("second begin write must fail")
+            .as_string()
+            .expect("error message");
+        assert!(message.starts_with("[INT-001]"), "{message}");
+        let message = rejection(&db, NUMBERS).await;
+        assert!(message.starts_with("[INT-001]"), "{message}");
+
+        let tx = held.take().expect("open transaction");
+        tx.rollback().expect("rollback");
+        assert_eq!(rows(&db, NUMBERS).await, got);
+    }
+
+    #[wasm_bindgen_test]
+    async fn a_function_in_a_rule_may_begin_a_transaction_while_a_cursor_opens() {
+        let db = scratch().await;
+        numbers(&db).await;
+        let promise = Rc::new(Cell::new(None));
+        let slot = promise.clone();
+        let mut inner_db = Some(clone_db(&db));
+        db.register_predicate(
+            "commit?",
+            rust_fn(move |_| {
+                if let Some(inner_db) = inner_db.take() {
+                    let tx = inner_db.begin_write().expect("begin write");
+                    tx.execute("(transact [[:d :n 4]])").expect("transact");
+                    slot.set(Some(tx.commit()));
+                }
+                JsValue::TRUE
+            }),
+        )
+        .expect("register");
+        db.execute("(rule [(numbered ?e ?n) [?e :n ?n] [(commit? ?n)]])".into())
+            .await
+            .expect("register rule");
+        let mut cursor = db
+            .query("(query [:find ?n :where (numbered ?e ?n) :order-by [?n :asc]])")
+            .expect("open cursor");
+        let commit = promise
+            .take()
+            .expect("commit started while opening the cursor");
+        assert_eq!(
+            cursor.next_batch(10).expect("batch").as_deref(),
+            Some("[[1],[2],[3]]")
+        );
+        assert_eq!(cursor.next_batch(10).expect("end"), None);
+
+        wasm_bindgen_futures::JsFuture::from(commit)
+            .await
+            .expect("commit");
+        assert_eq!(
+            rows(&db, NUMBERS).await,
+            serde_json::json!([[1], [2], [3], [4]])
+        );
     }
 
     /// Another thread has its own table, where the id is missing; this

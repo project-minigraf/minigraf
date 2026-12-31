@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In v3.0.0-alpha, prepared queries in memory and IndexedDB modes silently returned old data after `importGraph()` replaced the database. Earlier prepared queries and those derived from them now fail with `API-018`, as they already do in OPFS mode ([#1041](https://github.com/project-minigraf/minigraf/issues/1041)). Open cursors in memory and IndexedDB modes keep returning their rows. Both rules apply even if the IndexedDB flush fails. Call `prepare()` again to read the imported data.
 
+### Fixed
+
+- In v3.0.0-alpha, calling `beginWrite()` from a user function could panic (`QRY-014` … `unreachable`). This affected queries run by `BrowserDb.execute()` and rules that called the function as `BrowserDb.query()` opened a cursor ([#1037](https://github.com/project-minigraf/minigraf/issues/1037)). `beginWrite()` now returns a working transaction, as it already did during a cursor's `nextBatch()`. The outer query does not see its writes. While a transaction is open, `beginWrite()` still fails with `INT-001`.
+
 ### Performance
 
 - `Cursor::snapshot_version()` no longer walks the whole transaction history after one unused transaction number ([#1031](https://github.com/project-minigraf/minigraf/issues/1031)). It looks back from the last saved number in doubling steps, so the cost follows the size of the gap, and reads of one checkpoint share the result.

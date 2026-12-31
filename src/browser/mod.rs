@@ -516,17 +516,16 @@ impl BrowserDb {
         let is_read = matches!(cmd, DatalogCommand::Query(_) | DatalogCommand::Rule(_));
 
         if is_read {
-            let result = {
-                let _running = self.inner.run();
+            let _running = self.inner.run();
+            let executor = {
                 let inner = self.inner.borrow();
                 DatalogExecutor::new_with_rules_and_functions(
                     inner.fact_storage.clone(),
                     inner.rules.clone(),
                     inner.functions.clone(),
                 )
-                .execute(cmd)
-                .map_err(to_js_error)?
             };
+            let result = executor.execute(cmd).map_err(to_js_error)?;
             return Ok(query_result_to_json(result));
         }
 
@@ -903,7 +902,7 @@ impl BrowserDb {
             DatalogCommand::Retract(_) => bail_coded!(ErrorCode::Api012, "retract"),
             DatalogCommand::Rule(_) => bail_coded!(ErrorCode::Api012, "rule"),
         }
-        let (answer, snapshot) = {
+        let (executor, snapshot) = {
             let inner = self.inner.borrow();
             let snapshot = inner.fact_storage.snapshot()?;
             let mut executor = DatalogExecutor::new_with_rules_and_functions(
@@ -912,9 +911,10 @@ impl BrowserDb {
                 inner.functions.clone(),
             );
             executor.set_snapshot(snapshot.clone());
-            (executor.open(cmd)?, snapshot)
+            (executor, snapshot)
         };
-        crate::Cursor::open(answer, snapshot)
+        // Opening a rule query can run a user function that calls beginWrite().
+        crate::Cursor::open(executor.open(cmd)?, snapshot)
     }
 
     /// Apply a batch of pre-materialized facts to the in-memory store and

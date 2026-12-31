@@ -269,6 +269,8 @@ Browser tests are counted separately. #925 added eight wasm tests (103 main-thre
 
 #1041 adds one browser test for prepared queries after import, bringing the totals to **132 main-thread / 165 dedicated-worker** tests. Both suites passed in headless Chrome and Firefox.
 
+#1037 adds four browser tests for `beginWrite()` in user functions, bringing the totals to **136 main-thread / 169 dedicated-worker** tests. Both suites passed in headless Chrome and Firefox.
+
 For #1017, Rust 1.100.1 x86_64 Linux `cargo build --profile dist` produced 1,271,776 bytes at `c4a46fd51` and **1,279,888 bytes** with the per-key scan rule, 112 bytes below the unchanged 1,280,000-byte gate.
 
 See `docs/TEST_COVERAGE.md` for the full per-file breakdown.
