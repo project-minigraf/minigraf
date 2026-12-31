@@ -772,11 +772,15 @@ async fn an_import_whose_flush_fails_still_ends_earlier_versions() {
     let db = BrowserDb::open(&n).await.unwrap();
     db.execute(write(0, 2)).await.unwrap();
     let cursor = db.query(QUERY).unwrap();
+    let prepared = db.prepare(QUERY).unwrap();
     let fault = Fault::for_db(&db, "abort");
     let failed = import(&db, Uint8Array::new_with_length(0));
     code(deadline(failed).await, "STG-048");
     code(cursor.snapshot_version(), "API-018");
     assert_eq!(read_version(&db), 0);
+    assert_eq!(rows(&db).await, Vec::<usize>::new());
+    code(prepared.execute(JsValue::UNDEFINED), "API-018");
+    code(prepared.query(JsValue::UNDEFINED), "API-018");
     drop(fault);
     db.close().unwrap();
     reopen(&n, vec![0, 1]).await;

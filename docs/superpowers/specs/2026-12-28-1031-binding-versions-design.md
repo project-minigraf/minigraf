@@ -56,6 +56,8 @@ and IndexedDB imports leave them readable, and that stays. Their versions
 belong to the replaced history, so `snapshotVersion()` alone returns `API-018`.
 This includes cursors opened later from a query prepared before the import, and
 an import whose flush fails after replacing the data in memory.
+Issue #1041 later changed this for prepared queries, which now fail with
+`API-018` once an import replaces the database.
 
 A commit number is a plain integer and cannot be invalidated. After any import,
 including one that overlaps the commit, comparing it with a new cursor's

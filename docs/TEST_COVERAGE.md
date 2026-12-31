@@ -2,6 +2,21 @@
 
 ## Coverage Summary
 
+**#1041 prepared queries after import.** One new browser test brings the
+totals to **132 main-thread / 165 dedicated-worker tests**. Both suites
+passed in headless Chrome and Firefox.
+
+- `an_import_closes_earlier_prepared_queries_but_keeps_open_cursors_readable`
+  checks memory and IndexedDB. A refused import leaves prepared and derived
+  queries usable. After replacement, both reject execution, cursor creation
+  and all three setters with `API-018`. Open cursors keep their rows but lose
+  their versions. A fresh query reads the imported rows.
+- `an_import_ends_the_versions_of_earlier_cursors` checks that a cursor from
+  a fresh prepared query reports the imported history's version.
+- `an_import_whose_flush_fails_still_ends_earlier_versions` also checks that
+  earlier prepared queries fail with `API-018` when the IndexedDB flush fails
+  after replacement in memory.
+
 **#1031 browser read and commit versions.** 14 new `wasm_bindgen_test` cases
 bring the browser inventory to **131 main-thread / 164 dedicated-worker
 tests**. One new native test makes the default suite **2,334 passed, 23

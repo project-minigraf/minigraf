@@ -232,7 +232,6 @@ async fn an_import_ends_the_versions_of_earlier_cursors() {
         put(&db, 1).await;
         let mut resolved = db.query(NUMBERS).unwrap();
         let mut unresolved = db.query(NUMBERS).unwrap();
-        let prepared = db.prepare(NUMBERS).unwrap();
         assert_eq!(resolved.snapshot_version().unwrap(), 1);
 
         assert!(
@@ -250,12 +249,6 @@ async fn an_import_ends_the_versions_of_earlier_cursors() {
         for cursor in [&mut resolved, &mut unresolved] {
             code(cursor.snapshot_version(), "API-018");
             assert_eq!(drain(cursor), "[[1]]", "rows stay readable");
-        }
-        let derived = prepared.with_max_derived_facts(10.0).unwrap();
-        for old in [&prepared, &derived] {
-            let mut cursor = old.query(JsValue::UNDEFINED).unwrap();
-            code(cursor.snapshot_version(), "API-018");
-            assert_eq!(drain(&mut cursor), "[[1]]");
         }
         assert_eq!(db.query(NUMBERS).unwrap().snapshot_version().unwrap(), 5);
         let fresh = db.prepare(NUMBERS).unwrap();
