@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - General `ref?` and `keyword?` predicates distinguish the representative value's stored type without changing Keyword/Ref join equality. Guard an edge's own value variable before comparing it to another entity.
 - A lazy staged read cache indexes only facts added since the last read. Catch-up is uncharged transaction maintenance, as for ordinary queries: one update may make one unbudgeted pass over facts staged since the last read. Discovery scans remain charged; repeated reads reuse the cache, and retained snapshots keep their captured prefix. Staging retains the base fact buffer and scalar-Ref positions. Pending/staged value probes still inspect the selected attribute's facts ([#762](https://github.com/project-minigraf/minigraf/issues/762)). See the [acceptance evidence](docs/testing/944-derived-writes.md).
 
+### Changed
+
+- In v3.0.0-alpha, prepared queries in memory and IndexedDB modes silently returned old data after `importGraph()` replaced the database. Earlier prepared queries and those derived from them now fail with `API-018`, as they already do in OPFS mode ([#1041](https://github.com/project-minigraf/minigraf/issues/1041)). Open cursors in memory and IndexedDB modes keep returning their rows. Both rules apply even if the IndexedDB flush fails. Call `prepare()` again to read the imported data.
+
 ### Performance
 
 - `Cursor::snapshot_version()` no longer walks the whole transaction history after one unused transaction number ([#1031](https://github.com/project-minigraf/minigraf/issues/1031)). It looks back from the last saved number in doubling steps, so the cost follows the size of the gap, and reads of one checkpoint share the result.

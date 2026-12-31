@@ -73,9 +73,9 @@ struct Db {
     /// Bumped when an OPFS import publishes a new database: cursors and
     /// prepared queries from before are `API-018`.
     epoch: Cell<u64>,
-    /// Bumped when a memory or IndexedDB import replaces the history. Earlier
-    /// cursors stay readable, so this does not move `epoch`, but their
-    /// versions cannot be compared with the new history's (#1031).
+    /// Bumped when a memory or IndexedDB import replaces the history: earlier
+    /// prepared queries and cursors' versions are `API-018`. Open cursors stay
+    /// readable, so this does not move `epoch`.
     history: Cell<u64>,
     /// OPFS mode's file and where it lives; `None` in the other modes.
     opfs: Option<OpfsMode>,
@@ -133,11 +133,17 @@ impl Db {
             return Err(closed_error("database"));
         }
         if self.epoch.get() != epoch {
-            return Err(closed_error(format!(
-                "{what} (an import replaced its database)"
-            )));
+            return Err(replaced_error(what));
         }
         self.refuse_importing()
+    }
+
+    fn admit_history(&self, epoch: u64, history: u64, what: &str) -> Result<(), JsValue> {
+        self.admit_from(epoch, what)?;
+        if self.history.get() != history {
+            return Err(replaced_error(what));
+        }
+        Ok(())
     }
 
     fn refuse_importing(&self) -> Result<(), JsValue> {
@@ -286,6 +292,10 @@ impl Drop for Running<'_> {
 /// `[API-018]`: `what` is closed.
 fn closed_error(what: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&crate::MinigrafError::closed(what).to_string())
+}
+
+fn replaced_error(what: &str) -> JsValue {
+    closed_error(format!("{what} (an import replaced its database)"))
 }
 
 /// `[API-027]`: the database is busy, because of `why`.
@@ -553,11 +563,7 @@ impl BrowserDb {
             let _running = self.inner.run();
             self.query_inner(datalog).map_err(to_js_error)?
         };
-        Ok(BrowserCursor::new(
-            &self.inner,
-            cursor,
-            self.inner.history.get(),
-        ))
+        Ok(BrowserCursor::new(&self.inner, cursor))
     }
 
     /// Parse and validate a `(query ...)` once, for running many times with
@@ -661,6 +667,12 @@ impl BrowserDb {
     /// An IndexedDB flush failure is `[STG-048]`: memory retains the imported
     /// graph, while IndexedDB retains the previous graph. Later durable work
     /// is `[STG-046]` until close and reopen, including imports (no live swap).
+    ///
+    /// Once the import replaces the database, earlier prepared queries throw
+    /// `[API-018]` even if the IndexedDB flush then fails. In memory and
+    /// IndexedDB modes, open cursors keep returning their rows and only
+    /// `snapshotVersion()` throws `[API-018]`. In OPFS mode, earlier cursors
+    /// throw `[API-018]` too. A refused import leaves them all as they were.
     #[wasm_bindgen(js_name = importGraph)]
     pub async fn import_graph(&self, data: js_sys::Uint8Array) -> Result<(), JsValue> {
         self.inner.admit()?;
@@ -1378,13 +1390,13 @@ pub struct BrowserCursor {
 }
 
 impl BrowserCursor {
-    fn new(db: &Rc<Db>, cursor: crate::Cursor, history: u64) -> BrowserCursor {
+    fn new(db: &Rc<Db>, cursor: crate::Cursor) -> BrowserCursor {
         BrowserCursor {
             vars: cursor.vars().to_vec(),
             cursor: Some(cursor),
             db: db.clone(),
             epoch: db.epoch.get(),
-            history,
+            history: db.history.get(),
         }
     }
 }
@@ -1428,10 +1440,7 @@ impl BrowserCursor {
     #[wasm_bindgen(js_name = snapshotVersion)]
     pub fn snapshot_version(&self) -> Result<u64, JsValue> {
         let cursor = self.cursor.as_ref().ok_or_else(|| closed_error("cursor"))?;
-        self.db.admit_from(self.epoch, "cursor")?;
-        if self.db.history.get() != self.history {
-            return Err(closed_error("cursor (an import replaced its database)"));
-        }
+        self.db.admit_history(self.epoch, self.history, "cursor")?;
         cursor
             .snapshot_version()
             .map_err(|e| JsValue::from_str(&e.to_string()))
@@ -1455,16 +1464,16 @@ impl BrowserCursor {
 /// `timestamp` or `anyValidTime`. Names the query does not use are ignored.
 ///
 /// It keeps its database open, and each run reads the database as it is then.
-/// Once the database is closed, or in OPFS mode replaced by an import, every
-/// method is `[API-018]`. After an import in the other modes it still reads
-/// the replaced data: prepare the query again to read the import.
+/// Once you close the database or `importGraph()` replaces it, every method
+/// throws `[API-018]`, including on queries derived from this one. Call
+/// `prepare()` again to read the imported data.
 #[wasm_bindgen]
 pub struct BrowserPreparedQuery {
     /// Keeps the database alive while the prepared query is.
     db: Rc<Db>,
     /// The database's epoch when it was prepared (#441).
     epoch: u64,
-    /// The history it reads, which an import can replace in the database.
+    /// The database's history when the query was prepared.
     history: u64,
     query: PreparedQuery,
 }
@@ -1477,7 +1486,7 @@ impl BrowserPreparedQuery {
     /// type, `[API-022]` for a missing slot and `[API-024]` for a bind value
     /// of the wrong kind.
     pub fn execute(&self, bindings: JsValue) -> Result<String, JsValue> {
-        self.db.admit_from(self.epoch, "prepared query")?;
+        self.admit()?;
         refuse_in_tx(&self.db)?;
         let binds = binds::read_bindings(&bindings)?;
         let _running = self.db.run();
@@ -1490,7 +1499,7 @@ impl BrowserPreparedQuery {
     /// Run the query with `bindings` and return a cursor over its rows. The
     /// answer is fixed when the cursor opens. Throws as `execute` does.
     pub fn query(&self, bindings: JsValue) -> Result<BrowserCursor, JsValue> {
-        self.db.admit_from(self.epoch, "prepared query")?;
+        self.admit()?;
         refuse_in_tx(&self.db)?;
         let binds = binds::read_bindings(&bindings)?;
         let cursor = {
@@ -1499,7 +1508,7 @@ impl BrowserPreparedQuery {
                 .query(&as_slice(&binds))
                 .map_err(|e| JsValue::from_str(&e.to_string()))?
         };
-        Ok(BrowserCursor::new(&self.db, cursor, self.history))
+        Ok(BrowserCursor::new(&self.db, cursor))
     }
 
     /// A new prepared query with `n` as its derived-facts limit; this one is
@@ -1509,7 +1518,7 @@ impl BrowserPreparedQuery {
     /// Anything else throws `[API-017]`.
     #[wasm_bindgen(js_name = withMaxDerivedFacts)]
     pub fn with_max_derived_facts(&self, n: f64) -> Result<BrowserPreparedQuery, JsValue> {
-        self.db.admit_from(self.epoch, "prepared query")?;
+        self.admit()?;
         let n = limit_arg("withMaxDerivedFacts", n)?;
         Ok(self.derive(|q| q.with_max_derived_facts(n)))
     }
@@ -1519,7 +1528,7 @@ impl BrowserPreparedQuery {
     /// Takes its argument as `withMaxDerivedFacts` does.
     #[wasm_bindgen(js_name = withQueryMemoryLimit)]
     pub fn with_query_memory_limit(&self, bytes: f64) -> Result<BrowserPreparedQuery, JsValue> {
-        self.db.admit_from(self.epoch, "prepared query")?;
+        self.admit()?;
         let bytes = limit_arg("withQueryMemoryLimit", bytes)?;
         Ok(self.derive(|q| q.with_query_memory_limit(bytes)))
     }
@@ -1529,9 +1538,14 @@ impl BrowserPreparedQuery {
     /// still overrides it. Takes its argument as `withMaxDerivedFacts` does.
     #[wasm_bindgen(js_name = withMaxIterations)]
     pub fn with_max_iterations(&self, n: f64) -> Result<BrowserPreparedQuery, JsValue> {
-        self.db.admit_from(self.epoch, "prepared query")?;
+        self.admit()?;
         let n = limit_arg("withMaxIterations", n)?;
         Ok(self.derive(|q| q.with_max_iterations(n)))
+    }
+
+    fn admit(&self) -> Result<(), JsValue> {
+        self.db
+            .admit_history(self.epoch, self.history, "prepared query")
     }
 
     fn derive(&self, set: impl FnOnce(PreparedQuery) -> PreparedQuery) -> BrowserPreparedQuery {
@@ -2041,7 +2055,7 @@ mod tests {
         v["results"].as_array().unwrap().len()
     }
 
-    fn rejection(r: Result<String, JsValue>) -> String {
+    fn rejection<T>(r: Result<T, JsValue>) -> String {
         r.err()
             .and_then(|e| e.as_string())
             .expect("rejection is a string")
@@ -2112,6 +2126,69 @@ mod tests {
             pq.with_max_iterations(-0.0).is_ok(),
             "negative zero is zero"
         );
+    }
+
+    #[wasm_bindgen_test]
+    async fn an_import_closes_earlier_prepared_queries_but_keeps_open_cursors_readable() {
+        const NUMBERS: &str = "(query [:find ?n :where [?e :n ?n] :order-by [?n :asc]])";
+        const CLOSED: &str = "[API-018] prepared query (an import replaced its database) is closed";
+
+        let other = BrowserDb::open_in_memory().unwrap();
+        other
+            .execute("(transact [[:a :n 4] [:b :n 3]])".into())
+            .await
+            .unwrap();
+        let image = other.export_graph().unwrap();
+        let name = format!("pq-{}-{}", js_sys::Date::now(), js_sys::Math::random());
+        let indexeddb = BrowserDb::open(&name).await.unwrap();
+        for db in [BrowserDb::open_in_memory().unwrap(), indexeddb] {
+            db.execute("(transact [[:a :n 2] [:b :n 1]])".into())
+                .await
+                .unwrap();
+            let prepared = db.prepare(NUMBERS).unwrap();
+            let derived = prepared.with_max_derived_facts(10.0).unwrap();
+
+            let invalid = js_sys::Uint8Array::new_with_length(1);
+            assert_eq!(
+                rejection(db.import_graph(invalid).await),
+                "import data length is not a multiple of PAGE_SIZE"
+            );
+            for old in [&prepared, &derived] {
+                let again = old.with_max_iterations(10.0).unwrap();
+                for query in [old, &again] {
+                    let json = query.execute(JsValue::UNDEFINED).unwrap();
+                    let result: serde_json::Value = serde_json::from_str(&json).unwrap();
+                    assert_eq!(result["results"], serde_json::json!([[1], [2]]));
+                }
+            }
+
+            let cursors = [
+                db.query(NUMBERS).unwrap(),
+                prepared.query(JsValue::UNDEFINED).unwrap(),
+                derived.query(JsValue::UNDEFINED).unwrap(),
+            ];
+            db.import_graph(image.clone()).await.unwrap();
+            for mut cursor in cursors {
+                assert_eq!(
+                    rejection(cursor.snapshot_version()),
+                    "[API-018] cursor (an import replaced its database) is closed"
+                );
+                assert_eq!(cursor.next_batch(2).unwrap().as_deref(), Some("[[1],[2]]"));
+                assert_eq!(cursor.next_batch(2).unwrap(), None);
+            }
+            let fresh = db.prepare(NUMBERS).unwrap();
+            let json = fresh.execute(JsValue::UNDEFINED).unwrap();
+            let result: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(result["results"], serde_json::json!([[3], [4]]));
+
+            for old in [&prepared, &derived] {
+                assert_eq!(rejection(old.execute(JsValue::UNDEFINED)), CLOSED);
+                assert_eq!(rejection(old.query(JsValue::UNDEFINED)), CLOSED);
+                assert_eq!(rejection(old.with_max_derived_facts(10.0)), CLOSED);
+                assert_eq!(rejection(old.with_query_memory_limit(1024.0)), CLOSED);
+                assert_eq!(rejection(old.with_max_iterations(10.0)), CLOSED);
+            }
+        }
     }
 
     #[wasm_bindgen_test]
