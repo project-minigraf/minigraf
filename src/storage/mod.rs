@@ -282,7 +282,7 @@ impl LegacyHeaderV7 {
     /// `None` when page 0 does not start with the magic or carries version 8
     /// (a damaged or pre-release v8 file). Versions older than 7 fail with
     /// STG-028 and newer than 8 with STG-006. A v7 header whose own CRC fails is
-    /// INT-053.
+    /// INT-053, except the one of a new v7 file, written without a CRC (#1055).
     pub fn detect(page0: &[u8]) -> Result<Option<Self>> {
         if page0.get(0..4) != Some(&MAGIC_NUMBER[..]) {
             return Ok(None);
@@ -293,7 +293,15 @@ impl LegacyHeaderV7 {
         }
         let header = Self::from_bytes(page0)?;
         header.validate()?;
-        if header.header_checksum != Self::checksum_of_bytes(page0) {
+        // `page_count` 1, `fact_page_format` 2, all else zero.
+        let is_new = page0.iter().enumerate().skip(8).all(|(i, &b)| {
+            b == match i {
+                8 => 1,
+                68 => 2,
+                _ => 0,
+            }
+        });
+        if !is_new && header.header_checksum != Self::checksum_of_bytes(page0) {
             bail_coded!(ErrorCode::Int053);
         }
         Ok(Some(header))
@@ -327,7 +335,13 @@ impl LegacyHeaderV7 {
         .filter(|&&p| p > 0)
         .copied()
         .min()
-        .unwrap_or(self.page_count)
+        // No root and no checkpointed transaction: pages past the header are a
+        // crashed first checkpoint's, still in the WAL (#1055).
+        .unwrap_or(if self.last_checkpointed_tx_count == 0 {
+            1
+        } else {
+            self.page_count
+        })
         .saturating_sub(1)
     }
 
@@ -726,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_recognises_only_a_checksummed_v7_header() {
+    fn detect_recognises_a_checksummed_v7_header() {
         let mut page = vec![0u8; PAGE_SIZE];
         assert!(LegacyHeaderV7::detect(&page).unwrap().is_none(), "zeros");
 
@@ -748,6 +762,22 @@ mod tests {
         page[4..8].copy_from_slice(&5u32.to_le_bytes());
         let err = LegacyHeaderV7::detect(&page).unwrap_err();
         assert_eq!(crate::error::MinigrafError::from(err).code(), "STG-028");
+    }
+
+    /// #1055: v2.x writes the header of a new file without a checksum. Nothing
+    /// else may lack one.
+    #[test]
+    fn detect_accepts_only_an_untouched_unchecksummed_v7_header() {
+        let mut page = LegacyHeaderV7::new().to_bytes();
+        page.resize(PAGE_SIZE, 0);
+        let new = LegacyHeaderV7::detect(&page).unwrap().unwrap();
+        assert_eq!(new.fact_page_count_or_derived(), 0);
+
+        for i in (8..84).chain([PAGE_SIZE - 1]) {
+            let mut damaged = page.clone();
+            damaged[i] ^= 4;
+            assert!(LegacyHeaderV7::detect(&damaged).is_err(), "byte {i}");
+        }
     }
 
     #[test]

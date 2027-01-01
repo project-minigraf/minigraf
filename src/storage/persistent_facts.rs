@@ -364,8 +364,8 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
 
     /// Migrate a format v7 file to v8 (spec §9).
     ///
-    /// Everything is appended past the v7 `page_count`; the v7 pages from 2 up
-    /// become the new free list. A backup of the generation-1 meta is the last
+    /// Nothing is written over the v7 pages; those from 2 up become the new free
+    /// list. A backup of the generation-1 meta is the last
     /// page, so a torn page-0 commit write can be repaired on the next open. A
     /// crash before the page-0 write leaves the v7 header intact, and the next
     /// open migrates again.
@@ -384,7 +384,15 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
 
         // Ids are assigned in transaction order (spec §9 step 2).
         sort_facts_by_tx(&mut facts);
-        let old_page_count = header.page_count.max(2);
+        let mut file_pages = backend.page_count()?;
+        if file_pages < 2 {
+            // Meta slot B must exist. Any page that is not a meta will do.
+            let page0 = backend.read_page(0)?;
+            backend.write_page(1, &page0)?;
+            file_pages = 2;
+        }
+        // Pages past the v7 ones, such as an interrupted migration's, are reused.
+        let old_page_count = header.page_count.clamp(2, file_pages);
         let mut alloc = PageAllocator::new(Vec::new(), old_page_count, 1);
         let encoded = encode(
             &facts,
@@ -408,6 +416,9 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
         // Free list: old pages 2.. (page 1 is meta slot B) plus the backup page,
         // which is appended right after the chain's own pages.
         let mut free: Vec<u64> = (2..old_page_count).collect();
+        // The backup must be the last page of the file, or an abandoned
+        // migration's could be found there instead (#1055).
+        free.extend(alloc.skip_to(file_pages));
         let chain_len = u64::try_from(
             free.len()
                 .saturating_add(1)
@@ -2204,6 +2215,151 @@ mod tests {
             }
         }
         assert!(points > 20, "expected many crash points");
+    }
+
+    /// A v7 file whose first checkpoint never committed: `v7_file`, with the
+    /// header saying only how many pages there are.
+    fn uncommitted_v7_file(facts: &[Fact], page_count: u64) -> MemoryBackend {
+        let mut mem = v7_file(facts, 0);
+        set_uncommitted_v7_header(&mut mem, page_count);
+        mem
+    }
+
+    fn set_uncommitted_v7_header(mem: &mut MemoryBackend, page_count: u64) {
+        let mut h = LegacyHeaderV7::new();
+        h.page_count = page_count;
+        h.header_checksum = h.checksum();
+        let mut page = h.to_bytes();
+        page.resize(PAGE_SIZE, 0);
+        mem.write_page(0, &page).unwrap();
+    }
+
+    /// #1055: a header with a checkpointed transaction but no root or count, as
+    /// v2.x leaves it if its index rebuild of a torn v1.x file is interrupted.
+    /// Replay skips that transaction, so its facts must come from the pages.
+    #[test]
+    fn a_rootless_v7_file_with_a_tx_count_keeps_its_facts() {
+        let mut mem = v7_file(&sample_facts(300), 0);
+        let mut h = LegacyHeaderV7::new();
+        h.page_count = mem.page_count().unwrap();
+        h.last_checkpointed_tx_count = 300;
+        h.header_checksum = h.checksum();
+        let mut page = h.to_bytes();
+        page.resize(PAGE_SIZE, 0);
+        mem.write_page(0, &page).unwrap();
+
+        let pfs = PersistentFactStorage::open_read_only(no_writes(&mem), 16, None).unwrap();
+        assert_eq!(count_n(&pfs), 300, "read-only");
+        assert_eq!(count_n(&open_mem(&mem, None).unwrap()), 300, "migrated");
+    }
+
+    /// #1055: v3.0.0-alpha took such a file's pages as committed. What its
+    /// interrupted migration left, backup meta included, must not come back
+    /// when this migration is interrupted too.
+    #[test]
+    fn an_abandoned_larger_migration_is_never_recovered() {
+        let facts = sample_facts(120);
+        let mut abandoned = v7_file(&facts, 120);
+        let v7_page_0 = abandoned.read_page(0).unwrap();
+        let v7_pages = abandoned.page_count().unwrap();
+        drop(open_mem(&abandoned, None).unwrap());
+        abandoned.write_page(0, &v7_page_0).unwrap();
+        set_uncommitted_v7_header(&mut abandoned, v7_pages);
+        let last = abandoned.page_count().unwrap() - 1;
+        assert!(MetaPage::decode(&abandoned.read_page(last).unwrap()).is_valid_generation(1));
+
+        for torn in [None, Some(20)] {
+            for k in 0u64.. {
+                let mut mem = MemoryBackend::new();
+                for id in 0..=last {
+                    mem.write_page(id, &abandoned.read_page(id).unwrap())
+                        .unwrap();
+                }
+                let (backend, config) = FaultInjectingBackend::with_config(mem.clone());
+                {
+                    let mut cfg = config.lock().unwrap();
+                    cfg.fail_write_after = Some(k);
+                    cfg.torn_write_bytes = torn;
+                }
+                let done = PersistentFactStorage::open(backend, 16, None).is_ok();
+                let pfs = open_mem(&mem, None).unwrap();
+                assert_eq!(count_n(&pfs), 0, "write {k}");
+                assert_eq!(pfs.last_checkpointed_tx_count(), 0, "write {k}");
+                assert_space_accounted(&pfs.meta(), &mem);
+                if done {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// #1055: a new v7 file is one page long. Meta slot B must exist after the
+    /// migration, also in a backend that does not fill gaps.
+    #[test]
+    fn a_one_page_v7_file_migrates_without_a_gap() {
+        let mut page = LegacyHeaderV7::new().to_bytes();
+        page.resize(PAGE_SIZE, 0);
+        for torn in [None, Some(20)] {
+            for k in 0u64.. {
+                let mut mem = MemoryBackend::new();
+                mem.write_page(0, &page).unwrap();
+                let (backend, config) = FaultInjectingBackend::with_config(mem.clone());
+                {
+                    let mut cfg = config.lock().unwrap();
+                    cfg.fail_write_after = Some(k);
+                    cfg.torn_write_bytes = torn;
+                }
+                let done = PersistentFactStorage::open(backend, 16, None).is_ok();
+                let m = open_mem(&mem, None).unwrap().meta();
+                for id in 0..m.page_count {
+                    assert!(mem.read_page(id).is_ok(), "write {k}, page {id}");
+                }
+                let pfs = open_mem(&mem, None).unwrap();
+                assert_eq!(pfs.meta().page_count, m.page_count, "reopened as v8");
+                assert!(pfs.verify().unwrap().problems.is_empty(), "write {k}");
+                if done {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// A migration that failed, as on a full disk, leaves its pages to the next.
+    #[test]
+    fn a_retried_migration_reuses_the_pages_of_the_failed_one() {
+        let mut facts = sample_facts(300);
+        for i in 0..100 {
+            let mut long = facts[i].clone();
+            long.attribute = ":test/long".to_string();
+            long.value = Value::String(format!("{i:0>200}"));
+            facts.push(long);
+        }
+        let whole = v7_file(&facts, 300);
+        let mut mem = v7_file(&facts, 300);
+        let v7_page_0 = mem.read_page(0).unwrap();
+        let migrated = open_mem(&whole, None).unwrap().meta().page_count;
+
+        drop(open_mem(&mem, None).unwrap());
+        mem.write_page(0, &v7_page_0).unwrap();
+        let pfs = open_mem(&mem, None).unwrap();
+        assert_eq!(count_n(&pfs), 300);
+        assert_eq!(
+            pfs.meta().page_count,
+            migrated + 2,
+            "only the free list and the backup are appended again"
+        );
+        assert_space_accounted(&pfs.meta(), &mem);
+    }
+
+    /// #1055: pages are allocated after the ones there are, whatever number
+    /// the v7 header claims.
+    #[test]
+    fn migration_ignores_a_page_count_past_the_end_of_the_file() {
+        let mem = uncommitted_v7_file(&sample_facts(3), 1 << 20);
+        let pfs = open_mem(&mem, None).unwrap();
+        assert_eq!(count_n(&pfs), 0);
+        assert!(mem.page_count().unwrap() < 20);
+        assert_space_accounted(&pfs.meta(), &mem);
     }
 
     /// A backend over `mem` whose every write and sync fails.

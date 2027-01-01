@@ -12,6 +12,8 @@ const RECIPES: &[(&str, Recipe)] = &[
     ("stale_wal", stale_wal),
     ("multivalue", multivalue),
     ("recovered_append", recovered_append),
+    ("uncheckpointed", uncheckpointed),
+    ("torn_first_checkpoint", torn_first_checkpoint),
 ];
 
 fn wal_path(path: &Path) -> PathBuf {
@@ -119,6 +121,35 @@ fn recovered_append(path: &Path) -> Res<()> {
     let db = open(path)?;
     assert_eq!(recovery_rows(&db)?, ["after", "before"]);
     assert_eq!(db.current_tx_count(), 5);
+    Ok(())
+}
+
+/// 300 facts in one transaction, held only by the WAL.
+fn uncheckpointed(path: &Path) -> Res<()> {
+    let db = open(path)?;
+    let facts: String = (0..300).map(|n| format!("[:item{n} :item/n {n}]")).collect();
+    db.execute(&format!("(transact [{facts}])"))?;
+    drop(db);
+    assert_eq!(std::fs::metadata(path)?.len(), 4096);
+    assert!(wal_path(path).exists());
+    Ok(())
+}
+
+/// `uncheckpointed`, as a kill after the second page write of its first
+/// checkpoint leaves it (#1055): each write seals a header with a higher
+/// `page_count`, and nothing else in the header changes before the commit.
+fn torn_first_checkpoint(path: &Path) -> Res<()> {
+    uncheckpointed(path)?;
+    let mut header = std::fs::read(path)?;
+    let wal = std::fs::read(wal_path(path))?;
+    open(path)?.checkpoint()?;
+    let pages = std::fs::read(path)?;
+    header[8..16].copy_from_slice(&3u64.to_le_bytes());
+    let seal = crc32fast::hash(&header[..80]);
+    header[80..84].copy_from_slice(&seal.to_le_bytes());
+    header.extend_from_slice(&pages[4096..3 * 4096]);
+    std::fs::write(path, header)?;
+    std::fs::write(wal_path(path), wal)?;
     Ok(())
 }
 

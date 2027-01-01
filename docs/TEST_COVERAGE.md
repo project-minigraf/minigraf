@@ -2,6 +2,26 @@
 
 ## Coverage Summary
 
+**#1055 v2.x files that were never checkpointed.** Six native tests make
+the default suite **2,346 passed, 23 ignored** (**2,369 total**), and 2,386
+passed, 32 ignored with `test-hooks`. One browser test makes **138 main-thread /
+171 dedicated-worker tests**.
+
+- The golden corpus gains `v7_2_0_12_uncheckpointed` and
+  `v7_2_0_12_torn_first_checkpoint`, written by 2.0.12. Every fact comes from
+  the WAL, read-only and read-write.
+- `detect_accepts_only_an_untouched_unchecksummed_v7_header`
+  (`src/storage/mod.rs`) changes each header byte after the version, and the last
+  padding byte, in turn.
+- Five tests in `src/storage/persistent_facts.rs` cover the migration of such
+  files: a header with a checkpointed transaction keeps the facts of its pages,
+  the backup of an abandoned larger migration is never restored, a one-page file
+  gets its second meta slot, a page count past the end of the file is ignored,
+  and a retried migration reuses the failed one's pages.
+- `one_page_v7_file_exports_and_reopens` (`src/browser/golden_tests.rs`) opens the
+  one-page file from IndexedDB twice, and imports and exports it (into OPFS in the
+  worker).
+
 **#1047 WAL read errors.** Two native tests make the default suite **2,340
 passed, 23 ignored** (**2,363 total**), and 2,380 passed, 32 ignored with
 `test-hooks`.
