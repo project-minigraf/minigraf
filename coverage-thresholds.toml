@@ -14,8 +14,6 @@
 #
 # Known uncovered paths, left on purpose:
 # - wal.rs `delete_file` retry sleep: Windows only (one attempt elsewhere).
-# - wal.rs `scan_entries` read error other than EOF: needs a failing read on a
-#   regular file.
 
 # The whole crate, all files measured (fuzz/ is not built by cargo test).
 # Codecov's project status (codecov.yml) uses the same line floor.

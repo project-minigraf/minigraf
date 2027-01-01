@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An I/O error while reading the WAL could silently lose committed transactions** (#1047), backported from v3.0.0. An error in an entry's counts or facts dropped that transaction and the ones after it, and an error while checking for the WAL before replay dropped all of its transactions. The database still opened, and the next checkpoint deleted the WAL. The open now fails and leaves the WAL unchanged, so a later open can recover them. A checkpoint that cannot check for the WAL now fails too, and writes stay refused with `WAL-007` after a failed append.
+- **An empty transaction's number could be reused after WAL replay** (#1046), backported from v3.0.0. After a crash, or a close without a checkpoint, the number of an empty transaction such as `(transact [])` was lost if it was the last one in the WAL. The next write took the same number, so `:as-of` that number also showed the later write. Replay now keeps it.
+
 ### Documentation
 
 - Update the support policy: v2.x gets all bug fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease); every binding, including Tier 2, publishes every core release, including prereleases, in lock-step, and a binding that cannot publish blocks the release (#943, #945).

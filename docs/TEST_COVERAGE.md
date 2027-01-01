@@ -2,6 +2,8 @@
 
 #777 corrects documentation only on v2; query behavior and test counts are unchanged. Ordinary `avg` still raises PRS-027 without `:over`.
 
+#1046 and #1047 add three native tests after v2.0.12: 1,329 passed, 9 ignored, 1,338 total.
+
 ## v2.0.12 Coverage Summary
 
 | | |
@@ -103,6 +105,10 @@ These tests compare the database against an independent answer rather than a sin
 - **Already-checkpointed WAL**
   - Reopening next to a WAL whose entries are all checkpointed, then writing again, leaves `:as-of` history unchanged before and after another reopen; a unit test checks that restoring the transaction counter never lowers it (#447).
   - An explicit `checkpoint()` removes such a WAL, keeps the fact, and the next write does not reuse tx 1 (#457).
+- **WAL read errors** (`src/db.rs`, 2 tests, #1047)
+  - Failing the existence check and each WAL entry read of an open in turn fails the open, leaves both files unchanged, and the next open has every transaction.
+  - A checkpoint whose existence check fails returns the error, and a handle whose append failed keeps refusing writes with `WAL-007` until a checkpoint succeeds.
+- **Empty transaction** (`tests/wal_test.rs`, #1046): its number survives WAL replay, a checkpoint and a reopen, and the next write does not reuse it.
 - **Close without checkpoint** (#476): dropping a handle opened with `wal_checkpoint_threshold(usize::MAX)` leaves the `.graph` file byte for byte unchanged under `Full` and `Normal` sync and keeps the WAL; a reopen replays it.
 
 ### Concurrency

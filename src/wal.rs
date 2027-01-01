@@ -326,6 +326,51 @@ impl WalReader {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static FAIL_WAL_READ: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Fail the WAL read or existence check on this thread that comes after the
+/// next `n`. `None` cancels it. Returns what was left of the last countdown.
+#[cfg(test)]
+pub(crate) fn fail_wal_read(n: Option<u64>) -> Option<u64> {
+    FAIL_WAL_READ.replace(n)
+}
+
+#[cfg(test)]
+fn with_fault<T>(result: io::Result<T>) -> io::Result<T> {
+    match FAIL_WAL_READ.take() {
+        Some(0) => Err(io::Error::other("test: failed WAL read")),
+        left => {
+            FAIL_WAL_READ.set(left.map(|n| n - 1));
+            result
+        }
+    }
+}
+
+/// Whether a WAL exists at `path`. `Path::exists` would also say no when it
+/// cannot tell, and an open would then skip committed entries (#1047).
+pub(crate) fn wal_exists(path: &Path) -> Result<bool> {
+    let found = path.try_exists();
+    #[cfg(test)]
+    let found = with_fault(found);
+    Ok(found?)
+}
+
+/// Fill `buf`, or return `false` if the file ends first. Other errors are not
+/// a torn tail: stopping the scan there would drop committed entries (#1047).
+fn read_full(file: &mut File, buf: &mut [u8]) -> Result<bool> {
+    let read = file.read_exact(buf);
+    #[cfg(test)]
+    let read = with_fault(read);
+    match read {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Read every valid entry after the header, stopping at the first truncated
 /// or corrupt one or at EOF. Also returns the offset where the valid entries
 /// end: the end of the header if there are none.
@@ -339,23 +384,21 @@ fn scan_entries(file: &mut File) -> Result<(Vec<WalEntry>, u64)> {
     loop {
         // Read checksum (4 bytes); EOF here means no more entries
         let mut csum_buf = [0u8; 4];
-        match file.read_exact(&mut csum_buf) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
-            Err(e) => return Err(e.into()),
-            Ok(()) => {}
+        if !read_full(file, &mut csum_buf)? {
+            break;
         }
         let expected_csum = u32::from_le_bytes(csum_buf);
 
         // Read tx_count (8 bytes)
         let mut tx_count_buf = [0u8; 8];
-        if file.read_exact(&mut tx_count_buf).is_err() {
+        if !read_full(file, &mut tx_count_buf)? {
             break; // truncated
         }
         let tx_count = u64::from_le_bytes(tx_count_buf);
 
         // Read num_facts (8 bytes)
         let mut num_facts_buf = [0u8; 8];
-        if file.read_exact(&mut num_facts_buf).is_err() {
+        if !read_full(file, &mut num_facts_buf)? {
             break; // truncated
         }
         // Every fact takes at least its 4-byte length, so a count the bytes
@@ -381,7 +424,7 @@ fn scan_entries(file: &mut File) -> Result<(Vec<WalEntry>, u64)> {
         let mut truncated = false;
         for _ in 0..num_facts {
             let mut len_buf = [0u8; 4];
-            if file.read_exact(&mut len_buf).is_err() {
+            if !read_full(file, &mut len_buf)? {
                 truncated = true;
                 break;
             }
@@ -393,7 +436,7 @@ fn scan_entries(file: &mut File) -> Result<(Vec<WalEntry>, u64)> {
             payload.extend_from_slice(&len_buf);
 
             let mut fact_bytes = vec![0u8; fact_len];
-            if file.read_exact(&mut fact_bytes).is_err() {
+            if !read_full(file, &mut fact_bytes)? {
                 truncated = true;
                 break;
             }
