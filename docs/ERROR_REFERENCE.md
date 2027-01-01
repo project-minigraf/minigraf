@@ -147,6 +147,7 @@ with no `CodedError` anywhere in its chain.
 | WAL-005 | WAL num_facts exceeds platform usize | WAL |
 | WAL-006 | Failed to delete WAL file | WAL |
 | WAL-007 | Earlier WAL write failed on this handle | WAL |
+| WAL-008 | Database file moved or replaced while open | WAL |
 | API-001 | Write lock poisoned | Database API |
 | API-002 | Unexpected command variant in write path | Database API |
 | API-003 | Attribute must be a keyword | Database API |
@@ -2179,6 +2180,18 @@ The transaction whose write failed was not applied in memory. Whether it is dura
 - If the failed transaction matters, check after reopening whether it is there, and write it again if it is not.
 
 **Scenario**: The disk fills during `db.execute("(transact ...)")`, which fails with an I/O error. The next `transact` fails with WAL-007 until the database is reopened or `checkpoint()` succeeds.
+
+### WAL-008 Database file moved or replaced while open
+
+**Error text**: `database file {} was moved or replaced while open`
+
+**Cause**: The path the database was opened with no longer leads to the open file. The file or its directory was renamed or deleted, or a symbolic link in the path was changed. The WAL beside that path may belong to another database, so Minigraf neither creates nor deletes it. Minigraf also reports this code if it cannot check the file at the path, for example without permission to search the directory. Only Unix has this check.
+
+**Resolution**:
+- Put the file back at its path and repeat the call, or close the database and open it at its new path. Move the `.graph` file and its `.wal` together.
+- Check the data before repeating a write that failed with this code. If Minigraf could not open a WAL for the write, it was not applied. If Minigraf could not delete the WAL after an automatic checkpoint, the write is committed.
+
+**Scenario**: A deployment renames `/srv/current` to `/srv/previous` and puts a new directory in its place, while a process still has `/srv/current/app.graph` open. The next `checkpoint()` of that process fails with WAL-008 and leaves the new directory's WAL as it is.
 
 ---
 

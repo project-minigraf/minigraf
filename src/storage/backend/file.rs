@@ -156,6 +156,9 @@ pub struct FileBackend {
     // declared before `file`.
     _path_guard: PathGuard,
     file: File,
+    /// Device and inode of `file`.
+    #[cfg(unix)]
+    id: (u64, u64),
     header: FileHeader,
     is_new: bool,
 }
@@ -253,7 +256,8 @@ impl FileBackend {
         // Check file size using the open file handle's metadata.
         // This is more reliable than checking path metadata separately,
         // as it uses the same file descriptor we'll be reading from.
-        let file_len = file.metadata()?.len();
+        let metadata = file.metadata()?;
+        let file_len = metadata.len();
 
         // Determine if this is an existing file with data or a new/empty one.
         let is_new = file_len < PAGE_SIZE as u64;
@@ -301,6 +305,11 @@ impl FileBackend {
         Ok(FileBackend {
             path,
             file,
+            #[cfg(unix)]
+            id: {
+                use std::os::unix::fs::MetadataExt;
+                (metadata.dev(), metadata.ino())
+            },
             header,
             is_new,
             _path_guard: path_guard,
@@ -334,6 +343,19 @@ impl FileBackend {
         file.write_all(&page)?;
         file.sync_all()?;
 
+        Ok(())
+    }
+
+    /// Fail unless the path still leads to the open file. After a rename, the
+    /// WAL beside that path can belong to another database.
+    pub(crate) fn check_path(&self) -> Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if !std::fs::metadata(&self.path).is_ok_and(|m| (m.dev(), m.ino()) == self.id) {
+                bail_coded!(ErrorCode::Wal008, self.path.display());
+            }
+        }
         Ok(())
     }
 
