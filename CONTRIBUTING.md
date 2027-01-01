@@ -90,7 +90,7 @@ Run branch coverage to check overall project health before submitting a PR.
 
 Bugs that can lose, corrupt or hide data are handled so that users can always see them before they adopt a release:
 
-- An issue labelled `data-integrity`, `corruption` or `durability` stays **open until its fix is in a published release**, not just merged. The closing comment links that release. A fix merged only to a development branch (such as `v3`) does not close the issue.
+- An issue labelled `data-integrity`, `corruption` or `durability` stays **open until its fix is in a published release**, not just merged. The closing comment links that release. A fix merged only to a development branch (such as `main`) does not close the issue.
 - Every such bug that affects a published release also gets the `known-issue` label and an entry in the pinned [Known issues in the current release](https://github.com/project-minigraf/minigraf/issues/421) issue: affected versions, symptom, workaround and fix version. The entry is removed when the fix ships.
 - For bugs found downstream, the issue title or body states the affected version range (for example, "v0.6.0 – v2.0.1").
 - The README links to the pinned issue from its "Known issues" section.
@@ -133,7 +133,7 @@ Releases are managed by the project maintainer. The process is documented in iss
 
 Release uses cargo-dist's `local-artifacts-jobs` hook to run Release Gate. Failed or cancelled CI on the tagged commit blocks GitHub hosting and crates.io publishing. The gate records the accepted run URLs in its log; after CI succeeds, retry the failed Release run. To update release automation, edit `dist-workspace.toml` and the reusable workflows, then run `dist generate --mode ci` and `dist generate --mode ci --check` with the pinned cargo-dist version. Do not edit `release.yml` by hand.
 
-Release Cascade must be installed on the default branch (`main`), even when the tag is created from `v3`. For recovery after a partial binding release, run `gh workflow run cascade.yml --ref main -f tag=v3.0.0-alpha` with the published tag. This re-dispatches all seven bindings; it requires a successful official Release run for the tag's current commit and passing CI. The dispatch contract remains `core-release` with `client_payload.version` set to the full tag.
+Release Cascade must be installed on the default branch (`main`, the 3.x line), even when the tag is created from `v2.x`. For recovery after a partial binding release, run `gh workflow run cascade.yml --ref main -f tag=v3.0.0-alpha` with the published tag. This re-dispatches all seven bindings; it requires a successful official Release run for the tag's current commit and passing CI. The dispatch contract remains `core-release` with `client_payload.version` set to the full tag.
 
 ## Code of Conduct
 

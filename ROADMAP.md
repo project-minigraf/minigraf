@@ -8,6 +8,21 @@ Completed releases and their implementation details live in the [CHANGELOG](CHAN
 
 ---
 
+## v2.0.13 — WAL and Upgrade Data-Integrity Patch (released 2027-01-01)
+
+File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
+
+Shipped:
+
+- A WAL read error fails the open and leaves the WAL unchanged, instead of dropping committed transactions (#1047)
+- A crash during a database's first checkpoint no longer loses committed facts (#1055)
+- A read error on a fact page while upgrading a format v5 file fails the upgrade before anything is written (#1057)
+- The WAL stays next to the `.graph` file after the process changes its working directory (#1062)
+- A failed directory sync after creating the WAL is repeated on the next open (#1051); writes stay refused while a failed WAL cannot be deleted (#1052)
+- WAL replay keeps the number of an empty transaction (#1046)
+
+---
+
 ## v2.0.12 — BrowserDb Flush Patch (released 2026-11-18)
 
 File format stays v7 and the public API does not change. Details are in the [CHANGELOG](CHANGELOG.md).
@@ -160,7 +175,7 @@ v2.x gets all bug fixes, including data-integrity and security fixes, but no new
 
 **v3.0.0 supports file format v8 only.** Fixing #287/#371 (`EavtKey`/`AevtKey` carry no value bytes, so same-transaction multi-values collapse) bumps the format from v7 to v8. Support for v1–v6 is dropped at the same time. The v1–v6 → v7 auto-migration code in `persistent_facts.rs` can be removed when cutting this release; a v7→v8 migration replaces it. Any database opened at least once under a v1.x release will already be on v7; there are no known users on older formats. Every other layout change this release needs goes into v8 too, so there is no separate v9.
 
-This was the GitHub milestone named “2.0” before v2.0.0 used that version number for the kernel-locking and structured-error-code breaking changes; it was consequently renumbered to v3.0.0. It is developed on the long-lived `v3` branch and merges into `main` at the cut.
+This was the GitHub milestone named “2.0” before v2.0.0 used that version number for the kernel-locking and structured-error-code breaking changes; it was consequently renumbered to v3.0.0. It is developed on `main`; its first prerelease, v3.0.0-alpha, shipped on 2026-12-08.
 
 Scope — format and storage integrity:
 
@@ -188,7 +203,7 @@ Scope — release-gate testing and documentation:
 - Wider property tests: file-backed, batched, retracts, temporal, joins (#386)
 - Persistent fuzz corpus and an operation-sequence target (#387)
 - Fault injection across save/WAL/recovery (#390)
-- Long-running soak test at scale (#392; `tests/soak_test.rs`, 10M facts and a 5-hour churn weekly, alternating `main` and `v3`)
+- Long-running soak test at scale (#392; `tests/soak_test.rs`, 10M facts and a 5-hour churn weekly, alternating `v2.x` and `main`)
 - Benchmarks at 100K–10M facts and a published performance envelope (#394)
 - Higher storage/WAL coverage gates and branch-coverage gates (#396; line and branch floors per file in `coverage-thresholds.toml`, checked on every PR)
 - Durability, recovery and operations guide (#398)
@@ -285,8 +300,8 @@ When evaluating features, ask:
 
 ## Current Focus
 
-- v2.x maintenance on `main`: all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease)
-- v3.0.0 (format v8 and data integrity) on the `v3` branch, then v3.next features
+- v2.x maintenance on the `v2.x` branch: all bug fixes, including data-integrity and security fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease)
+- v3.0.0 (format v8 and data integrity) on `main`, then v3.next features
 - Production readiness for high-stakes deployments, tracked in the [v3.0.0 milestone](https://github.com/project-minigraf/minigraf/milestone/1)
 - Ecosystem work tracked in [`minigraf-examples`](https://github.com/project-minigraf/minigraf-examples)
 - Developer tools tracked in `minigraf-inspector` and `minigraf-visualizer`
@@ -295,4 +310,4 @@ See [GitHub Issues](https://github.com/project-minigraf/minigraf/issues) for spe
 
 ---
 
-**Last updated**: November 2026 — v2.0.12, a `BrowserDb` flush patch on v2.x, is the current release; v3.0.0 work, including the file-format v8 fix for #287/#371, is developed on the long-lived `v3` branch and merges into `main` at the v3.0.0 cut.
+**Last updated**: January 2027 — v2.0.13, a WAL and upgrade data-integrity patch on v2.x, is the current stable release; v3.0.0 work, including the file-format v8 fix for #287/#371, is developed on `main` and available as v3.0.0-alpha.

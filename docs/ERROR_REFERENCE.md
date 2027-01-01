@@ -1794,7 +1794,7 @@ See the [file format section in README](../README.md#file-format) for version hi
 
 **Error text**: `fact_page_count ({}) cannot exceed page_count ({})`
 
-**Cause**: The fact page count in the header is larger than the total page count. The header is internally inconsistent.
+**Cause**: The fact page count in the header is larger than the total page count, so the header is internally inconsistent. While upgrading a format v5 file, it can also mean that the file is missing fact pages.
 
 **Resolution**:
 - Restore from backup. See the [file format section in README](../README.md#file-format).
