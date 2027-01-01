@@ -2284,21 +2284,27 @@ mod tests {
     fn test_v5_migration_rejects_incomplete_fact_range() {
         use crate::storage::backend::FileBackend;
 
-        let tmp = tempfile::NamedTempFile::new().unwrap();
-        let mut header = FileHeader::new();
-        header.version = 5;
-        header.page_count = 3;
-        let mut original = header.to_bytes();
-        original.resize(2 * PAGE_SIZE, 0);
-        std::fs::write(tmp.path(), &original).unwrap();
+        // The second fact page is missing, or the first one is cut short.
+        for (claimed, len, code) in [
+            (3, 2 * PAGE_SIZE, "STG-009"),
+            (2, 2 * PAGE_SIZE - 1, "INT-000"),
+        ] {
+            let tmp = tempfile::NamedTempFile::new().unwrap();
+            let mut header = FileHeader::new();
+            header.version = 5;
+            header.page_count = claimed;
+            let mut original = header.to_bytes();
+            original.resize(len, 0);
+            std::fs::write(tmp.path(), &original).unwrap();
 
-        let backend = FileBackend::open(tmp.path()).unwrap();
-        let err = PersistentFactStorage::new(backend, 256)
-            .err()
-            .expect("a missing second fact page must not discard the first");
-        let coded: crate::error::MinigrafError = err.into();
-        assert_eq!(coded.code(), "STG-009");
-        assert!(std::fs::read(tmp.path()).unwrap() == original);
+            let backend = FileBackend::open(tmp.path()).unwrap();
+            let err = PersistentFactStorage::new(backend, 256)
+                .err()
+                .expect("an incomplete fact page must not discard the facts");
+            let coded: crate::error::MinigrafError = err.into();
+            assert_eq!(coded.code(), code, "{claimed} pages claimed");
+            assert!(std::fs::read(tmp.path()).unwrap() == original);
+        }
     }
 
     #[test]

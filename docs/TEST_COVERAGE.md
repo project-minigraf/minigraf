@@ -106,7 +106,7 @@ These tests compare the database against an independent answer rather than a sin
   - Reopening next to a WAL whose entries are all checkpointed, then writing again, leaves `:as-of` history unchanged before and after another reopen; a unit test checks that restoring the transaction counter never lowers it (#447).
   - An explicit `checkpoint()` removes such a WAL, keeps the fact, and the next write does not reuse tx 1 (#457).
 - **First checkpoint** (`src/storage/persistent_facts.rs`, #1055): a failure at each page write and sync that a database's first checkpoint asks for loses no fact of the WAL, on the next open and the one after. Nor does a first header torn before or after its transaction counter, over the unchecksummed one v1.x leaves.
-- **v5 upgrade** (`src/storage/persistent_facts.rs`, 2 tests, #1057): a read error on a fact page fails the upgrade and a retry finds every fact; a file shorter than its header says is rejected with `STG-009`.
+- **v5 upgrade** (`src/storage/persistent_facts.rs`, 2 tests, #1057): a read error on a fact page fails the upgrade and a retry finds every fact; a file with a missing or cut-short fact page is rejected unchanged.
 - **WAL creation** (`src/wal.rs`, #1051): a failed directory sync is repeated on each open until it succeeds; a WAL with a complete entry needs none.
 - **WAL deletion** (`src/db.rs`, 2 tests, #1052): after a failed append and a failed deletion, writes stay refused with `WAL-007` until a checkpoint deletes the WAL. A failed deletion alone does not block writes.
 - **WAL read errors** (`src/db.rs`, 2 tests, #1047)
