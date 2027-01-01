@@ -189,9 +189,10 @@ async fn writes_after_the_last_version_are_refused() {
     tx.execute(write).unwrap();
     code(commit(&tx).await, "INT-048");
     db.begin_write().unwrap().rollback().unwrap();
-    let inner = db.inner.borrow();
-    assert_eq!(inner.fact_storage.current_tx_count(), u64::MAX);
-    assert_eq!(inner.fact_storage.get_all_facts().unwrap().len(), 1);
+    assert_eq!(db.inner.borrow().fact_storage.current_tx_count(), u64::MAX);
+    let mut cursor = db.query(NUMBERS).unwrap();
+    assert_eq!(cursor.snapshot_version().unwrap(), 1);
+    assert_eq!(drain(&mut cursor), "[[1]]");
 }
 
 #[wasm_bindgen_test]

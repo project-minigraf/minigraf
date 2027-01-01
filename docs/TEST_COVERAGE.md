@@ -2,16 +2,20 @@
 
 ## Coverage Summary
 
-**#1039 exhausted transaction counter.** Two native tests make the default
-suite **2,336 passed, 23 ignored** (**2,359 total**), and 2,376 passed, 32
+**#1039 transaction counter limit.** Four native tests make the default
+suite **2,338 passed, 23 ignored** (**2,361 total**), and 2,378 passed, 32
 ignored with `test-hooks`. One browser test brings the totals to **137
 main-thread / 170 dedicated-worker tests**. Both suites passed in headless
 Firefox.
 
 - `writes_after_the_last_tx_count_are_refused` checks `INT-048` from
   autocommit and both transaction types, small and large, when `u64::MAX` was
-  only reserved and when a transaction recorded it. The counter and history
-  are unchanged, also after a reopen.
+  only reserved and when a transaction recorded it. The WAL, counter and
+  history are unchanged, and the last two also after a reopen.
+- `an_empty_transaction_keeps_its_number_after_wal_replay` reopens without a
+  checkpoint, at an ordinary counter and at the maximum.
+- `a_timestamp_bound_keeps_the_last_transaction` compares `:as-of` a later
+  timestamp before a checkpoint, after it and after a reopen.
 - `exhausted_tx_counter_refuses_every_write` checks each `FactStorage` path.
 - `writes_after_the_last_version_are_refused` checks the browser's `execute`
   and `commitWithVersion()`.
