@@ -175,7 +175,7 @@ Opening a file-backed database:
 1. Takes the file lock (see [Where a database can live](#where-a-database-can-live)). A lock held by a crashed process is released by the kernel when it dies, so there is never a stale lock to clean up.
 2. Reads both meta pages and opens at the valid one with the higher generation. If only one is valid, the WAL's recorded base generation and the pages in the file are checked to make sure the damaged one did not hold a newer completed checkpoint; if it did, the open fails with `STG-033` instead of silently going back. If the WAL was created at a later generation than the newest meta page, it belongs to a later state of the file and the open fails with `STG-047` (#535).
 3. Checks the meta page against the file: unknown feature bits are `STG-034`, a file shorter than the meta page says is `STG-044`.
-4. Replays the WAL into memory, skipping entries at or below the file's checkpointed transaction count, and stopping at the first truncated or damaged entry.
+4. Replays the WAL into memory, skipping entries at or below the file's checkpointed transaction count, and stopping at the first truncated or damaged entry. If the WAL cannot be read because of an I/O error, the open fails and leaves the WAL unchanged, so a later open can still replay it.
 5. For a read-write open, cuts the WAL back to the end of its last valid entry and syncs it, so the next commit lands where replay will find it (#513).
 
 Opening never rebuilds an index and never scans the file. A format v7 file (from v2.x) is upgraded the first time it is opened read-write; see [Upgrading](#upgrading).
@@ -197,7 +197,7 @@ A write can return an I/O error before or after its facts become visible. This a
 - **Appending or syncing a WAL entry fails.** The handle does not show the transaction. If a complete entry survives until reopen, recovery replays it. Reads keep working. Later fact writes through this handle fail with `WAL-007` until reopen or a successful checkpoint.
 - **A checkpoint page write or sync fails** (automatic, explicit, at close, or in `rebuild_indexes()`). An automatic checkpoint runs after publication, so the handle already shows the write. Reopening reads the newest complete checkpoint and replays the surviving WAL entries.
 - **A large commit fails while writing or syncing pages.** The handle does not show the transaction. If the new meta page was never written, the earlier checkpoint and WAL still govern recovery. If the final sync failed, the whole transaction may be present after reopening, depending on whether the new meta page survived.
-- **WAL removal fails after a checkpoint or large commit** (`WAL-006` if deletion fails, or `INT-000` on Unix if the subsequent parent directory sync fails). The save succeeded and the facts are visible. This failure alone does not block later writes. Replay skips entries the checkpoint already includes.
+- **WAL removal fails after a checkpoint or large commit** (`WAL-006` if deletion fails, or `INT-000` if Minigraf cannot tell whether the WAL exists or, on Unix, if the parent directory sync after the deletion fails). The save succeeded and the facts are visible. This failure alone does not block later writes. Replay skips entries the checkpoint already includes.
 
 After a page write or sync failure in a checkpoint or large commit, later writes, checkpoints and index rebuilds through that handle fail with `STG-046`. Queries keep working. Minigraf does not retry the save, even at close, because a failed sync can leave the kernel treating discarded pages as clean.
 

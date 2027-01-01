@@ -824,7 +824,8 @@ impl Minigraf {
             LockMode::Exclusive
         };
         let backend = FileBackend::open_with(&db_path, opts.allow_unlocked, mode)?;
-        let wal_base = if wal_path.exists() {
+        let has_wal = crate::wal::wal_exists(&wal_path)?;
+        let wal_base = if has_wal {
             crate::wal::WalReader::open(&wal_path)?.base_generation()
         } else {
             None
@@ -839,7 +840,11 @@ impl Minigraf {
         let fact_storage = pfs.storage().clone();
 
         // Replay any existing WAL entries before opening the writer
-        let wal_entry_count = Self::replay_wal(&wal_path, &fact_storage, &pfs)?;
+        let wal_entry_count = if has_wal {
+            Self::replay_wal(&wal_path, &fact_storage, &pfs)?
+        } else {
+            0
+        };
 
         if opts.read_only {
             // The WAL was applied in memory; it is neither written nor deleted.
@@ -852,14 +857,15 @@ impl Minigraf {
 
         // Open the WAL writer only if the WAL file already exists from a previous session.
         // Otherwise, create it lazily on the first write.
-        let wal = if wal_path.exists() {
+        let wal = if has_wal {
+            let writer = WalWriter::open_or_create_at(&wal_path, pfs.generation())?;
             // A WAL is deleted only after a meta of a later generation than
             // its base is durable: the first checkpoint commits one even with
             // nothing to write. A large transaction that crashed left pages of
             // `g + 1` behind this WAL, and without it a file with one valid
             // meta slot would be refused (#550 spec §4.5).
             pfs.force_dirty();
-            Some(WalWriter::open_or_create_at(&wal_path, pfs.generation())?)
+            Some(writer)
         } else {
             None
         };
@@ -940,10 +946,6 @@ impl Minigraf {
         fact_storage: &FactStorage,
         pfs: &PersistentFactStorage<FileBackend>,
     ) -> Result<usize> {
-        if !wal_path.exists() {
-            return Ok(0);
-        }
-
         let mut reader = crate::wal::WalReader::open(wal_path)?;
         let entries = reader.read_entries()?;
         let last_checkpointed = pfs.last_checkpointed_tx_count();
@@ -1658,9 +1660,10 @@ impl Minigraf {
         wal_entry_count: &mut usize,
     ) -> Result<()> {
         let wal_path = Self::wal_path_for(db_path);
+        let exists = crate::wal::wal_exists(&wal_path)?;
         // Close the WAL writer (drop it) before deleting the file.
         *wal = None;
-        if wal_path.exists() {
+        if exists {
             WalWriter::delete_file(&wal_path)?;
         }
         *wal_entry_count = 0;

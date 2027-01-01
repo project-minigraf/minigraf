@@ -155,7 +155,7 @@ cargo run < demos/demo_negation.txt
    - `backend/file.rs`: Single `.graph` file backend (4KB pages, cross-platform)
    - `backend/memory.rs`: In-memory backend for testing
    - `backend/fault_inject.rs`: `FaultInjectingBackend` — injects I/O errors for durability tests (test builds only)
-   - `fault.rs`: thread-local fault plan (test builds only, #390) — page-read EIO, write EIO, torn/short writes, sticky ENOSPC, failed fsync with or without lost writes, at the k-th write or sync of `FileBackend`, the WAL and `sync_parent_dir`; driven by `src/fault_matrix.rs`
+   - `fault.rs`: thread-local fault plan (test builds only, #390) — page-read and WAL-read EIO, write EIO, torn/short writes, sticky ENOSPC, failed fsync with or without lost writes, at the k-th read, write or sync of `FileBackend`, the WAL and `sync_parent_dir`; driven by `src/fault_matrix.rs`
    - `index.rs`: pending (uncheckpointed) EAVT/AEVT keys over UUIDs and strings, `encode_value`; `index/verification.rs`: Kani proofs of `encode_value` (`#[cfg(kani)]`, #627)
    - `keys.rs`: byte-comparable v8 keys (FDB integers, value tags, `tx↓`, FOREVER), DICT keys, `MAX_VALUE_BYTES`, `MAX_IDENT_BYTES`; sets (#316): tag `0x08`, element encoding (`set_elements`: each element's key encoding, sorted) inline up to 64 bytes, else `LongSet` in a value page, `decode_set`, `set_bytes_bound` (the WAL's id-free size bound); pure scalar decoders preserve INT-049 errors (#693). `keys/verification.rs` proves encoder order and scalar decoder round trips/malformed bounds with Kani (`#[cfg(kani)]`, #627, #693); `keys/legacy_verification.rs` compares the old and new readers in tests. `kani.yml` runs proofs on key PRs and nightly.
    - `node.rs`: prefix-compressed leaf and shortest-separator internal node codecs
@@ -261,7 +261,7 @@ Auto-migrates v7 → v8 on open (spec §9, with a backup meta page). v1–v6 are
 
 ## Test Coverage
 
-The default native suite has **2,361 tests** (2,338 passed, 23 ignored), including unit, integration, example and doc tests. With `test-hooks`, 2,378 passed and 32 were ignored.
+The default native suite has **2,363 tests** (2,340 passed, 23 ignored), including unit, integration, example and doc tests. With `test-hooks`, 2,380 passed and 32 were ignored.
 
 Browser tests are counted separately. #925 added eight wasm tests (103 main-thread / 136 dedicated-worker tests at that point). See `docs/testing/925-browser-incoming-refs.md` for execution results. #936 adds one browser golden-migration test to each. #944 adds `update_entry_points_reject` to each configuration, bringing the totals to 105 main-thread / 138 dedicated-worker tests. #1015 renames that test to `update_entry_points` and adds 12 cases in `tx_tests/update.rs`, for **117 main-thread / 150 dedicated-worker** tests. Both suites passed in headless Chrome and Firefox for #1015 and in headless Firefox for #1017. Engine answers once checked by the executor are frozen in `tests/answers/` (#551). The #944 Rust 1.100.1 dist binary was 1,272,080 bytes (+16,960 from `de068550d`), 7,920 bytes below the unchanged 1,280,000-byte gate; [verification, staging measurements and acceptance mapping](docs/testing/944-derived-writes.md).
 
@@ -272,6 +272,8 @@ Browser tests are counted separately. #925 added eight wasm tests (103 main-thre
 #1037 adds four browser tests for `beginWrite()` in user functions, bringing the totals to **136 main-thread / 169 dedicated-worker** tests. Both suites passed in headless Chrome and Firefox.
 
 #1039 adds one browser test for writes after transaction number `u64::MAX`, bringing the totals to **137 main-thread / 170 dedicated-worker** tests. Both suites passed in headless Firefox. The dist binary is **1,279,760 bytes**, 240 below the gate after the #1046 follow-up.
+
+#1047 adds two native tests and no browser tests. The dist binary is **1,279,936 bytes**, 64 below the gate.
 
 For #1017, Rust 1.100.1 x86_64 Linux `cargo build --profile dist` produced 1,271,776 bytes at `c4a46fd51` and **1,279,888 bytes** with the per-key scan rule, 112 bytes below the unchanged 1,280,000-byte gate.
 

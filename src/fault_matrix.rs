@@ -1180,3 +1180,80 @@ mod versions {
         );
     }
 }
+
+/// #1047: an open that cannot read the WAL fails and leaves both files as they
+/// were, whether the read is replay's or the writer's own scan.
+#[test]
+fn a_failed_wal_read_loses_no_transaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("read.graph");
+    let wal = dir.path().join("read.graph.wal");
+    let open = |read_only| {
+        OpenOptions::new()
+            .wal_checkpoint_threshold(usize::MAX)
+            .read_only(read_only)
+            .path(&path)
+            .open()
+    };
+    let db = open(false).unwrap();
+    db.execute("(transact [[:a :n 1]])").unwrap();
+    db.execute("(transact [[:b :n 2] [:c :n 3]])").unwrap();
+    let committed = snapshot(&db);
+    assert_eq!(committed.len(), 3);
+    drop(db);
+    let graph_bytes = std::fs::read(&path).unwrap();
+    let wal_bytes = std::fs::read(&wal).unwrap();
+
+    // One existence check, then for each scan one read for an entry's head, two
+    // for a fact and one at the end of the file.
+    for (read_only, reads) in [(true, 10), (false, 19)] {
+        fault::arm(Fault::WalReadEio, u64::MAX);
+        drop(open(read_only).unwrap());
+        assert_eq!(fault::count(), reads);
+        fault::disarm();
+        for at in 0..reads {
+            std::fs::write(&path, &graph_bytes).unwrap();
+            std::fs::write(&wal, &wal_bytes).unwrap();
+            fault::arm(Fault::WalReadEio, at);
+            let opened = open(read_only);
+            assert_eq!(fault::disarm(), Some(Site::WalRead));
+            assert!(opened.is_err(), "read {at} failed but the open did not");
+            assert!(std::fs::read(&wal).unwrap() == wal_bytes, "read {at}");
+            assert!(std::fs::read(&path).unwrap() == graph_bytes, "read {at}");
+            let db = open(read_only).unwrap();
+            assert_eq!(snapshot(&db), committed, "read {at}");
+            assert!(db.verify().unwrap().is_ok(), "read {at}");
+        }
+    }
+}
+
+/// #1047: a checkpoint that cannot tell whether the WAL exists has not removed
+/// it, so a handle whose append failed keeps refusing writes.
+#[test]
+fn a_failed_wal_check_keeps_refusing_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let transact = |db: &Minigraf| db.execute("(transact [[:a :n 1]])").map(|_| ());
+    let probe = Minigraf::open(dir.path().join("probe.graph")).unwrap();
+    fault::arm(Fault::SyncEio, u64::MAX);
+    transact(&probe).unwrap();
+    let syncs = fault::count();
+    fault::disarm();
+
+    let path = dir.path().join("check.graph");
+    let db = Minigraf::open(&path).unwrap();
+    fault::arm(Fault::SyncEio, syncs - 1);
+    assert!(transact(&db).is_err());
+    assert_eq!(fault::disarm(), Some(Site::WalSync));
+
+    fault::arm(Fault::WalReadEio, 0);
+    assert_eq!(db.checkpoint().map_err(code), Err("INT-000"));
+    assert_eq!(fault::disarm(), Some(Site::WalRead));
+    assert_eq!(transact(&db).map_err(code), Err("WAL-007"));
+
+    db.checkpoint().unwrap();
+    transact(&db).unwrap();
+    let live = snapshot(&db);
+    assert_eq!(live.len(), 1);
+    drop(db);
+    assert_eq!(snapshot(&Minigraf::open(&path).unwrap()), live);
+}

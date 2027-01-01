@@ -2,6 +2,18 @@
 
 ## Coverage Summary
 
+**#1047 WAL read errors.** Two native tests make the default suite **2,340
+passed, 23 ignored** (**2,363 total**), and 2,380 passed, 32 ignored with
+`test-hooks`.
+
+- `a_failed_wal_read_loses_no_transaction` (`src/fault_matrix.rs`) fails the
+  WAL existence check and each WAL entry read in turn, for a read-only and a
+  read-write open. Every open fails and leaves both files unchanged, and the
+  next one has every transaction.
+- `a_failed_wal_check_keeps_refusing_writes` (`src/fault_matrix.rs`) fails the
+  existence check of a checkpoint after a failed append. Later writes stay
+  refused with `WAL-007` until a checkpoint succeeds.
+
 **#1039 transaction counter limit.** Four native tests make the default
 suite **2,338 passed, 23 ignored** (**2,361 total**), and 2,378 passed, 32
 ignored with `test-hooks`. One browser test brings the totals to **137
