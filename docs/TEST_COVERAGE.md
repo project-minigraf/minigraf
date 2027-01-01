@@ -2,6 +2,17 @@
 
 ## Coverage Summary
 
+**#1068 moved databases.** Seven native tests (`tests/moved_database_test.rs`,
+Unix) make the default suite **2,357 passed, 23 ignored** (**2,380 total**), and
+2,397 passed, 32 ignored with `test-hooks`. Browser counts are unchanged.
+
+- After a directory rename or a symbolic link change puts another database at
+  the path, checkpoints, first writes and new large transactions fail with
+  `WAL-008` and leave that database's WAL unchanged. An open WAL keeps taking
+  writes.
+- A write whose automatic checkpoint fails this way, and a large transaction
+  whose WAL cannot be deleted, are committed.
+
 **#1051, #1052 and #1062 WAL creation and deletion.** Four native tests make
 the default suite **2,350 passed, 23 ignored** (**2,373 total**), and 2,390
 passed, 32 ignored with `test-hooks`. Browser counts are unchanged.
