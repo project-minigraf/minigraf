@@ -2,16 +2,14 @@
 
 #777 corrects documentation only on v2; query behavior and test counts are unchanged. Ordinary `avg` still raises PRS-027 without `:over`.
 
-#1046, #1047, #1051, #1052, #1055, #1057 and #1062 add eleven native tests after v2.0.12: 1,337 passed, 9 ignored, 1,346 total.
-
-## v2.0.12 Coverage Summary
+## v2.0.13 Coverage Summary
 
 | | |
 |---|---|
-| **Verified** | 2026-11-18 with `cargo test` |
-| **Passing** | 1,326 |
+| **Verified** | 2027-01-01 with `cargo test` |
+| **Passing** | 1,337 |
 | **Ignored** | 9 (see [Ignored Tests](#ignored-tests)) |
-| **Total** | 1,335, including the golden-file corpus (#391) |
+| **Total** | 1,346, including the golden-file corpus (#391) |
 
 Not counted above: the `BrowserDb` tests, which run only on wasm32 with `wasm-bindgen-test` in a browser (see [Browser](#browser)).
 
@@ -89,7 +87,7 @@ These tests compare the database against an independent answer rather than a sin
   - Attribute-narrowed bound-entity lookups return exactly what a full scan returns.
   - `net_asserted_facts` matches its previous implementation on randomized histories.
 - **Attribute scans** (#381): the AEVT range covers exactly the queried attribute, including non-ASCII names such as `:丿` and prefix siblings such as `:ab` for `:a`.
-- **Directory sync** (unit tests, #389): creating the `.graph` file or the WAL, and deleting the WAL, fsync the parent directory after the file operation; reopening an existing file does not.
+- **Directory sync** (unit tests, #389): creating the `.graph` file or the WAL, and deleting the WAL, fsync the parent directory after the file operation; reopening an existing `.graph` file, or a WAL with a complete entry, does not.
 
 ### WAL and recovery
 
@@ -173,7 +171,7 @@ only on wasm32 in a browser and are not in the native counts above. All 26 passe
 in headless Firefox on 2026-11-18.
 
 `.github/workflows/wasm.yml` runs these tests on pushes and pull requests to
-`main`: headless Firefox and Chrome on Ubuntu, and real Safari through
+`main` and the maintenance branches: headless Firefox and Chrome on Ubuntu, and real Safari through
 `safaridriver` on `macos-15`. All three lanes run on the main thread. v2 has no
 `minigraf_browser_worker` cfg or OPFS/worker mode, so there are no worker lanes.
 Safari uses the hosted runner's GUI session; private browsing is not covered.

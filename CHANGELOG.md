@@ -7,19 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## v2.0.13 — 2027-01-01
+
+Patch release on the v2.x line under the [support policy](PHILOSOPHY.md#support-policy): seven durability and data-integrity fixes for file-backed databases. They cover the WAL (#1046, #1047, #1051, #1052, #1062), a crash during a database's first checkpoint (#1055) and the upgrade of format v5 files (#1057). File format is unchanged (v7). No API changes. An open that meets a read error in the WAL now fails instead of dropping transactions. Upgrading is recommended for every v2.x user who stores databases in files.
+
 ### Fixed
 
-- **A relative database path put the WAL in the wrong directory after the process changed its working directory** (#1062). After a crash, the transactions in it were missing from the database, without an error. A checkpoint could also delete the WAL of another database with the same file name in the new directory. The WAL now stays next to the `.graph` file.
-- **A failed directory sync after creating the WAL was not repeated** (#1051), backported from v3.0.0. The next open skipped it, and a power loss could then lose the WAL with the transactions committed to it. The sync is now repeated until the WAL holds a complete entry.
+- **A relative database path put the WAL in the wrong directory after the process changed its working directory** (#1062). After a crash, the transactions in it were missing from the database, without an error. A checkpoint could also delete the WAL of another database with the same file name in the new directory. The WAL now stays next to the `.graph` file. Two cases remain: a Windows path with a drive letter but no backslash after the colon (`C:app.graph`), and a relative path when the system cannot report the current directory. Use an absolute path there.
+- **A failed directory sync after creating the WAL was not repeated** (#1051), backported from v3.0.0. The next open skipped it, and a power loss could then lose the WAL with the transactions committed to it. The sync is now repeated until the WAL holds a complete entry. Opening a database whose WAL has no entries therefore fails if its directory cannot be synced.
 - **A checkpoint that could not delete the WAL allowed writes again after a failed WAL write** (#1052), backported from v3.0.0. Such a database refuses writes with `WAL-007` until a checkpoint succeeds or it is reopened. The failed deletion lifted that refusal, so a transaction that had returned an error could come back after a crash, next to later writes that never saw it. Writes now stay refused until the WAL is deleted.
-- **An I/O error while upgrading a format v5 file could lose its facts** (#1057). The upgrade took unreadable fact pages as empty and wrote new indexes over them. The upgrade now fails before it writes anything, also if the file ends partway through its fact pages.
+- **An I/O error while upgrading a format v5 file could lose its facts** (#1057). The upgrade took unreadable fact pages as empty and wrote new indexes over them. A read error on a fact page now fails the upgrade before it writes anything. So does a file that ends partway through its fact pages, with `STG-009` if whole pages are missing.
 - **A crash during a database's first checkpoint could permanently lose committed facts** (#1055). The next open took the half-written pages as complete, skipped the WAL entries they came from and deleted the WAL. Those pages are now ignored and the WAL is replayed in full. Facts already lost this way are not recovered.
-- **An I/O error while reading the WAL could silently lose committed transactions** (#1047), backported from v3.0.0. An error in an entry's counts or facts dropped that transaction and the ones after it, and an error while checking for the WAL before replay dropped all of its transactions. The database still opened, and the next checkpoint deleted the WAL. The open now fails and leaves the WAL unchanged, so a later open can recover them. A checkpoint that cannot check for the WAL now fails too, and writes stay refused with `WAL-007` after a failed append.
+- **An I/O error while reading the WAL could silently lose committed transactions** (#1047), backported from v3.0.0. An error in an entry's counts or facts dropped that transaction and the ones after it, and an error while checking for the WAL before replay dropped all of its transactions. The database still opened, and the next checkpoint deleted the WAL. The open now fails and leaves the WAL unchanged, so a later open can recover them. A checkpoint that cannot check for the WAL now fails too, and writes stay refused with `WAL-007` after a failed append. If that was an automatic checkpoint, `execute` or `commit` returns the error although the transaction is committed, so do not repeat it.
 - **An empty transaction's number could be reused after WAL replay** (#1046), backported from v3.0.0. After a crash, or a close without a checkpoint, the number of an empty transaction such as `(transact [])` was lost if it was the last one in the WAL. The next write took the same number, so `:as-of` that number also showed the later write. Replay now keeps it.
 
 ### Documentation
 
 - Update the support policy: v2.x gets all bug fixes, but no new features, until 12 months after v3.0.0 final ships (not a prerelease); every binding, including Tier 2, publishes every core release, including prereleases, in lock-step, and a binding that cannot publish blocks the release (#943, #945).
+
+### Known issues
+
+- Facts lost to a damaged fact page are not restored from the WAL (#1060), and an index rebuild forgets the numbers of empty transactions at the end of the history (#1056); no v2.x fix is planned for either. Same-transaction multi-valued facts can read back as one value (#371, #287), a fact retracted and re-asserted in one `WriteTransaction` is lost at commit (#477), a later assertion does not replace an earlier valid-time window (#435), `save()` is not crash-atomic (#374), and a `.wal` from a later checkpoint is replayed onto an older `.graph` (#535); these five are fixed in v3.0.0. All v2.x known issues, with affected versions and workarounds, are listed in the pinned issue #421.
 
 ## v2.0.12 — 2026-11-18
 
