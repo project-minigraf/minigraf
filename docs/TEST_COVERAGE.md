@@ -2,7 +2,7 @@
 
 #777 corrects documentation only on v2; query behavior and test counts are unchanged. Ordinary `avg` still raises PRS-027 without `:over`.
 
-#1046 and #1047 add three native tests after v2.0.12: 1,329 passed, 9 ignored, 1,338 total.
+#1046, #1047 and #1055 add five native tests after v2.0.12: 1,331 passed, 9 ignored, 1,340 total.
 
 ## v2.0.12 Coverage Summary
 
@@ -105,6 +105,7 @@ These tests compare the database against an independent answer rather than a sin
 - **Already-checkpointed WAL**
   - Reopening next to a WAL whose entries are all checkpointed, then writing again, leaves `:as-of` history unchanged before and after another reopen; a unit test checks that restoring the transaction counter never lowers it (#447).
   - An explicit `checkpoint()` removes such a WAL, keeps the fact, and the next write does not reuse tx 1 (#457).
+- **First checkpoint** (`src/storage/persistent_facts.rs`, #1055): a failure at each page write and sync that a database's first checkpoint asks for loses no fact of the WAL, on the next open and the one after. Nor does a first header torn before or after its transaction counter, over the unchecksummed one v1.x leaves.
 - **WAL read errors** (`src/db.rs`, 2 tests, #1047)
   - Failing the existence check and each WAL entry read of an open in turn fails the open, leaves both files unchanged, and the next open has every transaction.
   - A checkpoint whose existence check fails returns the error, and a handle whose append failed keeps refusing writes with `WAL-007` until a checkpoint succeeds.

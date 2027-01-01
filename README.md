@@ -106,7 +106,7 @@ let r2 = pq.execute(&[("tx", BindValue::TxCount(2)), ("entity", BindValue::Entit
 
 ```bash
 cargo run          # interactive Datalog REPL
-cargo test         # 1338 tests (1329 passing, 9 ignored)
+cargo test         # 1340 tests (1331 passing, 9 ignored)
 cargo run < demos/demo_recursive.txt   # recursive rules demo
 ```
 

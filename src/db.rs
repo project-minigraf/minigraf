@@ -759,6 +759,12 @@ impl Minigraf {
         self.inner.fact_storage.current_tx_count()
     }
 
+    /// Every stored fact version, in insertion order.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) fn all_facts(&self) -> Vec<Fact> {
+        self.inner.fact_storage.get_all_facts().unwrap()
+    }
+
     /// Internal checkpoint logic (operates on an already-held write-lock guard).
     fn do_checkpoint(_fact_storage: &FactStorage, ctx: &mut WriteContext) -> Result<()> {
         match ctx {

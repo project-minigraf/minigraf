@@ -273,7 +273,13 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
             .filter(|&&p| p > 0)
             .copied()
             .min()
-            .unwrap_or(header.page_count);
+            // No root and no checkpointed transaction: pages past the header
+            // are a crashed first checkpoint's, still in the WAL (#1055).
+            .unwrap_or(if header.last_checkpointed_tx_count == 0 {
+                1
+            } else {
+                header.page_count
+            });
             first_index_page.saturating_sub(1)
         };
         self.committed_fact_pages
@@ -1005,8 +1011,13 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
         header.page_count = next4;
         let pending_len =
             u64::try_from(pending_facts.len()).map_err(|_| err_coded!(ErrorCode::Stg024))?;
-        header.node_count = curr_header
-            .node_count
+        // A torn first header can count facts of pages `load` ignored (#1055).
+        let old_count = if old_fact_page_count == 0 {
+            0
+        } else {
+            curr_header.node_count
+        };
+        header.node_count = old_count
             .checked_add(pending_len)
             .ok_or_else(|| err_coded!(ErrorCode::Int048, "node_count overflow"))?;
         header.last_checkpointed_tx_count = self.storage.current_tx_count();
@@ -2609,6 +2620,108 @@ mod tests {
                 !err.to_string().is_empty(),
                 "error message must not be empty"
             );
+        }
+
+        /// #1055: a crash at any point of a database's first checkpoint loses no
+        /// fact of the WAL. The pages it left are not committed.
+        #[cfg(not(target_arch = "wasm32"))]
+        #[test]
+        fn crash_at_every_point_in_the_first_save_loses_no_wal_entry() {
+            use crate::db::{Minigraf, OpenOptions};
+            use crate::storage::backend::FileBackend;
+            const FACTS: usize = 300;
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("first.graph");
+            let wal = dir.path().join("first.graph.wal");
+            let facts: String = (0..FACTS).map(|i| format!("[:e{i} :n {i}]")).collect();
+            let db = OpenOptions::new()
+                .wal_checkpoint_threshold(usize::MAX)
+                .path(&path)
+                .open()
+                .unwrap();
+            db.execute(&format!("(transact [{facts}])")).unwrap();
+            let committed = db.all_facts();
+            assert_eq!(committed.len(), FACTS);
+            drop(db);
+            let graph_bytes = std::fs::read(&path).unwrap();
+            let wal_bytes = std::fs::read(&wal).unwrap();
+
+            for fault in ["write", "sync"] {
+                let mut points = 0;
+                for k in 0u64.. {
+                    std::fs::write(&path, &graph_bytes).unwrap();
+                    std::fs::write(&wal, &wal_bytes).unwrap();
+                    let file = FileBackend::open(&path).unwrap();
+                    let (backend, config) = FaultInjectingBackend::with_config(file);
+                    let mut pfs = PersistentFactStorage::new(backend, 16).unwrap();
+                    pfs.storage().load_facts(committed.clone()).unwrap();
+                    pfs.storage().restore_tx_counter().unwrap();
+                    pfs.mark_dirty();
+                    {
+                        let mut cfg = config.lock().unwrap();
+                        if fault == "write" {
+                            cfg.fail_write_after = Some(k);
+                        } else {
+                            cfg.fail_sync_after = Some(k);
+                        }
+                    }
+                    let saved = pfs.save().is_ok();
+                    // Simulated kill: no retry, no auto-save on drop.
+                    pfs.dirty = false;
+                    drop(pfs);
+
+                    for open in ["first", "second"] {
+                        let db = Minigraf::open(&path).unwrap();
+                        assert!(
+                            db.all_facts() == committed,
+                            "{fault} {k}, {open} open after the crash"
+                        );
+                        drop(db);
+                        assert!(!wal.exists(), "{fault} {k}, saved on close");
+                    }
+                    if saved {
+                        break;
+                    }
+                    points += 1;
+                }
+                assert!(points >= if fault == "write" { 10 } else { 3 });
+            }
+        }
+
+        /// #1055: a first checkpoint's header that reached the disk only up to
+        /// byte 24 or 32, over an unchecksummed one as v1.x left it. Byte 24..32
+        /// is the tx counter: with it, replay skips the WAL, and the facts must
+        /// come from the finished pages; without it, they must come from the WAL.
+        #[cfg(not(target_arch = "wasm32"))]
+        #[test]
+        fn a_torn_first_header_loses_no_fact() {
+            use crate::db::Minigraf;
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("torn.graph");
+            let wal = dir.path().join("torn.graph.wal");
+            let facts: String = (0..300).map(|i| format!("[:e{i} :n {i}]")).collect();
+            let db = Minigraf::open(&path).unwrap();
+            db.execute(&format!("(transact [{facts}])")).unwrap();
+            let wal_bytes = std::fs::read(&wal).unwrap();
+            db.checkpoint().unwrap();
+            let committed = db.all_facts();
+            drop(db);
+            let graph_bytes = std::fs::read(&path).unwrap();
+
+            for kept in [24, 32] {
+                let mut bytes = graph_bytes.clone();
+                bytes[kept..68].fill(0);
+                bytes[72..84].fill(0);
+                std::fs::write(&path, &bytes).unwrap();
+                std::fs::write(&wal, &wal_bytes).unwrap();
+                for open in ["first", "second"] {
+                    let db = Minigraf::open(&path).unwrap();
+                    assert_eq!(db.current_tx_count(), 1, "{kept} bytes, {open} open");
+                    assert!(db.all_facts() == committed, "{kept} bytes, {open} open");
+                }
+                let header = FileHeader::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
+                assert_eq!(header.node_count, 300, "{kept} bytes");
+            }
         }
 
         /// #374: `save()` is not crash-atomic, but a crash at any point inside it must
