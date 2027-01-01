@@ -112,6 +112,14 @@ fn sort_facts_by_tx(facts: &mut [Fact]) {
     facts.sort_by_key(|f| f.tx_count);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl PersistentFactStorage<crate::storage::backend::FileBackend> {
+    /// Call before creating or deleting the WAL by its path.
+    pub(crate) fn check_path(&self) -> Result<()> {
+        self.lock()?.check_path()
+    }
+}
+
 impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
     /// Open storage on `backend` with no WAL beside it (in-memory and browser
     /// databases). See [`PersistentFactStorage::open`].

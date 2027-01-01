@@ -201,6 +201,9 @@ pub struct FileBackend {
     // declared before `file`.
     _path_guard: PathGuard,
     file: File,
+    /// Device and inode of `file`.
+    #[cfg(unix)]
+    id: (u64, u64),
     /// Whole pages in the file.
     page_count: u64,
     /// Opened with `LockMode::Shared`: `write_page` and `sync` refuse.
@@ -340,7 +343,8 @@ impl FileBackend {
         // leave a partial last page; it is ignored, and the next append to that
         // id rewrites it. Page 0 carries no meaning here: the meta pages are the
         // storage layer's business.
-        let file_len = file.metadata()?.len();
+        let metadata = file.metadata()?;
+        let file_len = metadata.len();
         let page_count = file_len / PAGE_SIZE as u64;
         if page_count == 0 && !read_only {
             // Make the new file's directory entry durable. Without the directory
@@ -352,12 +356,30 @@ impl FileBackend {
         Ok(FileBackend {
             path,
             file,
+            #[cfg(unix)]
+            id: {
+                use std::os::unix::fs::MetadataExt;
+                (metadata.dev(), metadata.ino())
+            },
             page_count,
             read_only,
             _path_guard: path_guard,
             #[cfg(test)]
             unsynced: Unsynced::default(),
         })
+    }
+
+    /// Fail unless the path still leads to the open file. After a rename, the
+    /// WAL beside that path can belong to another database.
+    pub(crate) fn check_path(&self) -> Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if !std::fs::metadata(&self.path).is_ok_and(|m| (m.dev(), m.ino()) == self.id) {
+                bail_coded!(ErrorCode::Wal008, self.path.display());
+            }
+        }
+        Ok(())
     }
 
     /// Get the file path.

@@ -260,6 +260,7 @@ pub(crate) enum ErrorCode {
     Wal005,
     Wal006,
     Wal007,
+    Wal008,
     Api001,
     Api002,
     Api003,
@@ -1593,6 +1594,12 @@ pub(crate) const REGISTRY: &[(ErrorCode, &str, &str, ErrorCategory)] = &[
         ErrorCategory::Wal,
     ),
     (
+        ErrorCode::Wal008,
+        "WAL-008",
+        "database file {} was moved or replaced while open",
+        ErrorCategory::Wal,
+    ),
+    (
         ErrorCode::Api001,
         "API-001",
         "write lock is poisoned; database may be in an inconsistent state",
@@ -2592,6 +2599,7 @@ mod tests {
                 | ErrorCode::Wal005
                 | ErrorCode::Wal006
                 | ErrorCode::Wal007
+                | ErrorCode::Wal008
                 | ErrorCode::Api001
                 | ErrorCode::Api002
                 | ErrorCode::Api003
@@ -2886,6 +2894,7 @@ mod tests {
             ErrorCode::Wal005,
             ErrorCode::Wal006,
             ErrorCode::Wal007,
+            ErrorCode::Wal008,
             ErrorCode::Api001,
             ErrorCode::Api002,
             ErrorCode::Api003,
