@@ -432,6 +432,11 @@ impl StorageBackend for FileBackend {
     }
 
     fn page_count(&self) -> Result<u64> {
+        // A v5 header can claim pages that the file does not have (#272).
+        if self.header.version == 5 {
+            let complete_pages = self.file.metadata()?.len() / PAGE_SIZE as u64;
+            return Ok(self.header.page_count.min(complete_pages));
+        }
         Ok(self.header.page_count)
     }
 
