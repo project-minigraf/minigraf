@@ -33,6 +33,10 @@ pub(crate) fn sync_parent_dir(child: &Path) -> io::Result<()> {
 
     #[cfg(test)]
     record(dir, child);
+    #[cfg(test)]
+    if FAIL_NEXT_DIR_SYNC.take() {
+        return Err(io::Error::other("test: failed directory sync"));
+    }
 
     #[cfg(unix)]
     std::fs::File::open(dir)?.sync_all()?;
@@ -53,6 +57,12 @@ pub(crate) fn sync_parent_dir(child: &Path) -> io::Result<()> {
 thread_local! {
     static SYNC_LOG: std::cell::RefCell<Vec<DirSync>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    static FAIL_NEXT_DIR_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn fail_next_dir_sync() {
+    FAIL_NEXT_DIR_SYNC.set(true);
 }
 
 /// One recorded `sync_parent_dir` call.
