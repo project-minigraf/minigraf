@@ -179,7 +179,7 @@ Auto-migrates v1/v2/v3/v4/v5/v6 → v7 on open/checkpoint.
 
 ## Test Coverage
 
-**1335 native tests** (1326 passing, 9 ignored; unit + integration + doc), plus **26 browser wasm-bindgen tests** (14 added for #894).
+**1338 native tests** (1329 passing, 9 ignored; unit + integration + doc), plus **26 browser wasm-bindgen tests** (14 added for #894).
 See `docs/TEST_COVERAGE.md` for the full per-file breakdown.
 
 **Testing conventions** — see the Testing Conventions section below before writing any tests.

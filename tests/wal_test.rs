@@ -205,6 +205,54 @@ fn test_reopen_with_checkpointed_wal_does_not_reuse_tx_counts() {
     }
 }
 
+/// #1046: an empty transaction has no facts to carry its number, so replay must
+/// take it from the WAL entry. Otherwise the next write reuses it.
+#[test]
+fn an_empty_transaction_keeps_its_number_after_wal_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty.graph");
+    // No close-time checkpoint: the number is only in the WAL.
+    let open = || {
+        OpenOptions::new()
+            .wal_checkpoint_threshold(usize::MAX)
+            .path(&path)
+            .open()
+            .unwrap()
+    };
+    let values = |db: &Minigraf, q: &str| match db.execute(q).unwrap() {
+        QueryResult::QueryResults { mut results, .. } => {
+            results.sort();
+            results.concat()
+        }
+        _ => panic!("expected query results"),
+    };
+    let (one, two) = (minigraf::Value::Integer(1), minigraf::Value::Integer(2));
+
+    let db = open();
+    db.execute("(transact [[:x :n 1]])").unwrap();
+    db.execute("(transact [])").unwrap();
+    assert_eq!(db.current_tx_count(), 2);
+    drop(db);
+
+    let db = open();
+    assert_eq!(db.current_tx_count(), 2, "replayed");
+    db.checkpoint().unwrap();
+    drop(db);
+
+    let db = open();
+    assert_eq!(db.current_tx_count(), 2, "checkpointed");
+    db.execute("(transact [[:y :n 2]])").unwrap();
+    let at_2 = "(query [:find ?n :as-of 2 :valid-at :any-valid-time :where [?e :n ?n]])";
+    assert_eq!(values(&db, at_2), [one.clone()], "2 stays empty");
+    drop(db);
+
+    let db = open();
+    assert_eq!(db.current_tx_count(), 3, "a nonempty last entry");
+    assert_eq!(values(&db, at_2), [one.clone()]);
+    let all = "(query [:find ?n :where [?e :n ?n]])";
+    assert_eq!(values(&db, all), [one, two]);
+}
+
 /// #457: a checkpoint with nothing to flush still removes a WAL whose entries
 /// are all checkpointed already. Before the fix it stayed until a later write
 /// was checkpointed.

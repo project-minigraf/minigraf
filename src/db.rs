@@ -425,11 +425,16 @@ impl Minigraf {
         let wal_path = Self::wal_path_for(&db_path);
 
         // Replay any existing WAL entries before opening the writer
-        let wal_entry_count = Self::replay_wal(&wal_path, &fact_storage, &pfs)?;
+        let has_wal = crate::wal::wal_exists(&wal_path)?;
+        let wal_entry_count = if has_wal {
+            Self::replay_wal(&wal_path, &fact_storage, &pfs)?
+        } else {
+            0
+        };
 
         // Open the WAL writer only if the WAL file already exists from a previous session.
         // Otherwise, create it lazily on the first write.
-        let wal = if wal_path.exists() {
+        let wal = if has_wal {
             Some(WalWriter::open_or_create(&wal_path, opts.synchronous)?)
         } else {
             None
@@ -505,10 +510,6 @@ impl Minigraf {
         fact_storage: &FactStorage,
         pfs: &PersistentFactStorage<FileBackend>,
     ) -> Result<usize> {
-        if !wal_path.exists() {
-            return Ok(0);
-        }
-
         let mut reader = crate::wal::WalReader::open(wal_path)?;
         let entries = reader.read_entries()?;
         let last_checkpointed = pfs.last_checkpointed_tx_count();
@@ -520,13 +521,14 @@ impl Minigraf {
                 continue;
             }
             let _ = fact_storage.load_facts(entry.facts.iter().cloned())?;
+            fact_storage.raise_tx_counter(entry.tx_count);
             #[allow(clippy::arithmetic_side_effects)]
             {
                 replayed += 1;
             }
         }
 
-        // Re-synchronise tx_counter to the maximum tx_count across all facts
+        // A fact can carry a higher number than its entry in a malformed WAL.
         fact_storage.restore_tx_counter()?;
 
         Ok(replayed)
@@ -788,7 +790,7 @@ impl Minigraf {
                 // removing the file loses nothing (#457).
                 if *wal_entry_count == 0 && !pfs.is_dirty() {
                     let wal_path = Self::wal_path_for(db_path);
-                    if wal_path.exists() {
+                    if crate::wal::wal_exists(&wal_path)? {
                         *wal = None;
                         WalWriter::delete_file(&wal_path)?;
                     }
@@ -800,19 +802,19 @@ impl Minigraf {
                 // the replayed facts would never reach the main file.
                 pfs.force_dirty();
                 pfs.save()?;
+                // Nothing is left to save, so a retry only removes the WAL.
+                *wal_entry_count = 0;
 
                 // Derive WAL path and delete the sidecar.
                 let wal_path = Self::wal_path_for(db_path);
+                let exists = crate::wal::wal_exists(&wal_path)?;
 
                 // Close the WAL writer (drop it) before deleting the file.
                 *wal = None;
 
-                if wal_path.exists() {
+                if exists {
                     WalWriter::delete_file(&wal_path)?;
                 }
-
-                // WAL writer will be recreated lazily on the next write.
-                *wal_entry_count = 0;
             }
         }
         Ok(())
@@ -2064,6 +2066,99 @@ mod tests {
     }
 
     // ── #513: a failed WAL append ─────────────────────────────────────────────
+
+    /// #1047: an open that cannot read the WAL fails and leaves both files as
+    /// they were, whether the read is replay's or the writer's own scan.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failed_wal_read_loses_no_transaction() {
+        use crate::wal::fail_wal_read;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("read.graph");
+        let wal = dir.path().join("read.graph.wal");
+        let open = || {
+            OpenOptions::new()
+                .wal_checkpoint_threshold(usize::MAX)
+                .path(&path)
+                .open()
+        };
+        let facts = |db: &Minigraf| {
+            let facts = db.inner.fact_storage.get_all_facts().unwrap();
+            let mut counts: Vec<_> = facts
+                .iter()
+                .map(|f| (f.tx_count, f.attribute.clone()))
+                .collect();
+            counts.sort();
+            counts
+        };
+        let db = open().unwrap();
+        db.execute("(transact [[:x :a 1]])").unwrap();
+        db.execute("(transact [[:x :b 2] [:x :c 3]])").unwrap();
+        drop(db);
+        let committed = [(1, ":a"), (2, ":b"), (2, ":c")].map(|(n, a)| (n, a.to_string()));
+        let graph_bytes = std::fs::read(&path).unwrap();
+        let wal_bytes = std::fs::read(&wal).unwrap();
+
+        // One existence check, then for each scan three reads for an entry, two
+        // for a fact and one at the end of the file.
+        let reads = 27;
+        fail_wal_read(Some(reads));
+        drop(open().unwrap());
+        assert_eq!(fail_wal_read(None), Some(0), "reads in an open");
+        for at in 0..reads {
+            fail_wal_read(Some(at));
+            let opened = open();
+            assert_eq!(fail_wal_read(None), None, "read {at} was reached");
+            assert!(opened.is_err(), "read {at} failed but the open did not");
+            assert!(std::fs::read(&wal).unwrap() == wal_bytes, "read {at}");
+            assert!(std::fs::read(&path).unwrap() == graph_bytes, "read {at}");
+            assert_eq!(facts(&open().unwrap()), committed, "read {at}");
+        }
+    }
+
+    /// #1047: a checkpoint that cannot tell whether the WAL exists has not
+    /// removed it, so a handle whose append failed keeps refusing writes.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failed_wal_check_keeps_refusing_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        // Without and with an earlier entry for the checkpoint to save.
+        for earlier in [0, 1] {
+            let path = dir.path().join(format!("check{earlier}.graph"));
+            let db = Minigraf::open(&path).unwrap();
+            let transact = |attribute: &str| {
+                db.execute(&format!("(transact [[:x {attribute} 1]])"))
+                    .map(|_| ())
+                    .map_err(|e| e.code())
+            };
+            let mut expected = Vec::new();
+            if earlier == 1 {
+                transact(":earlier").unwrap();
+                expected.push(":earlier");
+            }
+            crate::wal::tear_next_append(9);
+            assert_eq!(transact(":torn"), Err("INT-000"));
+            crate::wal::fail_wal_read(Some(0));
+            assert_eq!(db.checkpoint().map_err(|e| e.code()), Err("INT-000"));
+            assert_eq!(crate::wal::fail_wal_read(None), None);
+            assert_eq!(transact(":refused"), Err("WAL-007"), "{earlier} earlier");
+
+            let saved = std::fs::read(&path).unwrap();
+            db.checkpoint().unwrap();
+            assert!(
+                std::fs::read(&path).unwrap() == saved,
+                "the retry only removes the WAL, {earlier} earlier"
+            );
+            transact(":later").unwrap();
+            expected.push(":later");
+            drop(db);
+
+            let db = Minigraf::open(&path).unwrap();
+            let facts = db.inner.fact_storage.get_all_facts().unwrap();
+            let attributes: Vec<_> = facts.iter().map(|f| f.attribute.as_str()).collect();
+            assert_eq!(attributes, expected);
+        }
+    }
 
     /// A WAL append that fails part-way leaves its transaction unapplied and
     /// refuses later writes with WAL-007, so nothing lands after the partial

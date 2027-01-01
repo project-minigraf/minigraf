@@ -338,6 +338,13 @@ impl FactStorage {
         Ok(())
     }
 
+    /// Raise tx_counter to at least `tx_count`. WAL replay needs it for an
+    /// empty transaction, whose number no fact carries (#1046).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn raise_tx_counter(&self, tx_count: u64) {
+        self.tx_counter.fetch_max(tx_count, Ordering::SeqCst);
+    }
+
     /// Return the current value of the monotonic tx counter.
     ///
     /// Useful for persisting `last_checkpointed_tx_count` into the file header.
