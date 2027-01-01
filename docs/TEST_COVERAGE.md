@@ -2,6 +2,16 @@
 
 ## Coverage Summary
 
+**#1051 and #1052 WAL creation and deletion failures.** Three native tests make
+the default suite **2,349 passed, 23 ignored** (**2,372 total**), and 2,389
+passed, 32 ignored with `test-hooks`. Browser counts are unchanged.
+
+- A failed directory sync after creating the WAL is repeated on each open until
+  it succeeds, and a WAL with a complete entry needs none (`src/wal.rs`).
+- After a failed append and a failed WAL deletion, writes stay refused with
+  `WAL-007` until a checkpoint deletes the WAL. A failed deletion alone does not
+  block writes (`src/fault_matrix.rs`).
+
 **#1055 v2.x files that were never checkpointed.** Six native tests make
 the default suite **2,346 passed, 23 ignored** (**2,369 total**), and 2,386
 passed, 32 ignored with `test-hooks`. One browser test makes **138 main-thread /
