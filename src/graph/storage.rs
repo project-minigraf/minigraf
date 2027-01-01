@@ -855,10 +855,7 @@ impl FactStorage {
         // Before allocating: a rejected transaction takes no tx_count.
         check_valid_windows(&facts, tx_id)?;
         check_one_window_per_triple(&facts)?;
-        let tx_count = self
-            .tx_counter
-            .fetch_add(1, Ordering::SeqCst)
-            .saturating_add(1);
+        let tx_count = self.allocate_tx_count()?;
         for fact in &mut facts {
             fact.tx_count = tx_count;
         }
@@ -904,10 +901,7 @@ impl FactStorage {
         // Before allocating: a rejected transaction takes no tx_count.
         check_valid_windows(&facts, tx_id)?;
         check_one_window_per_triple(&facts)?;
-        let tx_count = self
-            .tx_counter
-            .fetch_add(1, Ordering::SeqCst)
-            .saturating_add(1);
+        let tx_count = self.allocate_tx_count()?;
         for fact in &mut facts {
             fact.tx_count = tx_count;
         }
@@ -933,10 +927,7 @@ impl FactStorage {
         fact_tuples: Vec<(EntityId, Attribute, Value)>,
     ) -> Result<(TxId, u64)> {
         let tx_id = tx_id_now();
-        let tx_count = self
-            .tx_counter
-            .fetch_add(1, Ordering::SeqCst)
-            .saturating_add(1);
+        let tx_count = self.allocate_tx_count()?;
 
         let retractions: Vec<Fact> = fact_tuples
             .into_iter()
@@ -1024,11 +1015,24 @@ impl FactStorage {
     /// Atomically increment the tx counter and return the new value.
     ///
     /// Used by explicit transactions to claim a tx_count at commit time,
-    /// without creating any facts in FactStorage.
-    pub(crate) fn allocate_tx_count(&self) -> u64 {
-        self.tx_counter
-            .fetch_add(1, Ordering::SeqCst)
-            .saturating_add(1)
+    /// without creating any facts in FactStorage. `INT-048` once `u64::MAX` is
+    /// taken: a wrapped counter would reuse earlier numbers (#1039).
+    pub(crate) fn allocate_tx_count(&self) -> Result<u64> {
+        let mut current = self.current_tx_count();
+        loop {
+            let next = current
+                .checked_add(1)
+                .ok_or_else(|| err_coded!(ErrorCode::Int048, "tx_count overflow"))?;
+            match self.tx_counter.compare_exchange_weak(
+                current,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => return Ok(next),
+                Err(now) => current = now,
+            }
+        }
     }
 
     /// Get all facts (including retractions)
@@ -2203,11 +2207,32 @@ mod tests {
     #[test]
     fn test_allocate_tx_count_increments() {
         let storage = FactStorage::new();
-        let c1 = storage.allocate_tx_count();
-        let c2 = storage.allocate_tx_count();
+        let c1 = storage.allocate_tx_count().unwrap();
+        let c2 = storage.allocate_tx_count().unwrap();
         assert_eq!(c1, 1);
         assert_eq!(c2, 2);
         assert_eq!(storage.current_tx_count(), 2);
+    }
+
+    #[test]
+    fn exhausted_tx_counter_refuses_every_write() {
+        let storage = FactStorage::new();
+        storage.restore_tx_counter_from(u64::MAX);
+        let triple = || (uuid::Uuid::nil(), ":n".to_string(), Value::Integer(1));
+        let (e, a, v) = triple();
+        let errors = [
+            storage.allocate_tx_count().unwrap_err(),
+            storage.transact(vec![triple()], None).unwrap_err(),
+            storage
+                .transact_batch(vec![(e, a, v, None)], None)
+                .unwrap_err(),
+            storage.retract(vec![triple()]).unwrap_err(),
+        ];
+        for e in errors {
+            assert_eq!(crate::MinigrafError::from(e).code(), "INT-048");
+        }
+        assert_eq!(storage.current_tx_count(), u64::MAX);
+        assert_eq!(storage.get_all_facts().unwrap().len(), 0);
     }
 
     // =========================================================================

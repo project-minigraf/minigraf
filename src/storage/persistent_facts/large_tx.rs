@@ -330,7 +330,7 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
 
         // Committed. No other writer runs under the write lock, so the
         // reserved tx_count is the next one.
-        let tx_count = self.storage.allocate_tx_count();
+        let tx_count = self.storage.allocate_tx_count()?;
         if tx_count != tx.tx_count {
             bail_coded!(
                 ErrorCode::Int049,

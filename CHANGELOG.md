@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - In v3.0.0-alpha, calling `beginWrite()` from a user function could panic (`QRY-014` … `unreachable`). This affected queries run by `BrowserDb.execute()` and rules that called the function as `BrowserDb.query()` opened a cursor ([#1037](https://github.com/project-minigraf/minigraf/issues/1037)). `beginWrite()` now returns a working transaction, as it already did during a cursor's `nextBatch()`. The outer query does not see its writes. While a transaction is open, `beginWrite()` still fails with `INT-001`.
+- In v3.0.0-alpha, a commit at transaction number `u64::MAX` wrapped the saved counter to 0, so later transactions reused old numbers ([#1039](https://github.com/project-minigraf/minigraf/issues/1039)). Once that number is taken, further writes now fail with `INT-048` and change nothing, as large transactions already did. Only a file built with `LogWriter::advance_tx_count` near the maximum, or imported with such a counter, can get there.
 
 ### Performance
 

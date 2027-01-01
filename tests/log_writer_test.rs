@@ -643,3 +643,83 @@ fn online_backup_while_writes_continue() {
         "every concurrent write survived"
     );
 }
+
+fn refused<T>(result: Result<T, minigraf::MinigrafError>) -> String {
+    result
+        .err()
+        .expect("the write is refused")
+        .code()
+        .to_string()
+}
+
+/// A file whose counter is `tx_count`, holding one fact from transaction 1.
+fn at_counter(path: &Path, tx_count: u64) {
+    let mut w = LogWriter::create(path, OpenOptions::new()).unwrap();
+    w.append(&FactRecord {
+        entity: uuid(0),
+        attribute: ":n".into(),
+        value: Value::Integer(1),
+        tx_count: 1,
+        tx_id: 1,
+        valid_from: 0,
+        valid_to: i64::MAX,
+        asserted: true,
+    })
+    .unwrap();
+    w.advance_tx_count(tx_count).unwrap();
+    w.finish().unwrap();
+}
+
+#[test]
+fn writes_after_the_last_tx_count_are_refused() {
+    let write = format!("(transact [[{0} :n 2] [{0} :n 3]])", e(1));
+    // Chunks of one fact make the write a large transaction.
+    for chunk in [1, 10] {
+        for recorded in [false, true] {
+            let dir = Dir::new();
+            let path = dir.path("max.graph");
+            at_counter(&path, if recorded { u64::MAX - 1 } else { u64::MAX });
+            let open = || {
+                OpenOptions::new()
+                    .transaction_chunk_facts(chunk)
+                    .path(&path)
+                    .open()
+                    .unwrap()
+            };
+            let db = open();
+            if recorded {
+                let mut tx = db.begin_write().unwrap();
+                tx.execute(&write).unwrap();
+                assert_eq!(tx.commit_with_version().unwrap(), Some(u64::MAX));
+            }
+            let before = log_rows(&db);
+            assert_eq!(before.len(), if recorded { 3 } else { 1 });
+
+            for statement in [
+                write.clone(),
+                format!("(retract [[{0} :n 1] [{0} :n 2]])", e(0)),
+            ] {
+                assert_eq!(refused(db.execute(&statement)), "INT-048", "autocommit");
+                let mut tx = db.begin_write().unwrap();
+                let committed = tx
+                    .execute(&statement)
+                    .and_then(|_| tx.commit_with_version());
+                assert_eq!(refused(committed), "INT-048", "borrowed transaction");
+                let mut tx = db.begin_write_owned().unwrap();
+                let committed = tx
+                    .execute(&statement)
+                    .and_then(|_| tx.commit_with_version());
+                assert_eq!(refused(committed), "INT-048", "owned transaction");
+            }
+            assert_eq!(db.current_tx_count(), u64::MAX);
+            assert_eq!(log_rows(&db), before);
+
+            db.checkpoint().unwrap();
+            drop(db);
+            let db = open();
+            assert_eq!(db.current_tx_count(), u64::MAX, "reopened");
+            assert_eq!(log_rows(&db), before, "reopened");
+            assert!(db.verify().unwrap().is_ok(), "reopened file verifies");
+        }
+    }
+}

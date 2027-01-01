@@ -2,6 +2,20 @@
 
 ## Coverage Summary
 
+**#1039 exhausted transaction counter.** Two native tests make the default
+suite **2,336 passed, 23 ignored** (**2,359 total**), and 2,376 passed, 32
+ignored with `test-hooks`. One browser test brings the totals to **137
+main-thread / 170 dedicated-worker tests**. Both suites passed in headless
+Firefox.
+
+- `writes_after_the_last_tx_count_are_refused` checks `INT-048` from
+  autocommit and both transaction types, small and large, when `u64::MAX` was
+  only reserved and when a transaction recorded it. The counter and history
+  are unchanged, also after a reopen.
+- `exhausted_tx_counter_refuses_every_write` checks each `FactStorage` path.
+- `writes_after_the_last_version_are_refused` checks the browser's `execute`
+  and `commitWithVersion()`.
+
 **#1037 browser transactions in user functions.** Four new browser tests
 bring the totals to **136 main-thread / 169 dedicated-worker tests**.
 Both suites passed in headless Chrome and Firefox.
