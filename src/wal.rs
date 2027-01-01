@@ -119,12 +119,8 @@ enum WalHeaderState {
     /// At least `WAL_HEADER_SIZE` bytes present; validated by
     /// `validate_wal_header` (magic/version checked separately).
     Present,
-    /// Fewer than `WAL_HEADER_SIZE` bytes on disk. This can only happen
-    /// from a crash between `create_new` and `write_wal_header` completing
-    /// in `WalWriter::open_or_create` -- before any `WalWriter` existed to
-    /// append an entry with. Safe to treat as an empty WAL (#308-class
-    /// fix: the same "kill mid multi-step file write" window that
-    /// corrupted the main `.graph` header applies here to the WAL sidecar).
+    /// A new WAL, or one whose header write a crash interrupted: it cannot hold
+    /// an entry yet (#308).
     Absent,
 }
 
@@ -243,35 +239,22 @@ impl WalWriter {
     /// base generation) and seeks to the end for appending.
     pub fn open_or_create_at(path: &Path, base_generation: u64) -> Result<Self> {
         // Try atomic create-new first (no TOCTOU window)
-        match OpenOptions::new()
+        let (mut file, header) = match OpenOptions::new()
             .read(true)
             .write(true)
             .create_new(true)
             .open(path)
         {
-            Ok(mut file) => {
-                write_wal_header(&mut file, base_generation)?;
-                // The header is durable; make the WAL's directory entry
-                // durable too, or a power loss can lose the whole file (#389).
-                sync_parent_dir(path)?;
-                #[cfg_attr(not(test), allow(unused_variables))]
-                let end = file.seek(SeekFrom::End(0))?;
-                return Ok(WalWriter {
-                    file,
-                    failed: false,
-                    #[cfg(test)]
-                    end,
-                    #[cfg(test)]
-                    synced: end,
-                });
+            Ok(file) => (file, WalHeaderState::Absent),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+                let header = check_wal_header_length(&mut file)?;
+                (file, header)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e.into()),
-        }
+        };
 
-        // File exists — validate its header and seek to end for appending
-        let mut file = OpenOptions::new().read(true).write(true).open(path)?;
-        match check_wal_header_length(&mut file)? {
+        match header {
             WalHeaderState::Present => {
                 validate_wal_header(&mut file)?;
                 // A crash during an append can leave a partial entry at the
@@ -289,18 +272,14 @@ impl WalWriter {
                     wal_sync(&mut file, true, valid_end)?;
                 }
             }
-            // A previous crash landed between this file's creation and its
-            // header write completing; no entry could have been appended
-            // yet, so re-initialize it as a fresh, empty WAL.
-            // The crash may also have preceded the directory sync that
-            // follows creation, so repeat it (#389).
-            WalHeaderState::Absent => {
-                write_wal_header(&mut file, base_generation)?;
-                sync_parent_dir(path)?;
-            }
+            WalHeaderState::Absent => write_wal_header(&mut file, base_generation)?,
         }
-        #[cfg_attr(not(test), allow(unused_variables))]
         let end = file.seek(SeekFrom::End(0))?;
+        // Without this sync a power loss can lose the whole file (#389). Only a
+        // complete entry proves that it succeeded before.
+        if end == WAL_HEADER_SIZE as u64 {
+            sync_parent_dir(path)?;
+        }
         Ok(WalWriter {
             file,
             failed: false,
@@ -1282,19 +1261,44 @@ mod tests {
     }
 
     #[test]
-    fn test_wal_reopen_existing_does_not_sync_parent_dir() {
+    fn test_wal_retries_failed_parent_dir_sync_until_success() {
         use crate::storage::dir_sync::take_sync_log;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.wal");
-        drop(WalWriter::open_or_create(&path).unwrap());
+
+        for at in [1, 0] {
+            fault::arm(fault::Fault::SyncEio, at);
+            let result = WalWriter::open_or_create(&path);
+            assert_eq!(fault::disarm(), Some(Site::DirSync));
+            assert!(result.is_err());
+            assert_eq!(WalReader::open(&path).unwrap().base_generation(), Some(1));
+        }
+
         take_sync_log();
-
         let _writer = WalWriter::open_or_create(&path).unwrap();
+        let log = take_sync_log();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].child, path);
+    }
 
-        assert!(
-            take_sync_log().is_empty(),
-            "reopening an intact WAL creates nothing, so needs no directory sync"
-        );
+    #[test]
+    fn test_wal_reopen_syncs_parent_dir_only_without_complete_entries() {
+        use crate::storage::dir_sync::take_sync_log;
+        for (entries, syncs) in [(0, 1), (1, 0)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("test.wal");
+            let mut bytes = wal_with_entries(&path, entries);
+            let valid_len = bytes.len() as u64;
+            bytes.push(0);
+            std::fs::write(&path, bytes).unwrap();
+            take_sync_log();
+
+            for _ in 0..2 {
+                drop(WalWriter::open_or_create(&path).unwrap());
+                assert_eq!(std::fs::metadata(&path).unwrap().len(), valid_len);
+                assert_eq!(take_sync_log().len(), syncs);
+            }
+        }
     }
 
     #[test]
