@@ -1227,10 +1227,7 @@ fn a_failed_wal_read_loses_no_transaction() {
     }
 }
 
-/// #1047: a checkpoint that cannot tell whether the WAL exists has not removed
-/// it, so a handle whose append failed keeps refusing writes.
-#[test]
-fn a_failed_wal_check_keeps_refusing_writes() {
+fn check_failed_wal_cleanup(failure: Fault, site: Site, expected: &str) {
     let dir = tempfile::tempdir().unwrap();
     let transact = |db: &Minigraf| db.execute("(transact [[:a :n 1]])").map(|_| ());
     let probe = Minigraf::open(dir.path().join("probe.graph")).unwrap();
@@ -1242,18 +1239,59 @@ fn a_failed_wal_check_keeps_refusing_writes() {
     let path = dir.path().join("check.graph");
     let db = Minigraf::open(&path).unwrap();
     fault::arm(Fault::SyncEio, syncs - 1);
-    assert!(transact(&db).is_err());
+    assert_eq!(transact(&db).map_err(code), Err("INT-000"));
     assert_eq!(fault::disarm(), Some(Site::WalSync));
 
-    fault::arm(Fault::WalReadEio, 0);
-    assert_eq!(db.checkpoint().map_err(code), Err("INT-000"));
-    assert_eq!(fault::disarm(), Some(Site::WalRead));
-    assert_eq!(transact(&db).map_err(code), Err("WAL-007"));
+    fault::arm(failure, 0);
+    assert_eq!(db.checkpoint().map_err(code), Err(expected));
+    assert_eq!(fault::disarm(), Some(site));
+    let write = db.execute("(transact [[:b :n 2]])");
+    assert_eq!(write.map(|_| ()).map_err(code), Err("WAL-007"));
+    {
+        let _chunk =
+            crate::query::datalog::parser::statement::set_tx_chunk_facts(Some(LARGE_CHUNK));
+        let large = db.execute(X_LARGE).map(|_| ());
+        assert_eq!(large.map_err(code), Err("WAL-007"));
+        assert_eq!(large_write_tx(&db).map_err(code), Err("WAL-007"));
+    }
+    assert!(snapshot(&db).is_empty());
 
     db.checkpoint().unwrap();
-    transact(&db).unwrap();
+    db.execute("(transact [[:c :n 3]])").unwrap();
     let live = snapshot(&db);
     assert_eq!(live.len(), 1);
-    drop(db);
+    db.kill();
+    assert_eq!(snapshot(&Minigraf::open(&path).unwrap()), live);
+}
+
+/// #1047: a checkpoint that cannot tell whether the WAL exists has not removed
+/// it, so a handle whose append failed keeps refusing writes.
+#[test]
+fn a_failed_wal_check_keeps_refusing_writes() {
+    check_failed_wal_cleanup(Fault::WalReadEio, Site::WalRead, "INT-000");
+}
+
+#[test]
+fn a_failed_wal_deletion_keeps_refusing_writes() {
+    check_failed_wal_cleanup(Fault::Eio, Site::WalRemove, "WAL-006");
+}
+
+#[test]
+fn a_failed_wal_deletion_allows_writes_after_a_healthy_append() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("healthy.graph");
+    let db = Minigraf::open(&path).unwrap();
+    db.execute("(transact [[:a :n 1]])").unwrap();
+    db.kill();
+    let remove = checkpoint_calls(&path, Fault::Eio) - 1;
+    let db = Minigraf::open(&path).unwrap();
+
+    fault::arm(Fault::Eio, remove);
+    assert_eq!(db.checkpoint().map_err(code), Err("WAL-006"));
+    assert_eq!(fault::disarm(), Some(Site::WalRemove));
+    db.execute("(transact [[:b :n 2]])").unwrap();
+    let live = snapshot(&db);
+    assert_eq!(live.len(), 2);
+    db.kill();
     assert_eq!(snapshot(&Minigraf::open(&path).unwrap()), live);
 }

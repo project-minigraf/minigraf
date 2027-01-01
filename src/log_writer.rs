@@ -85,7 +85,9 @@ impl LogWriter {
     /// - `API-014` if `opts.read_only` is set.
     /// - An I/O error creating `<path>.partial`.
     pub fn create(path: impl AsRef<Path>, opts: OpenOptions) -> Result<Self, MinigrafError> {
-        Self::create_inner(path.as_ref(), opts).map_err(MinigrafError::from)
+        // The process may change its working directory before `finish`.
+        let path = std::env::current_dir().unwrap_or_default().join(path);
+        Self::create_inner(&path, opts).map_err(MinigrafError::from)
     }
 
     fn create_inner(path: &Path, opts: OpenOptions) -> Result<Self> {

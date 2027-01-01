@@ -571,9 +571,9 @@ enum WriteContext {
     #[cfg(not(target_arch = "wasm32"))]
     File {
         pfs: PersistentFactStorage<FileBackend>,
-        /// WAL writer. `None` after a checkpoint until the next write.
-        wal: Option<WalWriter>,
-        db_path: PathBuf,
+        /// WAL writer. Its file is closed after a checkpoint until the next write.
+        wal: WalWriter,
+        wal_path: PathBuf,
         /// Count of WAL entries written since the last checkpoint (or since open).
         wal_entry_count: usize,
     },
@@ -716,7 +716,7 @@ fn refuse_if_failed(ctx: &WriteContext) -> Result<()> {
         if pfs.failed() {
             bail_coded!(ErrorCode::Stg046);
         }
-        if wal.as_ref().is_some_and(WalWriter::failed) {
+        if wal.failed() {
             bail_coded!(ErrorCode::Wal007);
         }
     }
@@ -811,7 +811,9 @@ impl Minigraf {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn open_with_options_inner(path: impl AsRef<Path>, opts: OpenOptions) -> Result<Self> {
-        let db_path = path.as_ref().to_path_buf();
+        // Absolute, because the process may change its working directory while
+        // the database is open.
+        let db_path = std::env::current_dir().unwrap_or_default().join(path);
 
         // Derive WAL path: "<db_path>.wal"
         let wal_path = Self::wal_path_for(&db_path);
@@ -865,15 +867,15 @@ impl Minigraf {
             // `g + 1` behind this WAL, and without it a file with one valid
             // meta slot would be refused (#550 spec §4.5).
             pfs.force_dirty();
-            Some(writer)
+            writer
         } else {
-            None
+            WalWriter::default()
         };
 
         let ctx = WriteContext::File {
             pfs,
             wal,
-            db_path,
+            wal_path,
             wal_entry_count,
         };
 
@@ -1139,7 +1141,7 @@ impl Minigraf {
         let WriteContext::File {
             pfs,
             wal,
-            db_path,
+            wal_path,
             wal_entry_count,
         } = ctx
         else {
@@ -1149,7 +1151,7 @@ impl Minigraf {
         pfs.storage().next_tx_count()?;
         // The WAL guard: a crash before the commit point finds a WAL whose
         // base is this generation, never an orphan `g + 1` page (§4.5).
-        Self::open_wal(wal, db_path, pfs.generation())?;
+        Self::open_wal(wal, wal_path, pfs.generation())?;
         let mut tx = pfs.begin_large(crate::graph::types::tx_id_now())?;
         for chunk in chunks {
             let written = match chunk {
@@ -1163,26 +1165,22 @@ impl Minigraf {
         }
         let tx_id = tx.tx_id();
         pfs.commit_large(tx)?;
-        Self::delete_wal(wal, db_path, wal_entry_count)?;
+        Self::delete_wal(wal, wal_path, wal_entry_count)?;
         Ok(match kind {
             Kind::Retract => QueryResult::Retracted(tx_id),
             Kind::Transact => QueryResult::Transacted(tx_id),
         })
     }
 
-    /// The WAL writer, opening the file (or creating it with the header only,
-    /// base generation `generation`) if it is not open.
+    /// Open the WAL file (or create it with the header only, base generation
+    /// `generation`) if it is not open. Callers must have called
+    /// [`refuse_if_failed`], as this replaces a failed writer.
     #[cfg(not(target_arch = "wasm32"))]
-    fn open_wal<'w>(
-        wal: &'w mut Option<WalWriter>,
-        db_path: &Path,
-        generation: u64,
-    ) -> Result<&'w mut WalWriter> {
-        if wal.is_none() {
-            let wal_path = Self::wal_path_for(db_path);
-            *wal = Some(WalWriter::open_or_create_at(&wal_path, generation)?);
+    fn open_wal(wal: &mut WalWriter, wal_path: &Path, generation: u64) -> Result<()> {
+        if !wal.is_open() {
+            *wal = WalWriter::open_or_create_at(wal_path, generation)?;
         }
-        wal.as_mut().ok_or_else(|| err_coded!(ErrorCode::Api009))
+        Ok(())
     }
 
     /// The statement chunk size (`OpenOptions::transaction_chunk_facts`).
@@ -1521,11 +1519,11 @@ impl Minigraf {
             WriteContext::File {
                 pfs,
                 wal,
-                db_path,
+                wal_path,
                 wal_entry_count,
             } => {
                 pfs.rebuild_indexes()?;
-                Self::delete_wal(wal, db_path, wal_entry_count)
+                Self::delete_wal(wal, wal_path, wal_entry_count)
             }
             #[cfg(not(target_arch = "wasm32"))]
             WriteContext::ReadOnly { .. } => bail_coded!(ErrorCode::Api014, "rebuild_indexes"),
@@ -1585,12 +1583,11 @@ impl Minigraf {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn power_loss(self) {
         let mut ctx = self.inner.write_lock.lock().unwrap();
-        if let WriteContext::File { mut pfs, wal, .. } =
-            std::mem::replace(&mut ctx.ctx, WriteContext::Memory)
+        if let WriteContext::File {
+            mut pfs, mut wal, ..
+        } = std::mem::replace(&mut ctx.ctx, WriteContext::Memory)
         {
-            if let Some(mut wal) = wal {
-                wal.lose_unsynced().unwrap();
-            }
+            wal.lose_unsynced().unwrap();
             pfs.discard();
         }
     }
@@ -1600,7 +1597,7 @@ impl Minigraf {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn wal_synced(&self) -> Option<bool> {
         match &self.inner.write_lock.lock().unwrap().ctx {
-            WriteContext::File { wal, .. } => wal.as_ref().map(WalWriter::is_synced),
+            WriteContext::File { wal, .. } => wal.is_open().then(|| wal.is_synced()),
             _ => None,
         }
     }
@@ -1615,7 +1612,7 @@ impl Minigraf {
             WriteContext::File {
                 pfs,
                 wal,
-                db_path,
+                wal_path,
                 wal_entry_count,
             } => {
                 // Skip checkpoint if nothing to flush.
@@ -1635,7 +1632,7 @@ impl Minigraf {
                 // of those entries is at or below the committed tx count, so
                 // removing the file loses nothing (#457).
                 if *wal_entry_count == 0 && !pfs.is_dirty() {
-                    return Self::delete_wal(wal, db_path, wal_entry_count);
+                    return Self::delete_wal(wal, wal_path, wal_entry_count);
                 }
                 // `force_dirty` is needed for the WAL-replay case: facts were loaded
                 // into memory during `replay_wal` but `pfs.dirty` was not set because
@@ -1643,7 +1640,7 @@ impl Minigraf {
                 // the replayed facts would never reach the main file.
                 pfs.force_dirty();
                 pfs.save()?;
-                Self::delete_wal(wal, db_path, wal_entry_count)?;
+                Self::delete_wal(wal, wal_path, wal_entry_count)?;
             }
             #[cfg(not(target_arch = "wasm32"))]
             WriteContext::ReadOnly { .. } => bail_coded!(ErrorCode::Api014, "checkpoint"),
@@ -1654,18 +1651,8 @@ impl Minigraf {
     /// Delete the WAL sidecar after a commit made its entries durable in the
     /// main file. The writer is recreated lazily on the next write.
     #[cfg(not(target_arch = "wasm32"))]
-    fn delete_wal(
-        wal: &mut Option<WalWriter>,
-        db_path: &Path,
-        wal_entry_count: &mut usize,
-    ) -> Result<()> {
-        let wal_path = Self::wal_path_for(db_path);
-        let exists = crate::wal::wal_exists(&wal_path)?;
-        // Close the WAL writer (drop it) before deleting the file.
-        *wal = None;
-        if exists {
-            WalWriter::delete_file(&wal_path)?;
-        }
+    fn delete_wal(wal: &mut WalWriter, wal_path: &Path, wal_entry_count: &mut usize) -> Result<()> {
+        wal.delete(wal_path)?;
         *wal_entry_count = 0;
         Ok(())
     }
@@ -1742,17 +1729,9 @@ impl Minigraf {
     /// Compute the WAL sidecar path for a given database path.
     #[cfg(not(target_arch = "wasm32"))]
     fn wal_path_for(db_path: &Path) -> PathBuf {
-        let mut p = db_path.to_path_buf();
-        let name = p
-            .file_name()
-            .map(|n| {
-                let mut s = n.to_os_string();
-                s.push(".wal");
-                s
-            })
-            .unwrap_or_else(|| std::ffi::OsString::from("db.graph.wal"));
-        p.set_file_name(name);
-        p
+        let mut p = db_path.as_os_str().to_owned();
+        p.push(".wal");
+        p.into()
     }
 
     // ── Materialize helpers ───────────────────────────────────────────────────
@@ -2305,7 +2284,7 @@ impl TxState {
         }
         refuse_if_failed(ctx)?;
         let WriteContext::File {
-            pfs, wal, db_path, ..
+            pfs, wal, wal_path, ..
         } = &mut *ctx
         else {
             bail_coded!(ErrorCode::Int019, "a large transaction without a file");
@@ -2314,7 +2293,7 @@ impl TxState {
         pfs.storage().next_tx_count()?;
         // The WAL guard (§4.5), before any page is written. Its header is
         // synced whatever the transaction's mode (#871).
-        Minigraf::open_wal(wal, db_path, pfs.generation())?;
+        Minigraf::open_wal(wal, wal_path, pfs.generation())?;
         let mut tx = pfs.begin_large(tx_id)?;
         // Reduce before stamping: the newest statements must still win when
         // all retained records receive the same tx_count.
@@ -2402,13 +2381,13 @@ impl TxState {
                 WriteContext::File {
                     pfs,
                     wal,
-                    db_path,
+                    wal_path,
                     wal_entry_count,
                 },
             ) = (self.large.take(), ctx)
             {
                 pfs.commit_large(tx)?;
-                Minigraf::delete_wal(wal, db_path, wal_entry_count)?;
+                Minigraf::delete_wal(wal, wal_path, wal_entry_count)?;
             }
             return Ok(version);
         }
@@ -2773,12 +2752,12 @@ impl<'a> WriteTransaction<'a> {
             WriteContext::File {
                 pfs,
                 wal,
-                db_path,
+                wal_path,
                 wal_entry_count,
             } => {
                 // Lazily open the WAL writer if not already open.
-                let wal_writer = Minigraf::open_wal(wal, db_path, pfs.generation())?;
-                wal_writer.append_entry(tx_count, facts, sync)?;
+                Minigraf::open_wal(wal, wal_path, pfs.generation())?;
+                wal.append_entry(tx_count, facts, sync)?;
                 pfs.mark_dirty();
                 *wal_entry_count = wal_entry_count.saturating_add(1);
 
@@ -2914,7 +2893,7 @@ impl Staged {
                 f.tx_id = tx_id;
                 f.tx_count = tx_count;
                 // Fix valid_from if it was left as the sentinel (placeholder for "use tx time")
-                if f.valid_from == VALID_FROM_USE_TX_TIME && f.asserted {
+                if f.asserted && f.valid_from == VALID_FROM_USE_TX_TIME {
                     f.valid_from = tx_id.cast_signed();
                 }
                 f
@@ -4100,9 +4079,6 @@ mod tests {
         let path = dir.path().join("test.graph");
 
         {
-            // Lazy-reopen call site (wal_write_stamped_batch): opened here because
-            // no .wal file exists yet, so open_with_options leaves `wal: None` and
-            // the first write creates it lazily.
             let opts = OpenOptions {
                 synchronous: SyncMode::Normal,
                 wal_checkpoint_threshold: usize::MAX,
@@ -4180,8 +4156,6 @@ mod tests {
         db.execute("(transact [[:alice :name \"Alice\"]])").unwrap();
 
         // Checkpoint: flushes Alice to the main file, closes and deletes the WAL.
-        // After this, WriteContext::File { wal: None } so the next commit will
-        // try to create a new WAL file at wal_path.
         db.checkpoint().unwrap();
         assert!(!wal_path.exists(), "WAL must be gone after checkpoint");
 

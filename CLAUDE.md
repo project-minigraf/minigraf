@@ -261,7 +261,7 @@ Auto-migrates v7 → v8 on open (spec §9, with a backup meta page). v1–v6 are
 
 ## Test Coverage
 
-The default native suite has **2,369 tests** (2,346 passed, 23 ignored), including unit, integration, example and doc tests. With `test-hooks`, 2,386 passed and 32 were ignored.
+The default native suite has **2,373 tests** (2,350 passed, 23 ignored), including unit, integration, example and doc tests. With `test-hooks`, 2,390 passed and 32 were ignored.
 
 Browser tests are counted separately. #925 added eight wasm tests (103 main-thread / 136 dedicated-worker tests at that point). See `docs/testing/925-browser-incoming-refs.md` for execution results. #936 adds one browser golden-migration test to each. #944 adds `update_entry_points_reject` to each configuration, bringing the totals to 105 main-thread / 138 dedicated-worker tests. #1015 renames that test to `update_entry_points` and adds 12 cases in `tx_tests/update.rs`, for **117 main-thread / 150 dedicated-worker** tests. Both suites passed in headless Chrome and Firefox for #1015 and in headless Firefox for #1017. Engine answers once checked by the executor are frozen in `tests/answers/` (#551). The #944 Rust 1.100.1 dist binary was 1,272,080 bytes (+16,960 from `de068550d`), 7,920 bytes below the unchanged 1,280,000-byte gate; [verification, staging measurements and acceptance mapping](docs/testing/944-derived-writes.md).
 
@@ -276,6 +276,8 @@ Browser tests are counted separately. #925 added eight wasm tests (103 main-thre
 #1047 adds two native tests and no browser tests. The dist binary is **1,279,936 bytes**, 64 below the gate.
 
 #1055 adds six native tests, two v2.0.12 golden files and one browser test, bringing the browser totals to **138 main-thread / 171 dedicated-worker** tests. The dist binary is **1,279,968 bytes**, 32 below the gate.
+
+#1051, #1052 and #1062 add four native tests and no browser tests. The dist binary is **1,279,344 bytes**, 656 below the gate.
 
 For #1017, Rust 1.100.1 x86_64 Linux `cargo build --profile dist` produced 1,271,776 bytes at `c4a46fd51` and **1,279,888 bytes** with the per-key scan rule, 112 bytes below the unchanged 1,280,000-byte gate.
 
