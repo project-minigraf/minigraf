@@ -126,7 +126,7 @@ pub struct WalEntry {
 /// Created by `Minigraf::open()` for file-backed databases.
 /// Not used for in-memory databases.
 pub struct WalWriter {
-    file: File,
+    file: Option<File>,
     sync_mode: SyncMode,
     /// An append failed, so the file may end in a partial entry. Later
     /// appends would land after it, where replay never reaches (#513).
@@ -134,6 +134,18 @@ pub struct WalWriter {
 }
 
 impl WalWriter {
+    pub(crate) fn closed(sync_mode: SyncMode) -> Self {
+        Self {
+            file: None,
+            sync_mode,
+            failed: false,
+        }
+    }
+
+    pub(crate) fn needs_open(&self) -> bool {
+        self.file.is_none() && !self.failed
+    }
+
     /// Open an existing WAL or create a new one.
     ///
     /// If creating, writes the WAL header.
@@ -176,7 +188,7 @@ impl WalWriter {
             sync_parent_dir(path)?;
         }
         Ok(WalWriter {
-            file,
+            file: Some(file),
             sync_mode,
             failed: false,
         })
@@ -185,8 +197,8 @@ impl WalWriter {
     /// The `SyncMode` this writer was opened with. Used only in tests, to
     /// verify that `SyncMode` reaches `WalWriter` from every call site.
     #[cfg(test)]
-    pub(crate) fn sync_mode(&self) -> SyncMode {
-        self.sync_mode
+    pub(crate) fn sync_mode(&self) -> Option<SyncMode> {
+        self.file.is_some().then_some(self.sync_mode)
     }
 
     /// Serialize `facts` as a WAL entry and append it to the file.
@@ -213,17 +225,32 @@ impl WalWriter {
     }
 
     fn write_entry(&mut self, entry_bytes: &[u8]) -> Result<()> {
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| err_coded!(ErrorCode::Api009))?;
         #[cfg(test)]
         if let Some(n) = TEAR_NEXT_APPEND.take() {
-            self.file
-                .write_all(&entry_bytes[..n.min(entry_bytes.len())])?;
+            file.write_all(&entry_bytes[..n.min(entry_bytes.len())])?;
             return Err(io::Error::other("test: torn WAL append").into());
         }
-        self.file.write_all(entry_bytes)?;
+        file.write_all(entry_bytes)?;
         match self.sync_mode {
-            SyncMode::Full => self.file.sync_data()?,
+            SyncMode::Full => file.sync_data()?,
             SyncMode::Normal => {}
         }
+        Ok(())
+    }
+
+    /// Delete the WAL file. A failed writer stays failed if this fails (#1052).
+    pub(crate) fn delete(&mut self, path: &Path) -> Result<()> {
+        let exists = wal_exists(path)?;
+        // Windows cannot delete an open file.
+        self.file = None;
+        if exists {
+            Self::delete_file(path)?;
+        }
+        self.failed = false;
         Ok(())
     }
 
@@ -233,8 +260,12 @@ impl WalWriter {
     /// bring the deleted WAL back (#389).
     ///
     /// Uses a short retry loop to tolerate Windows races where the OS file handle
-    /// is not immediately released after the `WalWriter` is dropped.
+    /// is not immediately released after the file is closed.
     pub fn delete_file(path: &Path) -> Result<()> {
+        #[cfg(test)]
+        if FAIL_NEXT_DELETE.take() {
+            bail_coded!(ErrorCode::Wal006, path.display(), "test: delete failed");
+        }
         // Retry up to ~500 ms on Windows where handle release can lag drop().
         let retries: u32 = if cfg!(windows) { 10 } else { 1 };
         let mut last_err = None;
@@ -268,6 +299,12 @@ impl WalWriter {
 thread_local! {
     static TEAR_NEXT_APPEND: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
+    static FAIL_NEXT_DELETE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn fail_next_delete() {
+    FAIL_NEXT_DELETE.set(true);
 }
 
 /// Make the next WAL append on this thread write `n` bytes and fail.
@@ -870,7 +907,7 @@ mod tests {
 
         // Write an entry with one fact
         writer.append_entry(1, &[fact]).unwrap();
-        writer.file.sync_all().unwrap();
+        writer.file.as_ref().unwrap().sync_all().unwrap();
 
         // Overwrite the first fact's length, after the entry's checksum,
         // tx_count and num_facts, with one just over MAX_FACT_SIZE.

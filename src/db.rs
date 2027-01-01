@@ -280,8 +280,8 @@ enum WriteContext {
     #[cfg(not(target_arch = "wasm32"))]
     File {
         pfs: PersistentFactStorage<FileBackend>,
-        /// WAL writer. `None` after a checkpoint until the next write.
-        wal: Option<WalWriter>,
+        /// WAL writer. Its file is closed after a checkpoint until the next write.
+        wal: WalWriter,
         db_path: PathBuf,
         /// Count of WAL entries written since the last checkpoint (or since open).
         wal_entry_count: usize,
@@ -432,12 +432,12 @@ impl Minigraf {
             0
         };
 
-        // Open the WAL writer only if the WAL file already exists from a previous session.
+        // Open the WAL file only if it already exists from a previous session.
         // Otherwise, create it lazily on the first write.
         let wal = if has_wal {
-            Some(WalWriter::open_or_create(&wal_path, opts.synchronous)?)
+            WalWriter::open_or_create(&wal_path, opts.synchronous)?
         } else {
-            None
+            WalWriter::closed(opts.synchronous)
         };
 
         let ctx = WriteContext::File {
@@ -778,7 +778,7 @@ impl Minigraf {
                 db_path,
                 wal_entry_count,
             } => {
-                // Skip checkpoint if nothing to flush.
+                // Skip the save if nothing to flush.
                 //
                 // `wal_entry_count` is non-zero when this handle has made writes *or*
                 // replayed WAL entries on open (crash-recovery path). `pfs.is_dirty()`
@@ -794,33 +794,19 @@ impl Minigraf {
                 // failed delete): replay counts only the entries it applies. Each
                 // of those entries is at or below the committed tx count, so
                 // removing the file loses nothing (#457).
-                if *wal_entry_count == 0 && !pfs.is_dirty() {
-                    let wal_path = Self::wal_path_for(db_path);
-                    if crate::wal::wal_exists(&wal_path)? {
-                        *wal = None;
-                        WalWriter::delete_file(&wal_path)?;
-                    }
-                    return Ok(());
+                if *wal_entry_count != 0 || pfs.is_dirty() {
+                    // `force_dirty` is needed for the WAL-replay case: facts were loaded
+                    // into memory during `replay_wal` but `pfs.dirty` was not set because
+                    // no write path was exercised. Without it `save()` would no-op and
+                    // the replayed facts would never reach the main file.
+                    pfs.force_dirty();
+                    pfs.save()?;
+                    // Nothing is left to save, so a retry only removes the WAL.
+                    *wal_entry_count = 0;
                 }
-                // `force_dirty` is needed for the WAL-replay case: facts were loaded
-                // into memory during `replay_wal` but `pfs.dirty` was not set because
-                // no write path was exercised. Without it `save()` would no-op and
-                // the replayed facts would never reach the main file.
-                pfs.force_dirty();
-                pfs.save()?;
-                // Nothing is left to save, so a retry only removes the WAL.
-                *wal_entry_count = 0;
 
                 // Derive WAL path and delete the sidecar.
-                let wal_path = Self::wal_path_for(db_path);
-                let exists = crate::wal::wal_exists(&wal_path)?;
-
-                // Close the WAL writer (drop it) before deleting the file.
-                *wal = None;
-
-                if exists {
-                    WalWriter::delete_file(&wal_path)?;
-                }
+                wal.delete(&Self::wal_path_for(db_path))?;
             }
         }
         Ok(())
@@ -1316,14 +1302,13 @@ impl<'a> WriteTransaction<'a> {
                 db_path,
                 wal_entry_count,
             } => {
-                // Lazily open the WAL writer if not already open.
-                if wal.is_none() {
+                // Lazily open the file unless a failed append still blocks writes.
+                if wal.needs_open() {
                     let wal_path = Minigraf::wal_path_for(db_path);
-                    *wal = Some(WalWriter::open_or_create(&wal_path, opts.synchronous)?);
+                    *wal = WalWriter::open_or_create(&wal_path, opts.synchronous)?;
                 }
 
-                let wal_writer = wal.as_mut().ok_or_else(|| err_coded!(ErrorCode::Api009))?;
-                wal_writer.append_entry(tx_count, facts)?;
+                wal.append_entry(tx_count, facts)?;
                 pfs.mark_dirty();
                 *wal_entry_count = wal_entry_count.saturating_add(1);
 
@@ -1947,7 +1932,7 @@ mod tests {
 
         {
             // Lazy-reopen call site (wal_write_stamped_batch): opened here because
-            // no .wal file exists yet, so open_with_options leaves `wal: None` and
+            // no .wal file exists yet, so open_with_options leaves the file closed and
             // the first write creates it lazily.
             let opts = OpenOptions {
                 synchronous: SyncMode::Normal,
@@ -1961,10 +1946,9 @@ mod tests {
             let ctx = db.inner.write_lock.lock().unwrap();
             match &*ctx {
                 WriteContext::File { wal, .. } => {
-                    let wal_writer = wal.as_ref().expect("WAL should be open after a write");
                     assert_eq!(
-                        wal_writer.sync_mode(),
-                        SyncMode::Normal,
+                        wal.sync_mode(),
+                        Some(SyncMode::Normal),
                         "lazy-reopen call site should honor opts.synchronous"
                     );
                 }
@@ -1987,8 +1971,8 @@ mod tests {
         );
 
         // Initial-open call site (open_with_options): the .wal file already
-        // exists on disk from the previous block, so this reopen constructs the
-        // WalWriter eagerly instead of lazily on first write.
+        // exists on disk from the previous block, so the writer opens the
+        // WAL eagerly instead of lazily on first write.
         let db = OpenOptions::new()
             .synchronous(SyncMode::Normal)
             .path(&path)
@@ -1998,12 +1982,9 @@ mod tests {
         let ctx = db.inner.write_lock.lock().unwrap();
         match &*ctx {
             WriteContext::File { wal, .. } => {
-                let wal_writer = wal
-                    .as_ref()
-                    .expect("WAL should be opened eagerly since the .wal file pre-existed");
                 assert_eq!(
-                    wal_writer.sync_mode(),
-                    SyncMode::Normal,
+                    wal.sync_mode(),
+                    Some(SyncMode::Normal),
                     "initial-open call site should honor opts.synchronous"
                 );
             }
@@ -2036,8 +2017,7 @@ mod tests {
         db.execute("(transact [[:alice :name \"Alice\"]])").unwrap();
 
         // Checkpoint: flushes Alice to the main file, closes and deletes the WAL.
-        // After this, WriteContext::File { wal: None } so the next commit will
-        // try to create a new WAL file at wal_path.
+        // After this, the next commit will try to create a new WAL file at wal_path.
         db.checkpoint().unwrap();
         assert!(!wal_path.exists(), "WAL must be gone after checkpoint");
 
@@ -2127,6 +2107,24 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_failed_wal_check_keeps_refusing_writes() {
+        check_failed_wal_cleanup(|db| {
+            crate::wal::fail_wal_read(Some(0));
+            assert_eq!(db.checkpoint().map_err(|e| e.code()), Err("INT-000"));
+            assert_eq!(crate::wal::fail_wal_read(None), None);
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failed_wal_deletion_keeps_refusing_writes() {
+        check_failed_wal_cleanup(|db| {
+            crate::wal::fail_next_delete();
+            assert_eq!(db.checkpoint().map_err(|e| e.code()), Err("WAL-006"));
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn check_failed_wal_cleanup(fail_checkpoint: impl Fn(&Minigraf)) {
         let dir = tempfile::tempdir().unwrap();
         // Without and with an earlier entry for the checkpoint to save.
         for earlier in [0, 1] {
@@ -2144,9 +2142,9 @@ mod tests {
             }
             crate::wal::tear_next_append(9);
             assert_eq!(transact(":torn"), Err("INT-000"));
-            crate::wal::fail_wal_read(Some(0));
-            assert_eq!(db.checkpoint().map_err(|e| e.code()), Err("INT-000"));
-            assert_eq!(crate::wal::fail_wal_read(None), None);
+            fail_checkpoint(&db);
+            let wal_path = Minigraf::wal_path_for(&path);
+            assert!(wal_path.try_exists().unwrap());
             assert_eq!(transact(":refused"), Err("WAL-007"), "{earlier} earlier");
 
             // The size, because Windows refuses to read a locked file. Another
@@ -2154,16 +2152,38 @@ mod tests {
             let size = || std::fs::metadata(&path).unwrap().len();
             let saved = size();
             db.checkpoint().unwrap();
+            assert!(!wal_path.try_exists().unwrap());
             assert_eq!(size(), saved, "only the WAL goes, {earlier} earlier");
             transact(":later").unwrap();
             expected.push(":later");
-            drop(db);
-
-            let db = Minigraf::open(&path).unwrap();
-            let facts = db.inner.fact_storage.get_all_facts().unwrap();
-            let attributes: Vec<_> = facts.iter().map(|f| f.attribute.as_str()).collect();
-            assert_eq!(attributes, expected);
+            check_reopened_facts(db, &path, &expected);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_failed_wal_deletion_allows_writes_after_a_healthy_append() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("healthy.graph");
+        let db = OpenOptions::new()
+            .wal_checkpoint_threshold(usize::MAX)
+            .path(&path)
+            .open()
+            .unwrap();
+        db.execute("(transact [[:x :earlier 1]])").unwrap();
+        crate::wal::fail_next_delete();
+        assert_eq!(db.checkpoint().map_err(|e| e.code()), Err("WAL-006"));
+        db.execute("(transact [[:x :later 2]])").unwrap();
+        check_reopened_facts(db, &path, &[":earlier", ":later"]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn check_reopened_facts(db: Minigraf, path: &Path, expected: &[&str]) {
+        let facts = db.all_facts();
+        let attributes: Vec<_> = facts.iter().map(|f| f.attribute.as_str()).collect();
+        assert_eq!(attributes, expected);
+        drop(db);
+        assert!(Minigraf::open(path).unwrap().all_facts() == facts);
     }
 
     /// A WAL append that fails part-way leaves its transaction unapplied and
