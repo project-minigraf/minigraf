@@ -465,6 +465,36 @@ impl WalReader {
     }
 }
 
+#[cfg(test)]
+fn with_fault<T>(result: io::Result<T>) -> io::Result<T> {
+    match fault::on(Site::WalRead) {
+        Action::Fail(e) => Err(e),
+        _ => result,
+    }
+}
+
+/// Whether a WAL exists at `path`. `Path::exists` would also say no when it
+/// cannot tell, and an open would then skip committed entries (#1047).
+pub(crate) fn wal_exists(path: &Path) -> Result<bool> {
+    let found = path.try_exists();
+    #[cfg(test)]
+    let found = with_fault(found);
+    Ok(found?)
+}
+
+/// Fill `buf`, or return `false` if the file ends first. Other errors are not
+/// a torn tail: stopping the scan there would drop committed entries (#1047).
+fn read_full(file: &mut File, buf: &mut [u8]) -> Result<bool> {
+    let read = file.read_exact(buf);
+    #[cfg(test)]
+    let read = with_fault(read);
+    match read {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Read every valid entry after the header, stopping at the first truncated
 /// or corrupt one or at EOF. Also returns the offset where the valid entries
 /// end: the end of the header if there are none.
@@ -475,31 +505,19 @@ fn scan_entries(file: &mut File) -> Result<(Vec<WalEntry>, u64)> {
     let mut entries = Vec::new();
     let mut valid_end = WAL_HEADER_SIZE as u64;
 
-    loop {
-        // Read checksum (4 bytes); EOF here means no more entries
-        let mut csum_buf = [0u8; 4];
-        match file.read_exact(&mut csum_buf) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
-            Err(e) => return Err(e.into()),
-            Ok(()) => {}
+    'scan: loop {
+        // Checksum (4 bytes), tx_count (8), num_facts (8)
+        let mut head = [0u8; 20];
+        if !read_full(file, &mut head)? {
+            break;
         }
-        let expected_csum = u32::from_le_bytes(csum_buf);
-
-        // Read tx_count (8 bytes)
-        let mut tx_count_buf = [0u8; 8];
-        if file.read_exact(&mut tx_count_buf).is_err() {
-            break; // truncated
-        }
-        let tx_count = u64::from_le_bytes(tx_count_buf);
-
-        // Read num_facts (8 bytes)
-        let mut num_facts_buf = [0u8; 8];
-        if file.read_exact(&mut num_facts_buf).is_err() {
-            break; // truncated
-        }
+        let [c0, c1, c2, c3, payload_head @ ..] = head;
+        let expected_csum = u32::from_le_bytes([c0, c1, c2, c3]);
+        let [t0, t1, t2, t3, t4, t5, t6, t7, n @ ..] = payload_head;
+        let tx_count = u64::from_le_bytes([t0, t1, t2, t3, t4, t5, t6, t7]);
         // Every fact takes at least its 4-byte length, so a count the bytes
         // left cannot hold is damage. Entries have no count limit (#686).
-        let num_facts = u64::from_le_bytes(num_facts_buf);
+        let num_facts = u64::from_le_bytes(n);
         // The entry starts at `valid_end`; its facts after 20 header bytes.
         let left = file_len.saturating_sub(valid_end.saturating_add(20));
         if num_facts > left / 4 {
@@ -511,44 +529,31 @@ fn scan_entries(file: &mut File) -> Result<(Vec<WalEntry>, u64)> {
         const MAX_FACT_SIZE: usize = 10 * 1024 * 1024; // 10MB
 
         // Build payload for CRC32 verification
-        let mut payload = Vec::new();
-        payload.extend_from_slice(&tx_count_buf);
-        payload.extend_from_slice(&num_facts_buf);
+        let mut payload = payload_head.to_vec();
 
         // Read each fact
         let mut facts = Vec::new(); // grow dynamically instead of pre-allocating
-        let mut truncated = false;
         for _ in 0..num_facts {
             let mut len_buf = [0u8; 4];
-            if file.read_exact(&mut len_buf).is_err() {
-                truncated = true;
-                break;
+            if !read_full(file, &mut len_buf)? {
+                break 'scan;
             }
             let fact_len = u32::from_le_bytes(len_buf) as usize;
             if fact_len > MAX_FACT_SIZE {
-                truncated = true;
-                break;
+                break 'scan;
             }
             payload.extend_from_slice(&len_buf);
 
             let mut fact_bytes = vec![0u8; fact_len];
-            if file.read_exact(&mut fact_bytes).is_err() {
-                truncated = true;
-                break;
+            if !read_full(file, &mut fact_bytes)? {
+                break 'scan;
             }
             payload.extend_from_slice(&fact_bytes);
 
             match postcard::from_bytes::<Fact>(&fact_bytes) {
                 Ok(f) => facts.push(f),
-                Err(_) => {
-                    truncated = true;
-                    break;
-                }
+                Err(_) => break 'scan,
             }
-        }
-
-        if truncated {
-            break;
         }
 
         // Verify CRC32 over the full payload

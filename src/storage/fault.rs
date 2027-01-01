@@ -22,6 +22,8 @@ pub(crate) enum Site {
     PageWrite,
     /// `FileBackend::sync`.
     PageSync,
+    /// A check that the WAL exists, or a read of part of an entry.
+    WalRead,
     /// A write to the WAL: its header or an entry.
     WalWrite,
     /// Cutting a torn tail off the WAL (`set_len`).
@@ -48,6 +50,8 @@ impl Site {
 pub(crate) enum Fault {
     /// A page read fails with EIO.
     ReadEio,
+    /// A WAL read fails with EIO.
+    WalReadEio,
     /// The write fails with EIO and writes nothing.
     Eio,
     /// The write stores its first `n` bytes, then fails with EIO: a short
@@ -68,6 +72,7 @@ impl Fault {
     fn targets(self, site: Site) -> bool {
         match self {
             Fault::ReadEio => site == Site::PageRead,
+            Fault::WalReadEio => site == Site::WalRead,
             Fault::Eio | Fault::Torn(_) => site.is_write(),
             Fault::Enospc => site.is_write() && site != Site::WalRemove,
             Fault::SyncEio | Fault::SyncLost => {
@@ -154,7 +159,7 @@ pub(crate) fn on(site: Site) -> Action {
         }
         plan.tripped = Some(site);
         match plan.fault {
-            Fault::ReadEio | Fault::Eio | Fault::SyncEio => Action::Fail(eio()),
+            Fault::ReadEio | Fault::WalReadEio | Fault::Eio | Fault::SyncEio => Action::Fail(eio()),
             Fault::Torn(bytes) => Action::Tear(bytes),
             Fault::Enospc => Action::Fail(io::Error::from(io::ErrorKind::StorageFull)),
             Fault::SyncLost => Action::Lose,
