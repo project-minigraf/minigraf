@@ -282,7 +282,7 @@ enum WriteContext {
         pfs: PersistentFactStorage<FileBackend>,
         /// WAL writer. Its file is closed after a checkpoint until the next write.
         wal: WalWriter,
-        db_path: PathBuf,
+        wal_path: PathBuf,
         /// Count of WAL entries written since the last checkpoint (or since open).
         wal_entry_count: usize,
     },
@@ -412,7 +412,9 @@ impl Minigraf {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn open_with_options_inner(path: impl AsRef<Path>, opts: OpenOptions) -> Result<Self> {
-        let db_path = path.as_ref().to_path_buf();
+        // Absolute, because the process may change its working directory while
+        // the database is open.
+        let db_path = std::env::current_dir().unwrap_or_default().join(path);
 
         // Open the main .graph file
         let backend = FileBackend::open_with(&db_path, opts.allow_unlocked)?;
@@ -443,7 +445,7 @@ impl Minigraf {
         let ctx = WriteContext::File {
             pfs,
             wal,
-            db_path,
+            wal_path,
             wal_entry_count,
         };
 
@@ -775,7 +777,7 @@ impl Minigraf {
             WriteContext::File {
                 pfs,
                 wal,
-                db_path,
+                wal_path,
                 wal_entry_count,
             } => {
                 // Skip the save if nothing to flush.
@@ -805,8 +807,7 @@ impl Minigraf {
                     *wal_entry_count = 0;
                 }
 
-                // Derive WAL path and delete the sidecar.
-                wal.delete(&Self::wal_path_for(db_path))?;
+                wal.delete(wal_path)?;
             }
         }
         Ok(())
@@ -886,17 +887,9 @@ impl Minigraf {
     /// Compute the WAL sidecar path for a given database path.
     #[cfg(not(target_arch = "wasm32"))]
     fn wal_path_for(db_path: &Path) -> PathBuf {
-        let mut p = db_path.to_path_buf();
-        let name = p
-            .file_name()
-            .map(|n| {
-                let mut s = n.to_os_string();
-                s.push(".wal");
-                s
-            })
-            .unwrap_or_else(|| std::ffi::OsString::from("db.graph.wal"));
-        p.set_file_name(name);
-        p
+        let mut p = db_path.as_os_str().to_owned();
+        p.push(".wal");
+        p.into()
     }
 
     // ── Materialize helpers ───────────────────────────────────────────────────
@@ -1299,13 +1292,12 @@ impl<'a> WriteTransaction<'a> {
             WriteContext::File {
                 pfs,
                 wal,
-                db_path,
+                wal_path,
                 wal_entry_count,
             } => {
                 // Lazily open the file unless a failed append still blocks writes.
                 if wal.needs_open() {
-                    let wal_path = Minigraf::wal_path_for(db_path);
-                    *wal = WalWriter::open_or_create(&wal_path, opts.synchronous)?;
+                    *wal = WalWriter::open_or_create(wal_path, opts.synchronous)?;
                 }
 
                 wal.append_entry(tx_count, facts)?;
