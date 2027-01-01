@@ -210,8 +210,9 @@ pub struct WalEntry {
 /// Not used for in-memory databases. The writer keeps no [`SyncMode`]: each
 /// append is given its own, so one transaction's mode never reaches the next
 /// (#871).
+#[derive(Default)]
 pub struct WalWriter {
-    file: File,
+    file: Option<File>,
     /// An append failed, so the file may end in a partial entry. Later
     /// appends would land after it, where replay never reaches (#513).
     failed: bool,
@@ -281,7 +282,7 @@ impl WalWriter {
             sync_parent_dir(path)?;
         }
         Ok(WalWriter {
-            file,
+            file: Some(file),
             failed: false,
             #[cfg(test)]
             end,
@@ -289,6 +290,22 @@ impl WalWriter {
             #[cfg(test)]
             synced: end,
         })
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.file.is_some()
+    }
+
+    /// Delete the WAL file. A failed writer stays failed if this fails (#1052).
+    pub(crate) fn delete(&mut self, path: &Path) -> Result<()> {
+        let exists = wal_exists(path)?;
+        // Windows cannot delete an open file.
+        self.file = None;
+        if exists {
+            Self::delete_file(path)?;
+        }
+        self.failed = false;
+        Ok(())
     }
 
     /// Whether every byte written to the file has been synced since. Tests
@@ -302,7 +319,9 @@ impl WalWriter {
     /// power loss would leave it (a test model; #871).
     #[cfg(test)]
     pub(crate) fn lose_unsynced(&mut self) -> Result<()> {
-        self.file.set_len(self.synced)?;
+        if let Some(file) = &self.file {
+            file.set_len(self.synced)?;
+        }
         self.end = self.synced;
         Ok(())
     }
@@ -321,19 +340,12 @@ impl WalWriter {
     /// clean. Whether the failed entry itself is durable is unknown: it is
     /// replayed on reopen if it reached the disk whole, and lost otherwise.
     pub fn append_entry(&mut self, tx_count: u64, facts: &[Fact], sync: SyncMode) -> Result<()> {
-        if self.failed {
+        let (false, Some(file)) = (self.failed, &mut self.file) else {
             bail_coded!(ErrorCode::Wal007);
-        }
+        };
         let entry_bytes = serialize_entry(tx_count, facts)?;
-        let written = self.write_entry(&entry_bytes, sync);
-        if written.is_err() {
-            self.failed = true;
-        }
-        written
-    }
-
-    fn write_entry(&mut self, entry_bytes: &[u8], sync: SyncMode) -> Result<()> {
-        wal_write(&mut self.file, entry_bytes)?;
+        self.failed = true;
+        wal_write(file, &entry_bytes)?;
         #[cfg(test)]
         {
             self.end = self.end.saturating_add(entry_bytes.len() as u64);
@@ -345,12 +357,13 @@ impl WalWriter {
             let synced_len = self.synced;
             #[cfg(not(test))]
             let synced_len = 0;
-            wal_sync(&mut self.file, false, synced_len)?;
+            wal_sync(file, false, synced_len)?;
             #[cfg(test)]
             {
                 self.synced = self.end;
             }
         }
+        self.failed = false;
         Ok(())
     }
 
@@ -365,7 +378,7 @@ impl WalWriter {
     /// bring the deleted WAL back (#389).
     ///
     /// Uses a short retry loop to tolerate Windows races where the OS file handle
-    /// is not immediately released after the `WalWriter` is dropped.
+    /// is not immediately released after the file is closed.
     pub fn delete_file(path: &Path) -> Result<()> {
         // Retry up to ~500 ms on Windows where handle release can lag drop().
         let retries: u32 = if cfg!(windows) { 10 } else { 1 };
@@ -1003,7 +1016,7 @@ mod tests {
 
         // Write an entry with one fact
         writer.append_entry(1, &[fact], SyncMode::Full).unwrap();
-        writer.file.sync_all().unwrap();
+        writer.file.as_ref().unwrap().sync_all().unwrap();
 
         // Overwrite the first fact's length, after the entry's checksum,
         // tx_count and num_facts, with one just over MAX_FACT_SIZE.
