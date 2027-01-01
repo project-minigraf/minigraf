@@ -568,19 +568,19 @@ impl KeySource for OnDiskReader {
             })?;
             Ok(kept)
         };
-        // The least `m` in `1..=newest + 1` whose first transaction at or
-        // after it is not kept; that transaction is `m - 1`.
+        // The greatest `m` in `1..=newest` whose first transaction at or
+        // after it is kept, or 0.
         let newest = self.tx_order()?.last.map_or(0, |(tx_count, _)| tx_count);
-        let (mut lo, mut hi) = (1u64, newest.saturating_add(1));
+        let (mut lo, mut hi) = (0u64, newest);
         while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+            let mid = hi - (hi - lo) / 2;
             if at_or_before(mid)? {
-                lo = mid + 1;
+                lo = mid;
             } else {
-                hi = mid;
+                hi = mid - 1;
             }
         }
-        Ok(lo - 1)
+        Ok(lo)
     }
 
     fn tx_runs(&self, t: u64, out: &mut Vec<(u64, u64)>) -> Result<()> {

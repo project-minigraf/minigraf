@@ -946,8 +946,7 @@ impl FactStorage {
     /// Insert a fact with its original tx_id and tx_count preserved.
     ///
     /// Used by the load and migration paths only — bypasses tx_counter entirely.
-    /// After loading all facts, call `restore_tx_counter()` to re-synchronise the
-    /// counter so subsequent `transact()` calls get correct tx_count values.
+    /// The caller must then set the counter, so that later writes take new numbers.
     ///
     /// Checks for duplicate facts before loading (based on entity, attribute, value,
     /// valid_from, valid_to, tx_count, and asserted).
@@ -984,13 +983,15 @@ impl FactStorage {
         Ok(f(&mut p))
     }
 
-    /// Raise tx_counter to max(tx_count) across all loaded facts.
-    ///
-    /// Must be called after all `load_fact()` calls complete so that the next
-    /// `transact()` call picks up from the right sequence number. The counter
-    /// never moves backwards: it may already hold the file's checkpointed count,
-    /// and when WAL replay loads no facts that count must survive (#447).
+    /// Raise tx_counter to `tx_count`. The counter never moves backwards: it
+    /// may already hold the file's higher checkpointed count (#447).
     #[cfg(any(test, not(target_arch = "wasm32")))]
+    pub(crate) fn raise_tx_counter(&self, tx_count: u64) {
+        self.tx_counter.fetch_max(tx_count, Ordering::SeqCst);
+    }
+
+    /// Raise tx_counter to max(tx_count) across all loaded facts.
+    #[cfg(test)]
     pub(crate) fn restore_tx_counter(&self) -> Result<()> {
         let d = self
             .data
@@ -1001,7 +1002,7 @@ impl FactStorage {
             .read()
             .map_err(|_| err_coded!(ErrorCode::Int050, "pending"))?;
         let max = p.facts.iter().map(|f| f.tx_count).max().unwrap_or(0);
-        self.tx_counter.fetch_max(max, Ordering::SeqCst);
+        self.raise_tx_counter(max);
         Ok(())
     }
 
@@ -1010,6 +1011,14 @@ impl FactStorage {
     /// Useful for persisting `last_checkpointed_tx_count` into the file header.
     pub(crate) fn current_tx_count(&self) -> u64 {
         self.tx_counter.load(Ordering::SeqCst)
+    }
+
+    /// The number the next write takes, or `INT-048` if none is left.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn next_tx_count(&self) -> Result<u64> {
+        self.current_tx_count()
+            .checked_add(1)
+            .ok_or_else(|| err_coded!(ErrorCode::Int048, "tx_count overflow"))
     }
 
     /// Atomically increment the tx counter and return the new value.

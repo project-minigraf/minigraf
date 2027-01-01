@@ -694,25 +694,39 @@ fn writes_after_the_last_tx_count_are_refused() {
             }
             let before = log_rows(&db);
             assert_eq!(before.len(), if recorded { 3 } else { 1 });
+            let wal = || match std::fs::read(dir.path("max.graph.wal")) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => panic!("cannot read the WAL: {e}"),
+            };
+            let wal_before = wal();
+            assert_eq!(wal_before.is_some(), recorded && chunk == 10);
 
             for statement in [
                 write.clone(),
                 format!("(retract [[{0} :n 1] [{0} :n 2]])", e(0)),
             ] {
                 assert_eq!(refused(db.execute(&statement)), "INT-048", "autocommit");
+                // A large statement is refused itself, a small one at commit.
                 let mut tx = db.begin_write().unwrap();
-                let committed = tx
-                    .execute(&statement)
-                    .and_then(|_| tx.commit_with_version());
-                assert_eq!(refused(committed), "INT-048", "borrowed transaction");
+                if chunk == 1 {
+                    assert_eq!(refused(tx.execute(&statement)), "INT-048", "borrowed");
+                    tx.rollback();
+                } else {
+                    tx.execute(&statement).unwrap();
+                    assert_eq!(refused(tx.commit_with_version()), "INT-048", "borrowed");
+                }
                 let mut tx = db.begin_write_owned().unwrap();
-                let committed = tx
-                    .execute(&statement)
-                    .and_then(|_| tx.commit_with_version());
-                assert_eq!(refused(committed), "INT-048", "owned transaction");
+                if chunk == 1 {
+                    assert_eq!(refused(tx.execute(&statement)), "INT-048", "owned");
+                } else {
+                    tx.execute(&statement).unwrap();
+                    assert_eq!(refused(tx.commit_with_version()), "INT-048", "owned");
+                }
             }
             assert_eq!(db.current_tx_count(), u64::MAX);
             assert_eq!(log_rows(&db), before);
+            assert!(wal() == wal_before, "a refused write changes no WAL");
 
             db.checkpoint().unwrap();
             drop(db);
@@ -721,5 +735,66 @@ fn writes_after_the_last_tx_count_are_refused() {
             assert_eq!(log_rows(&db), before, "reopened");
             assert!(db.verify().unwrap().is_ok(), "reopened file verifies");
         }
+    }
+}
+
+#[test]
+fn an_empty_transaction_keeps_its_number_after_wal_replay() {
+    for start in [1, u64::MAX - 1] {
+        let dir = Dir::new();
+        let path = dir.path("empty.graph");
+        at_counter(&path, start);
+        // No close-time checkpoint: the number is only in the WAL.
+        let options = || OpenOptions::new().wal_checkpoint_threshold(usize::MAX);
+        let open = || options().path(&path).open().unwrap();
+        let db = open();
+        db.execute("(transact [])").unwrap();
+        assert_eq!(db.current_tx_count(), start + 1);
+        drop(db);
+
+        let db = options().read_only(true).path(&path).open().unwrap();
+        assert_eq!(db.current_tx_count(), start + 1, "replayed read-only");
+        drop(db);
+        let db = open();
+        assert_eq!(db.current_tx_count(), start + 1, "replayed");
+        db.checkpoint().unwrap();
+        drop(db);
+        let db = open();
+        assert_eq!(db.current_tx_count(), start + 1, "checkpointed");
+        let all = "(query [:find ?n :where [?e :n ?n]])";
+        assert_eq!(db.query(all).unwrap().snapshot_version().unwrap(), 1);
+
+        let write = db.execute(&format!("(transact [[{} :n 2]])", e(1)));
+        if start == 1 {
+            write.unwrap();
+            let as_of = "(query [:find ?n :as-of 2 :where [?e :n ?n]])";
+            assert_eq!(rows(&db, as_of), ["Integer(1)"], "2 stays empty");
+            drop(db);
+            let db = open();
+            assert_eq!(db.current_tx_count(), 3, "a nonempty last entry");
+            assert_eq!(rows(&db, all), ["Integer(1)", "Integer(2)"]);
+        } else {
+            assert_eq!(refused(write), "INT-048");
+        }
+    }
+}
+
+#[test]
+fn a_timestamp_bound_keeps_the_last_transaction() {
+    for start in [1, u64::MAX - 1] {
+        let dir = Dir::new();
+        let path = dir.path("time.graph");
+        at_counter(&path, start);
+        let db = Minigraf::open(&path).unwrap();
+        db.execute(&format!("(transact [[{} :n 2]])", e(1)))
+            .unwrap();
+        let later = r#"(query [:find ?n :as-of "2999-01-01T00:00:00Z"
+            :valid-at :any-valid-time :where [?e :n ?n]])"#;
+        let both = ["Integer(1)", "Integer(2)"];
+        assert_eq!(rows(&db, later), both, "pending");
+        db.checkpoint().unwrap();
+        assert_eq!(rows(&db, later), both, "checkpointed");
+        drop(db);
+        assert_eq!(rows(&Minigraf::open(&path).unwrap(), later), both);
     }
 }

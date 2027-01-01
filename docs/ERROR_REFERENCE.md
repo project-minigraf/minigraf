@@ -4473,18 +4473,22 @@ clone of the `Arc` was still alive when it was called.
 **Cause**: A shared catch-all for arithmetic-overflow guards throughout the
 storage layer (B+tree page/entry-length computations, page-count/page-id
 arithmetic, packed-page offset arithmetic) — a checked or `saturating_*`
-computation would have overflowed its target integer width. Only reachable
-on databases far larger than any realistic deployment.
+computation would have overflowed its target integer width. Except for
+`tx_count overflow`, only reachable on databases far larger than any
+realistic deployment.
 
 `tx_count overflow` means that transaction number `u64::MAX` is taken, so
 the write was refused and nothing changed. Ordinary use cannot reach it: the
-file was built with `LogWriter::advance_tx_count` near the maximum, or
-imported with such a counter.
+file was built with `LogWriter` near the maximum, or imported with such a
+counter.
 
 **Resolution**:
-- For `tx_count overflow`, copy the fact log into a new file with `LogWriter`,
-  giving the transactions lower numbers. Reads still work.
-- File a bug report if this occurs on a database of reasonable size — it
+- For `tx_count overflow`, reads still work. To write again, copy the fact log
+  into a new file with `LogWriter`, without advancing it to the old counter. If
+  a transaction itself has a number near the maximum, give each transaction a
+  new, lower number in the same order. An `:as-of` count then means the new
+  numbers.
+- Otherwise, file a bug report if this occurs on a database of reasonable size — it
   likely indicates a corrupt page count or index in the file header.
 
 ### INT-049 Storage: internal invariant violation

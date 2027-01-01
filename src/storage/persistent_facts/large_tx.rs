@@ -109,11 +109,7 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
         self.refuse_if_failed()?;
         let base = self.meta;
         let next = base.next_generation()?;
-        let tx_count = self
-            .storage
-            .current_tx_count()
-            .checked_add(1)
-            .ok_or_else(|| err_coded!(ErrorCode::Int048, "tx_count overflow"))?;
+        let tx_count = self.storage.next_tx_count()?;
         let alloc = PageAllocator::from_chain(
             base.freelist_head,
             base.freelist_count,

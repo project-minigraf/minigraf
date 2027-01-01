@@ -955,14 +955,14 @@ impl Minigraf {
                 continue;
             }
             let _ = fact_storage.load_facts(entry.facts.iter().cloned())?;
+            // An empty transaction has a number but no facts (#1046).
+            let counts = entry.facts.iter().map(|f| f.tx_count);
+            fact_storage.raise_tx_counter(counts.fold(entry.tx_count, u64::max));
             #[allow(clippy::arithmetic_side_effects)]
             {
                 replayed += 1;
             }
         }
-
-        // Re-synchronise tx_counter to the maximum tx_count across all facts
-        fact_storage.restore_tx_counter()?;
 
         Ok(replayed)
     }
@@ -1143,6 +1143,8 @@ impl Minigraf {
         else {
             bail_coded!(ErrorCode::Int019, "a large statement without a file");
         };
+        // Before the guard, so a write refused here does not touch the WAL.
+        pfs.storage().next_tx_count()?;
         // The WAL guard: a crash before the commit point finds a WAL whose
         // base is this generation, never an orphan `g + 1` page (§4.5).
         Self::open_wal(wal, db_path, pfs.generation())?;
@@ -2305,6 +2307,8 @@ impl TxState {
         else {
             bail_coded!(ErrorCode::Int019, "a large transaction without a file");
         };
+        // Before the guard, so a write refused here does not touch the WAL.
+        pfs.storage().next_tx_count()?;
         // The WAL guard (§4.5), before any page is written. Its header is
         // synced whatever the transaction's mode (#871).
         Minigraf::open_wal(wal, db_path, pfs.generation())?;
