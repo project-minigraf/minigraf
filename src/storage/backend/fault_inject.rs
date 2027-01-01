@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 /// `None` means never fail.
 #[derive(Debug, Default)]
 pub struct FaultConfig {
+    pub fail_read_page_once: Option<u64>,
     /// Fail `write_page` after this many successful calls.
     pub fail_write_after: Option<u64>,
     /// Fail `sync` after this many successful calls.
@@ -66,6 +67,12 @@ impl<B: StorageBackend> StorageBackend for FaultInjectingBackend<B> {
     }
 
     fn read_page(&self, page_id: u64) -> Result<Vec<u8>> {
+        let mut cfg = self.config.lock().unwrap();
+        if cfg.fail_read_page_once == Some(page_id) {
+            cfg.fail_read_page_once = None;
+            return Err(io::Error::other("fault injection: simulated read error").into());
+        }
+        drop(cfg);
         self.inner.read_page(page_id)
     }
 
@@ -136,13 +143,13 @@ mod tests {
     }
 
     #[test]
-    fn reads_are_never_faulted() {
+    fn write_faults_do_not_affect_reads() {
         let (mut backend, config) = FaultInjectingBackend::with_config(MemoryBackend::new());
         backend.write_page(0, &make_page()).unwrap();
         config.lock().unwrap().fail_write_after = Some(0);
         assert!(
             backend.read_page(0).is_ok(),
-            "reads should never be faulted"
+            "write fault should not affect reads"
         );
     }
 

@@ -612,26 +612,16 @@ impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
             first_index_page.saturating_sub(1)
         };
 
-        // Validate the calculated range contains valid pages.
-        // If the file was in an inconsistent state (partial checkpoint),
-        // the calculated range might be incorrect. Do a quick validation
-        // by checking that the first fact page can be read (doesn't need to
-        // be a packed page - the index checksum will catch any real corruption).
-        let validated_num_fact_pages = if num_fact_pages > 0 {
-            let backend = self
-                .backend
-                .lock()
-                .map_err(|_| err_coded!(ErrorCode::Stg016))?;
-            // Just verify we can read the page - actual validation happens via checksum
-            if backend.read_page(1).is_ok() {
-                num_fact_pages
-            } else {
-                eprintln!(
-                    "Warning: cannot read first fact page (page 1). Header claims {}. Using 0.",
-                    num_fact_pages
-                );
-                0
-            }
+        let available = self
+            .backend
+            .lock()
+            .map_err(|_| err_coded!(ErrorCode::Stg016))?
+            .page_count()?
+            .saturating_sub(1);
+        let validated_num_fact_pages = if available == 0 {
+            0
+        } else if num_fact_pages > available {
+            bail_coded!(ErrorCode::Stg009, num_fact_pages, available);
         } else {
             num_fact_pages
         };
@@ -2252,6 +2242,72 @@ mod tests {
     }
 
     #[test]
+    fn test_v5_migration_read_error_preserves_facts() {
+        use crate::storage::backend::{FaultInjectingBackend, FileBackend};
+
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        let path = tmp.path();
+        let facts = [
+            Fact::with_valid_time(Uuid::nil(), ":x".into(), Value::Integer(1), 10, 1, 10, 20),
+            Fact::with_valid_time(Uuid::nil(), ":x".into(), Value::Integer(2), 20, 2, 20, 30),
+        ];
+        let mut header = FileHeader::new();
+        header.version = 5;
+        header.page_count = 2;
+        header.node_count = 2;
+        header.last_checkpointed_tx_count = 2;
+        let mut original = header.to_bytes();
+        original.resize(PAGE_SIZE, 0);
+        let (pages, _) = pack_facts(&facts, 1).unwrap();
+        assert_eq!(pages.len(), 1);
+        original.extend_from_slice(&pages[0]);
+        std::fs::write(path, &original).unwrap();
+
+        let (backend, config) =
+            FaultInjectingBackend::with_config(FileBackend::open(path).unwrap());
+        config.lock().unwrap().fail_read_page_once = Some(1);
+        let err = PersistentFactStorage::new(backend, 256)
+            .err()
+            .expect("migration must propagate the page 1 read error");
+        let io = err.downcast_ref::<std::io::Error>().unwrap();
+        assert_eq!(io.kind(), std::io::ErrorKind::Other);
+        assert!(std::fs::read(path).unwrap() == original);
+
+        let reopened = PersistentFactStorage::new(FileBackend::open(path).unwrap(), 256).unwrap();
+        let mut recovered = reopened.storage().get_all_facts().unwrap();
+        assert_eq!(recovered.len(), 2);
+        recovered.sort_by_key(|fact| fact.tx_count);
+        assert!(recovered == facts);
+    }
+
+    #[test]
+    fn test_v5_migration_rejects_incomplete_fact_range() {
+        use crate::storage::backend::FileBackend;
+
+        // The second fact page is missing, or the first one is cut short.
+        for (claimed, len, code) in [
+            (3, 2 * PAGE_SIZE, "STG-009"),
+            (2, 2 * PAGE_SIZE - 1, "INT-000"),
+        ] {
+            let tmp = tempfile::NamedTempFile::new().unwrap();
+            let mut header = FileHeader::new();
+            header.version = 5;
+            header.page_count = claimed;
+            let mut original = header.to_bytes();
+            original.resize(len, 0);
+            std::fs::write(tmp.path(), &original).unwrap();
+
+            let backend = FileBackend::open(tmp.path()).unwrap();
+            let err = PersistentFactStorage::new(backend, 256)
+                .err()
+                .expect("an incomplete fact page must not discard the facts");
+            let coded: crate::error::MinigrafError = err.into();
+            assert_eq!(coded.code(), code, "{claimed} pages claimed");
+            assert!(std::fs::read(tmp.path()).unwrap() == original);
+        }
+    }
+
+    #[test]
     fn test_v6_migration_from_v5_unit() {
         let mut backend = MemoryBackend::new();
         let mut page = vec![0u8; PAGE_SIZE];
@@ -2334,12 +2390,8 @@ mod tests {
         let header_bytes = b.read_page(0).unwrap();
         let header = crate::storage::FileHeader::from_bytes(&header_bytes).unwrap();
         assert_eq!(header.version, 7, "migration must upgrade to v7");
-        // Resulting page_count must be small (0 fact pages + 4 index pages + header),
-        // NOT the crafted 3.6-billion-page value.
-        assert!(
-            header.page_count < 100,
-            "page_count must be sane after migration"
-        );
+        assert_eq!(header.fact_page_count, 0);
+        assert_eq!(header.page_count, 5);
     }
 
     #[test]
