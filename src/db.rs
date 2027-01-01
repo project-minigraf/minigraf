@@ -807,6 +807,7 @@ impl Minigraf {
                     *wal_entry_count = 0;
                 }
 
+                pfs.check_path()?;
                 wal.delete(wal_path)?;
             }
         }
@@ -1297,6 +1298,7 @@ impl<'a> WriteTransaction<'a> {
             } => {
                 // Lazily open the file unless a failed append still blocks writes.
                 if wal.needs_open() {
+                    pfs.check_path()?;
                     *wal = WalWriter::open_or_create(wal_path, opts.synchronous)?;
                 }
 

@@ -2,7 +2,7 @@
 
 #777 corrects documentation only on v2; query behavior and test counts are unchanged. Ordinary `avg` still raises PRS-027 without `:over`.
 
-#1046, #1047, #1051, #1052, #1055, #1057 and #1062 add eleven native tests after v2.0.12: 1,337 passed, 9 ignored, 1,346 total.
+#1046, #1047, #1051, #1052, #1055, #1057, #1062 and #1068 add sixteen native tests after v2.0.12: 1,342 passed, 9 ignored, 1,351 total.
 
 ## v2.0.12 Coverage Summary
 
@@ -108,6 +108,7 @@ These tests compare the database against an independent answer rather than a sin
 - **First checkpoint** (`src/storage/persistent_facts.rs`, #1055): a failure at each page write and sync that a database's first checkpoint asks for loses no fact of the WAL, on the next open and the one after. Nor does a first header torn before or after its transaction counter, over the unchecksummed one v1.x leaves.
 - **v5 upgrade** (`src/storage/persistent_facts.rs`, 2 tests, #1057): a read error on a fact page fails the upgrade and a retry finds every fact; a file that ends partway through its fact pages is rejected unchanged.
 - **Working directory** (`tests/working_directory_test.rs`, #1062): after a change of directory, the WAL of a database opened with a relative path stays next to its file, and another database's WAL is untouched.
+- **Moved database** (`tests/moved_database_test.rs`, 5 tests, Unix, #1068): after a directory rename or a symbolic link change puts another database at the path, checkpoints and first writes fail with `WAL-008` and leave that database's WAL unchanged; an open WAL keeps taking writes. A write whose automatic checkpoint fails this way is committed.
 - **WAL creation** (`src/wal.rs`, #1051): a failed directory sync is repeated on each open until it succeeds; a WAL with a complete entry needs none.
 - **WAL deletion** (`src/db.rs`, 2 tests, #1052): after a failed append and a failed deletion, writes stay refused with `WAL-007` until a checkpoint deletes the WAL. A failed deletion alone does not block writes.
 - **WAL read errors** (`src/db.rs`, 2 tests, #1047)

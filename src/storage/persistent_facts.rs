@@ -155,6 +155,17 @@ pub struct PersistentFactStorage<B: StorageBackend + 'static> {
     fact_prefix_crc: Option<(u64, Hasher)>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl PersistentFactStorage<crate::storage::backend::FileBackend> {
+    /// Call before creating or deleting the WAL by its path.
+    pub(crate) fn check_path(&self) -> Result<()> {
+        self.backend
+            .lock()
+            .map_err(|_| err_coded!(ErrorCode::Stg016))?
+            .check_path()
+    }
+}
+
 impl<B: StorageBackend + 'static> PersistentFactStorage<B> {
     /// Create a new persistent storage with the given backend.
     ///
