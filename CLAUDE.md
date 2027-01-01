@@ -277,7 +277,7 @@ Browser tests are counted separately. #925 added eight wasm tests (103 main-thre
 
 #1055 adds six native tests, two v2.0.12 golden files and one browser test, bringing the browser totals to **138 main-thread / 171 dedicated-worker** tests. The dist binary is **1,279,968 bytes**, 32 below the gate.
 
-#1051, #1052 and #1062 add four native tests and no browser tests. The dist binary is **1,279,376 bytes**, 624 below the gate.
+#1051, #1052 and #1062 add four native tests and no browser tests. The dist binary is **1,279,344 bytes**, 656 below the gate.
 
 For #1017, Rust 1.100.1 x86_64 Linux `cargo build --profile dist` produced 1,271,776 bytes at `c4a46fd51` and **1,279,888 bytes** with the per-key scan rule, 112 bytes below the unchanged 1,280,000-byte gate.
 

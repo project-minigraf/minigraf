@@ -1247,6 +1247,13 @@ fn check_failed_wal_cleanup(failure: Fault, site: Site, expected: &str) {
     assert_eq!(fault::disarm(), Some(site));
     let write = db.execute("(transact [[:b :n 2]])");
     assert_eq!(write.map(|_| ()).map_err(code), Err("WAL-007"));
+    {
+        let _chunk =
+            crate::query::datalog::parser::statement::set_tx_chunk_facts(Some(LARGE_CHUNK));
+        let large = db.execute(X_LARGE).map(|_| ());
+        assert_eq!(large.map_err(code), Err("WAL-007"));
+        assert_eq!(large_write_tx(&db).map_err(code), Err("WAL-007"));
+    }
     assert!(snapshot(&db).is_empty());
 
     db.checkpoint().unwrap();

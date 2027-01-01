@@ -1173,12 +1173,10 @@ impl Minigraf {
     }
 
     /// Open the WAL file (or create it with the header only, base generation
-    /// `generation`) if it is not open.
+    /// `generation`) if it is not open. Callers must have called
+    /// [`refuse_if_failed`], as this replaces a failed writer.
     #[cfg(not(target_arch = "wasm32"))]
     fn open_wal(wal: &mut WalWriter, wal_path: &Path, generation: u64) -> Result<()> {
-        if wal.failed() {
-            bail_coded!(ErrorCode::Wal007);
-        }
         if !wal.is_open() {
             *wal = WalWriter::open_or_create_at(wal_path, generation)?;
         }
@@ -2895,7 +2893,7 @@ impl Staged {
                 f.tx_id = tx_id;
                 f.tx_count = tx_count;
                 // Fix valid_from if it was left as the sentinel (placeholder for "use tx time")
-                if f.valid_from == VALID_FROM_USE_TX_TIME && f.asserted {
+                if f.asserted && f.valid_from == VALID_FROM_USE_TX_TIME {
                     f.valid_from = tx_id.cast_signed();
                 }
                 f
