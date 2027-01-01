@@ -1075,7 +1075,7 @@ impl Minigraf {
             crate::graph::storage::check_valid_windows(&stamped, tx_id)?;
             crate::graph::storage::check_one_window_per_triple(&stamped)?;
             refuse_if_failed(&ctx)?;
-            let tx_count = self.inner.fact_storage.allocate_tx_count();
+            let tx_count = self.inner.fact_storage.allocate_tx_count()?;
 
             let stamped: Vec<Fact> = stamped
                 .into_iter()
@@ -2410,7 +2410,7 @@ impl TxState {
         if !facts_to_commit.is_empty() {
             let (facts_to_commit, tx_id) = Staged::checked_for_commit(facts_to_commit)?;
             refuse_if_failed(ctx)?;
-            let tx_count = inner.fact_storage.allocate_tx_count();
+            let tx_count = inner.fact_storage.allocate_tx_count()?;
             let stamped = Staged::stamp(facts_to_commit, tx_id, tx_count);
 
             // WAL write includes size validation — no separate check needed.

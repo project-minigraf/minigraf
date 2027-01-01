@@ -939,7 +939,10 @@ impl BrowserDb {
             let tx_id = tx_id_now();
             crate::graph::storage::check_valid_windows(&facts, tx_id).map_err(to_js_error)?;
             crate::graph::storage::check_one_window_per_triple(&facts).map_err(to_js_error)?;
-            let tx_count = inner.fact_storage.allocate_tx_count();
+            let tx_count = inner
+                .fact_storage
+                .allocate_tx_count()
+                .map_err(to_js_error)?;
 
             let stamped: Vec<crate::graph::types::Fact> = facts
                 .into_iter()
@@ -1357,7 +1360,10 @@ fn tx_commit(
         return Ok((FlushWork(Ok(Flush::default())), None));
     }
     let (facts, tx_id) = crate::db::Staged::checked_for_commit(facts).map_err(to_js_error)?;
-    let tx_count = inner.fact_storage.allocate_tx_count();
+    let tx_count = inner
+        .fact_storage
+        .allocate_tx_count()
+        .map_err(to_js_error)?;
     let stamped = crate::db::Staged::stamp(facts, tx_id, tx_count);
     Ok((commit_stamped(inner, stamped), Some(tx_count)))
 }
@@ -2605,7 +2611,7 @@ mod tests {
             let DatalogCommand::Transact(tx) = cmd else {
                 panic!("transact")
             };
-            let tx_count = inner.fact_storage.allocate_tx_count();
+            let tx_count = inner.fact_storage.allocate_tx_count().unwrap();
             for mut f in crate::db::Minigraf::materialize_transaction(&tx).unwrap() {
                 f.tx_count = tx_count;
                 f.tx_id = crate::graph::types::tx_id_now();

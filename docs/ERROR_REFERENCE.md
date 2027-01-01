@@ -4476,7 +4476,14 @@ arithmetic, packed-page offset arithmetic) — a checked or `saturating_*`
 computation would have overflowed its target integer width. Only reachable
 on databases far larger than any realistic deployment.
 
+`tx_count overflow` means that transaction number `u64::MAX` is taken, so
+the write was refused and nothing changed. Ordinary use cannot reach it: the
+file was built with `LogWriter::advance_tx_count` near the maximum, or
+imported with such a counter.
+
 **Resolution**:
+- For `tx_count overflow`, copy the fact log into a new file with `LogWriter`,
+  giving the transactions lower numbers. Reads still work.
 - File a bug report if this occurs on a database of reasonable size — it
   likely indicates a corrupt page count or index in the file header.
 

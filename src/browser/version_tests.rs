@@ -176,13 +176,32 @@ async fn versions_keep_all_64_bits_in_javascript() {
 }
 
 #[wasm_bindgen_test]
+async fn writes_after_the_last_version_are_refused() {
+    let db = scratch().await;
+    put(&db, 1).await;
+    db.inner
+        .borrow()
+        .fact_storage
+        .restore_tx_counter_from(u64::MAX);
+    let write = "(transact [[:e2 :n 2]])";
+    code(db.execute(write.to_string()).await, "INT-048");
+    let tx = db.begin_write().unwrap();
+    tx.execute(write).unwrap();
+    code(commit(&tx).await, "INT-048");
+    db.begin_write().unwrap().rollback().unwrap();
+    let inner = db.inner.borrow();
+    assert_eq!(inner.fact_storage.current_tx_count(), u64::MAX);
+    assert_eq!(inner.fact_storage.get_all_facts().unwrap().len(), 1);
+}
+
+#[wasm_bindgen_test]
 async fn numbers_that_recorded_nothing_are_skipped() {
     let db = fresh_persistent("minigraf-test-version-gap").await;
     put(&db, 1).await;
-    db.inner.borrow().fact_storage.allocate_tx_count();
+    db.inner.borrow().fact_storage.allocate_tx_count().unwrap();
     assert_eq!(db.query(NUMBERS).unwrap().snapshot_version().unwrap(), 1);
     assert_eq!(put(&db, 3).await, "bigint 3");
-    db.inner.borrow().fact_storage.allocate_tx_count();
+    db.inner.borrow().fact_storage.allocate_tx_count().unwrap();
     {
         let mut inner = db.inner.borrow_mut();
         inner.pfs.mark_dirty();
