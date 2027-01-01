@@ -353,6 +353,13 @@ impl PageAllocator {
         Ok(id)
     }
 
+    /// Append from `end` on, if that is further. Returns the ids passed over.
+    pub fn skip_to(&mut self, end: u64) -> std::ops::Range<u64> {
+        let start = self.next_append;
+        self.next_append = end.max(start);
+        start..self.next_append
+    }
+
     fn record(&mut self, id: u64) {
         if let Some(h) = self.handed.as_mut() {
             h.insert(id);

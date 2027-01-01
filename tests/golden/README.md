@@ -72,6 +72,8 @@ entity ids, because ids are not a stable output.
 | `v7_2_0_12_stale_wal` | 2.0.12 | Same facts as pending WAL, checkpointed, with the saved WAL restored beside the database |
 | `v7_2_0_12_multivalue` | 2.0.12 | Same-transaction multi-values and a batched retract (#371) |
 | `v7_2_0_12_recovered_append` | 2.0.12 | An intact WAL entry, a torn final entry, then recovery by reopen and a new append (#513); both surviving entries remain in the WAL |
+| `v7_2_0_12_uncheckpointed` | 2.0.12 | 300 facts in one transaction, never checkpointed: a header without a checksum, and a v1 WAL (#1055) |
+| `v7_2_0_12_torn_first_checkpoint` | 2.0.12 | As `v7_2_0_12_uncheckpointed`, after a crash that left two fact pages of the first checkpoint and no committed header (#1055) |
 | `v8_basic` | `v3` at 23aa57c | Shared dataset, one checkpoint |
 | `v8_multi_checkpoint` | `v3` at 23aa57c | As `v7_multi_checkpoint`: seven copy-on-write checkpoints, alternating meta slots, reused free pages |
 | `v8_pending_wal` | `v3` at 23aa57c | As `v7_pending_wal`, with a v2 WAL (records its base generation) |
@@ -134,7 +136,7 @@ poisons later writes until checkpoint or reopen.
 page images, opens them through `BrowserDb`, checks every manifest query and
 integrity, checks that v8 meta pages reached IndexedDB, then closes and reopens
 and repeats the manifest and integrity checks. Browser storage has no native WAL
-sidecar, so the three WAL fixtures run in the native corpus only. Run this browser
+sidecar, so the five WAL fixtures run in the native corpus only. Run this browser
 test with the repository's wasm-bindgen setup, filtered to the golden test:
 
 ```sh

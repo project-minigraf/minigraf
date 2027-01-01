@@ -1,0 +1,44 @@
+{
+  "file": "v7_2_0_12_uncheckpointed.graph",
+  "wal": "v7_2_0_12_uncheckpointed.graph.wal",
+  "format": 7,
+  "written_by": "minigraf 2.0.12 (crates.io), tests/golden/gen/v7_2_0_12 recipe uncheckpointed",
+  "crc32": {
+    "graph": "0xb51b08c1",
+    "wal": "0xd327f3c9"
+  },
+  "tx_count": 1,
+  "queries": [
+    {
+      "name": "every fact",
+      "query": "(query [:find (count ?n) (min ?n) (max ?n) (sum ?n) :where [?e :item/n ?n]])",
+      "rows": [
+        [
+          "300",
+          "0",
+          "299",
+          "44850"
+        ]
+      ]
+    },
+    {
+      "name": "last fact by entity",
+      "query": "(query [:find ?n :where [:item299 :item/n ?n]])",
+      "rows": [
+        [
+          "299"
+        ]
+      ]
+    },
+    {
+      "name": "as of the transaction",
+      "query": "(query [:find (count ?n) :as-of 1 :where [?e :item/n ?n]])",
+      "rows": [
+        [
+          "300"
+        ]
+      ]
+    }
+  ],
+  "notes": "Never checkpointed: the file is the header 2.0.12 writes for a new database, which has no checksum."
+}

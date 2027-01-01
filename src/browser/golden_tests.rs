@@ -96,3 +96,34 @@ async fn golden_v7_2_0_12_indexeddb_migration_reopen() {
         db.close().unwrap();
     }
 }
+
+/// #1055: an empty v2.x database that was never checkpointed is one page long.
+#[wasm_bindgen_test]
+async fn one_page_v7_file_exports_and_reopens() {
+    let page = include_bytes!("../../tests/golden/v7_2_0_12_uncheckpointed.graph");
+    let name = format!(
+        "one-page-{}-{}",
+        js_sys::Date::now(),
+        js_sys::Math::random()
+    );
+    let idb = IndexedDbBackend::open(&name).await.unwrap();
+    idb.write_pages(vec![(0, page.to_vec())], vec![])
+        .await
+        .unwrap();
+    idb.db.close();
+    for _ in 0..2 {
+        let db = BrowserDb::open(&name).await.unwrap();
+        assert!(db.inner.borrow().pfs.verify().unwrap().problems.is_empty());
+        db.export_graph().unwrap();
+        db.close().unwrap();
+    }
+
+    let db = super::tests::scratch().await;
+    db.import_graph(js_sys::Uint8Array::from(&page[..]))
+        .await
+        .unwrap();
+    db.execute("(transact [[:a :n 1]])".into()).await.unwrap();
+    assert_eq!(db.inner.borrow().fact_storage.current_tx_count(), 1);
+    db.export_graph().unwrap();
+    db.close().unwrap();
+}

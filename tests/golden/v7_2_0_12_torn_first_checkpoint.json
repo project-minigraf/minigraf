@@ -1,0 +1,44 @@
+{
+  "file": "v7_2_0_12_torn_first_checkpoint.graph",
+  "wal": "v7_2_0_12_torn_first_checkpoint.graph.wal",
+  "format": 7,
+  "written_by": "minigraf 2.0.12 (crates.io), tests/golden/gen/v7_2_0_12 recipe torn_first_checkpoint",
+  "crc32": {
+    "graph": "0x37d2a8c2",
+    "wal": "0x349992e0"
+  },
+  "tx_count": 1,
+  "queries": [
+    {
+      "name": "every fact",
+      "query": "(query [:find (count ?n) (min ?n) (max ?n) (sum ?n) :where [?e :item/n ?n]])",
+      "rows": [
+        [
+          "300",
+          "0",
+          "299",
+          "44850"
+        ]
+      ]
+    },
+    {
+      "name": "last fact by entity",
+      "query": "(query [:find ?n :where [:item299 :item/n ?n]])",
+      "rows": [
+        [
+          "299"
+        ]
+      ]
+    },
+    {
+      "name": "as of the transaction",
+      "query": "(query [:find (count ?n) :as-of 1 :where [?e :item/n ?n]])",
+      "rows": [
+        [
+          "300"
+        ]
+      ]
+    }
+  ],
+  "notes": "Two of the first checkpoint's fact pages were written before the crash, and the header was never committed. No fact in the file counts: the WAL holds the whole transaction (#1055)."
+}
